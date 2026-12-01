@@ -11,7 +11,7 @@
 set -euo pipefail
 
 # renovate: datasource=npm depName=mermaid packageName=mermaid versioning=semver
-MERMAID_VERSION="12.3.0"
+MERMAID_VERSION="12.4.0"
 
 # "<path in archive>:<name written to disk>"
 MERMAID_FILES=(
