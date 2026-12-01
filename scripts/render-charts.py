@@ -277,6 +277,10 @@ class Renderer:
         # Applications whose kustomization inflates a Helm chart.
         self.inflating = set()
 
+    def scratch(self, kind):
+        """A new empty directory; a failed pull keeps its own and is retried in another."""
+        return pathlib.Path(tempfile.mkdtemp(prefix=f'{kind}-', dir=self.workdir))
+
     def run(self, args, cwd=None):
         result = subprocess.run(
             args, cwd=cwd or self.workdir, capture_output=True, text=True, check=False
@@ -291,7 +295,7 @@ class Renderer:
             return ROOT
         key = (repo_key(source['repoURL']), str(source.get('targetRevision', 'HEAD')), sparse)
         if key not in self.clones:
-            target = self.workdir / f'git-{len(self.clones)}'
+            target = self.scratch('git')
             args = ['git', 'clone', '--quiet', '--depth', '1']
             if key[1] != 'HEAD':
                 args += ['--branch', key[1]]
@@ -320,8 +324,7 @@ class Renderer:
         """Path of the chart archive, pulled once per run."""
         key = (source['repoURL'], source['chart'], str(source['targetRevision']))
         if key not in self.charts:
-            target = self.workdir / f'chart-{len(self.charts)}'
-            target.mkdir()
+            target = self.scratch('chart')
             version = ['--version', str(source['targetRevision'])]
             if source['repoURL'].startswith(('http://', 'https://')):
                 ref = [source['chart'], '--repo', source['repoURL'], *version]
