@@ -54,7 +54,7 @@ fetch() {
   shift 3
 
   echo "==> $name $version"
-  curl --fail --silent --show-error --location --output "$work_dir/$name.zip" "$url"
+  curl --fail --silent --show-error --location --retry 5 --retry-all-errors --output "$work_dir/$name.zip" "$url"
 
   local spec src dst
   for spec in "$@"; do

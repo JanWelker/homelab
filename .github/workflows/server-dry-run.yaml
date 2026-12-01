@@ -54,12 +54,12 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/bin" && cd "$RUNNER_TEMP/bin"
           kind=https://github.com/kubernetes-sigs/kind/releases/download/$KIND_VERSION/kind-linux-amd64
-          curl -fsSLo kind-linux-amd64 "$kind"
-          curl -fsSL "$kind.sha256sum" | sha256sum -c
+          curl -fsSL --retry 5 --retry-all-errors -o kind-linux-amd64 "$kind"
+          curl -fsSL --retry 5 --retry-all-errors "$kind.sha256sum" | sha256sum -c
           install -m 0755 kind-linux-amd64 kind
           helm=helm-$HELM_VERSION-linux-amd64.tar.gz
-          curl -fsSLO "https://get.helm.sh/$helm"
-          curl -fsSL "https://get.helm.sh/$helm.sha256sum" | sha256sum -c
+          curl -fsSL --retry 5 --retry-all-errors -O "https://get.helm.sh/$helm"
+          curl -fsSL --retry 5 --retry-all-errors "https://get.helm.sh/$helm.sha256sum" | sha256sum -c
           tar -xzf "$helm" --strip-components=1 linux-amd64/helm
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
