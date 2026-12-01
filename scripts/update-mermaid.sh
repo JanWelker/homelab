@@ -36,7 +36,7 @@ work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
 
 echo "==> mermaid $MERMAID_VERSION"
-curl --fail --silent --show-error --location --output "$work_dir/mermaid.tgz" \
+curl --fail --silent --show-error --location --retry 5 --retry-all-errors --output "$work_dir/mermaid.tgz" \
   "https://registry.npmjs.org/mermaid/-/mermaid-$MERMAID_VERSION.tgz"
 
 mkdir -p "$work_dir/staged"
