@@ -167,3 +167,18 @@ def test_plain_kustomize_does_not_enable_helm(tmp_path, monkeypatch):
     monkeypatch.setattr(renderer, 'run', lambda args, cwd=None: calls.append(args) or '')
     assert renderer.render_kustomize({}, base) == ('', False)
     assert calls == [['kubectl', 'kustomize', calls[0][2]]]
+
+
+def test_a_failed_chart_pull_is_reported_again_on_the_next_attempt(tmp_path, monkeypatch):
+    monkeypatch.setattr(render, 'kube_version', lambda: 'v1.37.0')
+    (tmp_path / 'work').mkdir()
+    renderer = render.Renderer(tmp_path / 'work')
+
+    def fail(args, cwd=None):
+        raise render.RenderError('helm pull a failed: timeout')
+
+    monkeypatch.setattr(renderer, 'run', fail)
+    source = {'repoURL': 'https://charts.example.com', 'chart': 'a', 'targetRevision': '1.0.0'}
+    for _ in range(2):
+        with pytest.raises(render.RenderError, match='timeout'):
+            renderer.chart(source)
