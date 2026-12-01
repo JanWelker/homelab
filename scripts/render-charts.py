@@ -60,6 +60,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 import yaml
 
@@ -69,6 +70,9 @@ INVENTORY = ROOT / 'ansible/inventory.yaml'
 # The repository the Applications name for their own manifests.
 SELF_REPOS = {'github.com/janwelker/homelab'}
 ACTIONS = 'GITHUB_ACTIONS' in os.environ
+# A chart registry fails a download now and then; a pull is tried this often.
+PULL_ATTEMPTS = 4
+PULL_PAUSE = 5
 
 # Built-in cluster-scoped kinds, as (group, kind); CRDs add theirs.
 CLUSTER_SCOPED = {
@@ -289,6 +293,15 @@ class Renderer:
             raise RenderError(f'{" ".join(args[:3])} failed: {result.stderr.strip()}')
         return result.stdout
 
+    def pull(self, args, cwd):
+        """Run a download, again after a pause when the registry fails it."""
+        for attempt in range(1, PULL_ATTEMPTS):
+            try:
+                return self.run(args, cwd=cwd)
+            except RenderError:
+                time.sleep(PULL_PAUSE * attempt)
+        return self.run(args, cwd=cwd)
+
     def checkout(self, source, sparse=None):
         """The local directory holding a git source's repository."""
         if repo_key(source['repoURL']) in SELF_REPOS:
@@ -333,7 +346,7 @@ class Renderer:
                 ref = [f'oci://{source["repoURL"].rstrip("/")}/{source["chart"]}', *version]
             # From an empty directory: helm prefers a local directory named
             # like the chart over the repository.
-            self.run(['helm', 'pull', *ref, '--destination', str(target)], cwd=target)
+            self.pull(['helm', 'pull', *ref, '--destination', str(target)], target)
             self.charts[key] = next(target.glob('*.tgz'))
         return self.charts[key]
 

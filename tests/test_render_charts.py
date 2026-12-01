@@ -177,8 +177,29 @@ def test_a_failed_chart_pull_is_reported_again_on_the_next_attempt(tmp_path, mon
     def fail(args, cwd=None):
         raise render.RenderError('helm pull a failed: timeout')
 
+    monkeypatch.setattr(render, 'PULL_PAUSE', 0)
     monkeypatch.setattr(renderer, 'run', fail)
     source = {'repoURL': 'https://charts.example.com', 'chart': 'a', 'targetRevision': '1.0.0'}
     for _ in range(2):
         with pytest.raises(render.RenderError, match='timeout'):
             renderer.chart(source)
+
+
+def test_a_chart_pull_is_retried(tmp_path, monkeypatch):
+    monkeypatch.setattr(render, 'kube_version', lambda: 'v1.37.0')
+    monkeypatch.setattr(render, 'PULL_PAUSE', 0)
+    (tmp_path / 'work').mkdir()
+    renderer = render.Renderer(tmp_path / 'work')
+    calls = []
+
+    def flaky(args, cwd=None):
+        calls.append(args)
+        if len(calls) < 3:
+            raise render.RenderError('helm pull a failed: 618 jwt:expired')
+        (cwd / 'a-1.0.0.tgz').touch()
+        return ''
+
+    monkeypatch.setattr(renderer, 'run', flaky)
+    source = {'repoURL': 'https://charts.example.com', 'chart': 'a', 'targetRevision': '1.0.0'}
+    assert renderer.chart(source).name == 'a-1.0.0.tgz'
+    assert len(calls) == 3
