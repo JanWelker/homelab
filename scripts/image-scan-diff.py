@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Fail a pull request that introduces a fixable critical vulnerability.
+"""Fail a pull request that introduces a fixable critical vulnerability, or an
+image the nodes cannot pull.
 
 Renders every ArgoCD Application under two checkouts, collects the container
 images each one references, and scans with Trivy only the images the pull
 request changes. A changed image fails the check when it carries a fixable
 CRITICAL that the image it replaces did not: an existing finding that is
 waiting on a release is not a reason to block the bump that gets closer to
-it, and a new one is exactly when a person should look.
+it, and a new one is exactly when a person should look. Before scanning, a
+changed image must resolve in its registry to a manifest for the nodes'
+platform: an index without one fails the pull on every node.
 
     image-scan-diff.py <base-checkout> <head-checkout> [<glob> ...]
 
@@ -22,12 +25,24 @@ import re
 import subprocess
 import sys
 import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
 
 import yaml
 
 IMAGE_RE = re.compile(r"""^\s*(?:image|imageName):\s*["']?([^\s"'#]+)""", re.MULTILINE)
 KUSTOMIZATIONS = ('kustomization.yaml', 'kustomization.yml', 'Kustomization')
 DEFAULT_GLOBS = ('payload/platform/*/application.yaml', 'payload/argocd/application.yaml')
+NODE_PLATFORM = 'linux/amd64'
+MANIFEST_TYPES = ', '.join(
+    (
+        'application/vnd.oci.image.index.v1+json',
+        'application/vnd.docker.distribution.manifest.list.v2+json',
+        'application/vnd.oci.image.manifest.v1+json',
+        'application/vnd.docker.distribution.manifest.v2+json',
+    )
+)
 
 
 def sources(spec):
@@ -138,6 +153,85 @@ def repository(image):
     return name.rsplit(':', 1)[0] if ':' in name.split('/')[-1] else name
 
 
+def reference(image):
+    """(registry host, repository, tag or digest), with Docker Hub's defaults."""
+    name, _, digest = image.partition('@')
+    tag = ''
+    if ':' in name.split('/')[-1]:
+        name, tag = name.rsplit(':', 1)
+    first, _, rest = name.partition('/')
+    if rest and ('.' in first or ':' in first or first == 'localhost'):
+        registry, repo = first, rest
+    else:
+        registry, repo = 'registry-1.docker.io', name if '/' in name else f'library/{name}'
+    if registry == 'docker.io':
+        registry = 'registry-1.docker.io'
+    return registry, repo, digest or tag or 'latest'
+
+
+def bearer_token(challenge, repo, opener):
+    """Anonymous pull token for a `WWW-Authenticate: Bearer ...` challenge."""
+    params = dict(re.findall(r'(\w+)="([^"]*)"', challenge))
+    query = {'service': params.get('service', ''), 'scope': f'repository:{repo}:pull'}
+    url = params['realm'] + '?' + urllib.parse.urlencode(query)
+    with opener(urllib.request.Request(url), timeout=30) as response:
+        body = json.load(response)
+    return body.get('token') or body.get('access_token')
+
+
+def manifest(image, opener=urllib.request.urlopen):
+    """The manifest or index the image's tag or digest resolves to."""
+    registry, repo, ref = reference(image)
+    url = f'https://{registry}/v2/{repo}/manifests/{ref}'
+    headers = {'Accept': MANIFEST_TYPES}
+    try:
+        with opener(urllib.request.Request(url, headers=headers), timeout=30) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as error:
+        challenge = error.headers.get('WWW-Authenticate', '')
+        if error.code != 401 or not challenge.lower().startswith('bearer'):
+            raise
+        headers['Authorization'] = 'Bearer ' + bearer_token(challenge, repo, opener)
+    with opener(urllib.request.Request(url, headers=headers), timeout=30) as response:
+        return json.load(response)
+
+
+def platform_problem(document):
+    """Why the nodes cannot pull this manifest, or None.
+
+    A single-image manifest names no platform without fetching its config, so
+    it passes; only an index can be checked for the nodes' entry.
+    """
+    if 'manifests' not in document:
+        return None
+    found = {
+        f'{p.get("os")}/{p.get("architecture")}'
+        for p in (m.get('platform') or {} for m in document['manifests'])
+    }
+    if NODE_PLATFORM in found:
+        return None
+    listed = ', '.join(sorted(found - {'unknown/unknown'})) or 'no images at all'
+    return f'the index has no {NODE_PLATFORM} image ({listed})'
+
+
+def check_platform(image):
+    """Summary lines and whether the nodes cannot pull the image."""
+    try:
+        problem = platform_problem(manifest(image))
+    except urllib.error.HTTPError as error:
+        problem = f'the registry answers {error.code}' if error.code == 404 else None
+        if not problem:
+            print(f'::warning title={image}::manifest lookup failed: {error}')
+            return [], False
+    except (urllib.error.URLError, OSError, ValueError, KeyError) as error:
+        print(f'::warning title={image}::manifest lookup failed: {error}')
+        return [], False
+    if not problem:
+        return [], False
+    print(f'::error title={image}::not pullable: {problem}')
+    return [f'- `{image}`: not pullable, {problem}\n'], True
+
+
 def fixable_criticals(image):
     """Set of (CVE, package) pairs with a fix, CRITICAL only."""
     result = subprocess.run(
@@ -203,9 +297,11 @@ def main(argv):
         by_repo.setdefault(repository(image), image)
     failed = False
     for image in changed:
-        lines, fresh = scan(image, by_repo.get(repository(image)))
+        lines, broken = check_platform(image)
+        if not broken:
+            lines, broken = scan(image, by_repo.get(repository(image)))
         summary += lines
-        failed = failed or fresh
+        failed = failed or broken
     text = ''.join(summary)
     print(text)
     if 'GITHUB_STEP_SUMMARY' in os.environ:
