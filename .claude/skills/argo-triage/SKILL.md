@@ -116,6 +116,11 @@ Known shapes on this cluster:
 - **403 burst from `rbd-ctrlplugin-sa` at 02:01**: csi-provisioner's clone
   finalizer, `docs/platform/rook-ceph.md` (CSI driver). The local verb goes
   once ceph/ceph-csi-operator#625 ships in a release Rook pulls in.
+- **`ImagePullBackOff`, "no match for platform in manifest"**: upstream
+  published an empty index (redis 8.12.1 on 2026-12-04; Docker Hub's
+  `tags/<tag>` API lists `images: 0`). A StatefulSet stops at the first
+  broken pod, so the others keep the old image and quorum. Pin back in the
+  values; `image-scan.yaml` fails such a bump since #1941.
 - **Workload Applications in `homelab-apps`** follow the same rules; the
   fix goes in that repository, with the same syncPolicy block.
 
