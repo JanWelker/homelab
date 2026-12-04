@@ -33,12 +33,14 @@ spec:
 
           # Flatcar matches none of the operator's OS patterns and gets the
           # default image, whose RHEL 8 tooling cannot read Flatcar's policy;
-          # this is the chart's el9 image. See
+          # this is upstream's el9 image, built by JanWelker/selinuxd-image
+          # while quay.io's is stale. See
           # docs/platform/security-profiles-operator.md#configuration
           selinuxdImage:
             default:
-              repository: security-profiles-operator/selinuxd-el9
-              digest: sha256:cddbd306c48ee8d19b8fb07b2acda1ee99cb3f1d9c3988f828d24b4f2de5ad3c
+              registry: ghcr.io
+              repository: janwelker/selinuxd-el9
+              digest: sha256:786067f466e98499b94cecaecbfb2a76b764b24eac16bceab0d2e9415ddb2d3d
 
           spod:
             spec:
