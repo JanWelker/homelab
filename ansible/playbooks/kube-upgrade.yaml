@@ -68,6 +68,7 @@
       ansible.builtin.raw: >-
         sudo kubeadm upgrade apply {{ kube_target }} --yes
         --skip-phases addon/kube-proxy,addon/coredns --patches /etc/kubernetes/patches
+        --ignore-preflight-errors CoreDNSUnsupportedPlugins,CoreDNSMigration
       when: kube_target[1:] is version((stored_now.stdout | trim)[1:], '>')
       changed_when: true
 
