@@ -36,7 +36,7 @@ Everything here assumes a cluster that is already up; for first provisioning see
 
   ---
 
-  How to read the Trivy findings and when to file upstream; logs: [2026-09-20](<https://homelab.wlkr.ch/operations/triage-2026-09-20/index.md>), [2026-09-29](<https://homelab.wlkr.ch/operations/triage-2026-09-29/index.md>), [2026-11-21](<https://homelab.wlkr.ch/operations/triage-2026-11-21/index.md>).
+  How to read Trivy findings and when to file upstream; logs: [2026-09-20](<https://homelab.wlkr.ch/operations/triage-2026-09-20/index.md>), [2026-09-29](<https://homelab.wlkr.ch/operations/triage-2026-09-29/index.md>), [2026-11-21](<https://homelab.wlkr.ch/operations/triage-2026-11-21/index.md>), [2026-12-04](<https://homelab.wlkr.ch/operations/triage-2026-12-04/index.md>).
 
 Other dated logs: network-policy audits [2026-09-27](<https://homelab.wlkr.ch/operations/network-policy-audit-2026-09-27/index.md>) and [2026-10-16](<https://homelab.wlkr.ch/operations/network-policy-audit-2026-10-16/index.md>), host firewall [inventory](<https://homelab.wlkr.ch/operations/host-firewall-inventory-2026-10-30/index.md>) and [rollout](<https://homelab.wlkr.ch/operations/host-firewall-rollout-2026-11-18/index.md>).
 
