@@ -95,18 +95,13 @@ registry terms keep changing. The rule for the
    namespace takes the database with it.
 4. Set `enablePDB: false` on a single-instance `Cluster` only. Its
    `<cluster>-primary` PodDisruptionBudget refuses the eviction, so a node
-   drain hangs on it until [Kured](kured.md) gives up and never reboots the
-   node; without the budget the instance is down for the move to another node. A `Cluster` with replicas keeps the budgets: the operator
-   sees the drain, switches the primary over to a replica in seconds, and the
-   drain continues. Without them the drain deletes the primary, and the
-   failover waits for its smart shutdown, up to `smartShutdownTimeout` while
-   clients hold connections.
+   drain hangs on it until [Kured](kured.md) gives up. A `Cluster` with
+   replicas keeps the budgets: the operator sees the drain and switches the
+   primary over to a replica in seconds.
 5. Set `smartShutdownTimeout: 15`, and on a `Cluster` with replicas
-   `primaryUpdateMethod: switchover`. A smart shutdown refuses new connections
-   and waits for the open ones to close, and every application here holds a
-   pool, so the default's 180 seconds only lengthen every restart, move and
-   failover; after 15 seconds the instance
-   manager shuts down fast, rolling back open transactions, and the clients
+   `primaryUpdateMethod: switchover`. Every application here holds a pool, so
+   a smart shutdown's wait for open connections only lengthens every restart;
+   after 15 seconds the instance manager shuts down fast and the clients
    reconnect. The default update method restarts the primary in place on a
    spec change, leaving no writer for the whole shutdown; a switchover
    promotes a replica first.
@@ -115,6 +110,11 @@ registry terms keep changing. The rule for the
    was taken; the WAL archive restores to any second.
 7. Scrape it with its own `PodMonitor`, like Authentik's `podmonitor.yaml`;
    upstream deprecated `enablePodMonitor`.
+8. Run the `minimal` image flavour. `standard` adds pgaudit, pgvector,
+   pg_failover_slots and every locale, which nothing here uses and which only
+   add CVEs; contrib extensions such as pg_trgm ship in both, and any other
+   extension mounts as an
+   [image volume](https://cloudnative-pg.io/documentation/current/imagevolume_extensions/).
 
 ### Backing up a database
 
