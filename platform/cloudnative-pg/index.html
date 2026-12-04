@@ -2985,18 +2985,13 @@ registry terms keep changing. The rule for the
    namespace takes the database with it.</li>
 <li>Set <code>enablePDB: false</code> on a single-instance <code>Cluster</code> only. Its
    <code>&lt;cluster&gt;-primary</code> PodDisruptionBudget refuses the eviction, so a node
-   drain hangs on it until <a href="../kured/">Kured</a> gives up and never reboots the
-   node; without the budget the instance is down for the move to another node. A <code>Cluster</code> with replicas keeps the budgets: the operator
-   sees the drain, switches the primary over to a replica in seconds, and the
-   drain continues. Without them the drain deletes the primary, and the
-   failover waits for its smart shutdown, up to <code>smartShutdownTimeout</code> while
-   clients hold connections.</li>
+   drain hangs on it until <a href="../kured/">Kured</a> gives up. A <code>Cluster</code> with
+   replicas keeps the budgets: the operator sees the drain and switches the
+   primary over to a replica in seconds.</li>
 <li>Set <code>smartShutdownTimeout: 15</code>, and on a <code>Cluster</code> with replicas
-   <code>primaryUpdateMethod: switchover</code>. A smart shutdown refuses new connections
-   and waits for the open ones to close, and every application here holds a
-   pool, so the default's 180 seconds only lengthen every restart, move and
-   failover; after 15 seconds the instance
-   manager shuts down fast, rolling back open transactions, and the clients
+   <code>primaryUpdateMethod: switchover</code>. Every application here holds a pool, so
+   a smart shutdown's wait for open connections only lengthens every restart;
+   after 15 seconds the instance manager shuts down fast and the clients
    reconnect. The default update method restarts the primary in place on a
    spec change, leaving no writer for the whole shutdown; a switchover
    promotes a replica first.</li>
@@ -3005,6 +3000,11 @@ registry terms keep changing. The rule for the
    was taken; the WAL archive restores to any second.</li>
 <li>Scrape it with its own <code>PodMonitor</code>, like Authentik's <code>podmonitor.yaml</code>;
    upstream deprecated <code>enablePodMonitor</code>.</li>
+<li>Run the <code>minimal</code> image flavour. <code>standard</code> adds pgaudit, pgvector,
+   pg_failover_slots and every locale, which nothing here uses and which only
+   add CVEs; contrib extensions such as pg_trgm ship in both, and any other
+   extension mounts as an
+   <a href="https://cloudnative-pg.io/documentation/current/imagevolume_extensions/">image volume</a>.</li>
 </ol>
 <h3 id="backing-up-a-database">Backing up a database<a class="headerlink" href="#backing-up-a-database" title="Permanent link">&para;</a></h3>
 <p>Next to the <code>Cluster</code>, in the same namespace, with <code>&lt;db&gt;</code> the cluster's
