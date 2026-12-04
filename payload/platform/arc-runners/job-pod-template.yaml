@@ -18,3 +18,13 @@ data:
             seccompProfile:
               type: Localhost
               localhostProfile: operator/arc-jobs.json
+          resources:
+            requests:
+              ephemeral-storage: 6Gi
+          volumeMounts:
+            - name: containers-storage
+              mountPath: /var/lib/containers
+      volumes:
+        - name: containers-storage
+          emptyDir:
+            sizeLimit: 16Gi
