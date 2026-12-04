@@ -83,6 +83,10 @@ spec:
                 effect: NoSchedule
 
           trivy:
+            # Ahead of the chart; see docs/platform/trivy-operator.md#configuration
+            image:
+              # renovate: datasource=docker depName=aquasec/trivy versioning=docker
+              tag: 0.77.0
             priorityClassName: observability
             # Implied by builtInTrivyServer; spelled out for readability.
             mode: ClientServer
