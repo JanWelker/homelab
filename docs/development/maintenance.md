@@ -24,7 +24,7 @@ paths, `.github/actions/changed` skips the job's steps when none changed.
 | `preview.yaml` | the same paths | Publishes a preview under `pr-preview/`, same split as `docs.yaml` |
 | `argo-diff-preview.yaml` | `payload/**` | Comments the rendered manifest diff against `main`. It mounts the Docker socket for kind; the token is read-only and the runner ephemeral |
 | `server-dry-run.yaml` | `payload/**` | Applies the rendered payload `--dry-run=server` to a kind cluster with our CRDs and admission policies; `tests/test_conventions.py` checks the documented rules |
-| `image-scan.yaml` | `payload/**` | Trivy on the images the PR changes; fails on a fixable CRITICAL the replaced image did not carry, so a finding [waiting on a release](../operations/vulnerabilities.md#filing-policy) does not block the bump towards it |
+| `image-scan.yaml` | `payload/**` | Changed images; fails on one no node can pull (no `linux/amd64`) or a new fixable CRITICAL, so one [waiting on a release](../operations/vulnerabilities.md#filing-policy) does not block the bump towards it |
 | `lint-shell-actions.yaml` | — | `shellcheck`, `actionlint`, `zizmor` |
 | `docs-length.yaml` | — | No existing page grows, dated logs aside; a new component takes the `docs-growth` label |
 | `renovate-validate.yaml` | — | `renovate-config-validator` |
