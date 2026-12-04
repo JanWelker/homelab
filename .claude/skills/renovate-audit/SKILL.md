@@ -65,6 +65,10 @@ upstream when the owner is unclear.
 updating branch: update failure" on the shared pin branch means one
 unwritable pin took every digest update with it. Updates parked behind
 `minimumReleaseAge` are listed there too; that is expected and not a bug.
+One that never leaves "Pending Status Checks" has no release timestamp:
+Docker Hub serves only ten pages of tags, so a digest update of a busy
+image (`python`, `node`) had none until renovate-config#21; tick the box
+or fix the preset, not the repo.
 
 Both repositories share the policy: `homelab-apps` has its own
 `renovate.json` and dashboard, so check both when the user says "both".
