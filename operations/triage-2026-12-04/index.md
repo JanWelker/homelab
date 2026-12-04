@@ -26,7 +26,7 @@ Every critical and high finding on a running image, from `kubectl get vulnerabil
 | `velero` v1.18.2 | `grpc`, `go-jose`, `openssl` | **Waiting on release.** v1.19.0 scans clean; the chart still ships 1.18.2 |
 | `metrics-server`, `hubble-ui` | Go modules, Alpine `openssl` | **Waiting on release.** Newer images have fewer findings; no chart ships them yet |
 | `home-assistant` 2026.12.0 | `ffmpeg` critical, `python-jose` critical | **Not reachable, waiting on release.** No camera or stream integration is configured. Alpine has the fixed `ffmpeg`; `python-jose` has no fix |
-| `goauthentik/server` 2026.8.7 | `libxml2`, `openssl` | **Waiting on release.** `libxml2` unchanged since 2026-11-21; Authentik 2026.11.0 is pending in Renovate |
+| `goauthentik/server` 2026.8.7 | `libxml2`, `openssl` | **No fix in Debian 13** for `libxml2`, and Authentik parses SAML with it, so it is not a scanner artifact. `openssl` waits on Authentik 2026.11.0, pending in Renovate |
 | `cloudnative-pg/postgresql`, `plugin-barman-cloud-sidecar` | `libxml2`, gnupg, perl, ncurses, Python | **No fix in Debian.** The `minimal` flavour ships the same packages at the same versions, so it does not change the critical and high count |
 | `umami` 3.5.1 | `tar`, `undici` in the global pnpm, `effect` | **Not reachable** for pnpm's packages: at start pnpm only runs scripts |
 | `rook/ceph` | Go standard library in `s5cmd` | **Unchanged** since 2026-11-21 |
