@@ -2781,7 +2781,7 @@ paths, <code>.github/actions/changed</code> skips the job's steps when none chan
 <tr>
 <td><code>image-scan.yaml</code></td>
 <td><code>payload/**</code></td>
-<td>Trivy on the images the PR changes; fails on a fixable CRITICAL the replaced image did not carry, so a finding <a href="../../operations/vulnerabilities/#filing-policy">waiting on a release</a> does not block the bump towards it</td>
+<td>Changed images; fails on one no node can pull (no <code>linux/amd64</code>) or a new fixable CRITICAL, so one <a href="../../operations/vulnerabilities/#filing-policy">waiting on a release</a> does not block the bump towards it</td>
 </tr>
 <tr>
 <td><code>lint-shell-actions.yaml</code></td>
