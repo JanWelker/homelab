@@ -8,9 +8,9 @@ Trivy Operator writes one `VulnerabilityReport` per container, a few thousand
 findings on a cluster this size. Almost none warrant action, and the work is in
 proving that quickly. The operator's configuration and failure modes are in
 [Trivy Operator](../platform/trivy-operator.md). This page is the method; the
-dispositions are in [2026-09-20](triage-2026-09-20.md), the Dependency-Track
-portfolio [2026-09-29](triage-2026-09-29.md), platform images
-[2026-11-21](triage-2026-11-21.md).
+dispositions are in [2026-09-20](triage-2026-09-20.md),
+[2026-09-29](triage-2026-09-29.md), [2026-11-21](triage-2026-11-21.md),
+[2026-12-04](triage-2026-12-04.md).
 
 ## Pulling a report
 

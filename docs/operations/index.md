@@ -53,9 +53,9 @@ see the [Quickstart](../quickstart.md).
 
     ---
 
-    How to read the Trivy findings and when to file upstream; logs:
+    How to read Trivy findings and when to file upstream; logs:
     [2026-09-20](triage-2026-09-20.md), [2026-09-29](triage-2026-09-29.md),
-    [2026-11-21](triage-2026-11-21.md).
+    [2026-11-21](triage-2026-11-21.md), [2026-12-04](triage-2026-12-04.md).
 
 </div>
 
