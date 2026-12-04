@@ -2827,11 +2827,11 @@ reboots in no particular order.</p>
 </span></code></pre></div>
 </li>
 <li>
-<p>Upgrade it. On the first control plane this is <code>kubeadm upgrade apply</code>,
-   and <code>kubectl version</code> must then report the new server; on every later
-   node it is <code>upgrade node</code>, which follows the stored version. Both skip
-   the <code>kube-proxy</code> and CoreDNS addons, which Cilium and
-   <a href="../../platform/coredns/">Argo CD</a> own.</p>
+<p>Upgrade it: <code>kubeadm upgrade apply</code> on the first control plane, then
+   <code>kubectl version</code> must report the new server; <code>upgrade node</code>, which
+   follows the stored version, on the rest. Both skip the <code>kube-proxy</code> and
+   CoreDNS addons and apply ignores its CoreDNS checks: Cilium and
+   <a href="../../platform/coredns/">Argo CD</a> own them.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>make<span class="w"> </span>kube-upgrade<span class="w"> </span><span class="nv">LIMIT</span><span class="o">=</span>&lt;node&gt;<span class="w"> </span><span class="nv">ALLOW_MINOR</span><span class="o">=</span><span class="m">1</span>
 </span></code></pre></div>
 </li>

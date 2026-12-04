@@ -5615,7 +5615,7 @@ The order is upstream's: the first control plane, the other control planes, then
    ```bash
    kubectl get node <node> -w
    ```
-5. Upgrade it. On the first control plane this is `kubeadm upgrade apply`, and `kubectl version` must then report the new server; on every later node it is `upgrade node`, which follows the stored version. Both skip the `kube-proxy` and CoreDNS addons, which Cilium and [Argo CD](<https://homelab.wlkr.ch/platform/coredns/index.md>) own.
+5. Upgrade it: `kubeadm upgrade apply` on the first control plane, then `kubectl version` must report the new server; `upgrade node`, which follows the stored version, on the rest. Both skip the `kube-proxy` and CoreDNS addons and apply ignores its CoreDNS checks: Cilium and [Argo CD](<https://homelab.wlkr.ch/platform/coredns/index.md>) own them.
 
    ```bash
    make kube-upgrade LIMIT=<node> ALLOW_MINOR=1
