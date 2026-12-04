@@ -42,8 +42,9 @@ The chart's own ServiceAccount for `kubernetes-novolume` may read every Secret i
 | The Role is the hook's `requiredPermissions`, Secret `get` and `list` included | The hook checks every verb before each command and fails the job if one is missing; a step can read the environment of a concurrent job from the same repository |
 | `default` ServiceAccount in `arc-jobs` without a token | A job pod never calls the API server |
 | Hook template `job-pod-template.yaml` | The kubelet's `RuntimeDefault` refuses buildah its user namespace and `baseline` forbids `Unconfined`, so the job container runs the [`arc-jobs` profile](<https://homelab.wlkr.ch/platform/security-profiles-operator/index.md#seccomp>) |
+| A sized `emptyDir` at `/var/lib/containers`, an `ephemeral-storage` request | buildah's vfs store, otherwise an image `VOLUME` the kubelet ignores, filled nodes to `DiskPressure` |
 
-All jobs share `arc-jobs` and one Role, so a job can reach the pods and Secrets of any job running beside it. That is accepted because no repository with other contributors will use these runners; if that changes, it takes one scale set and namespace per trust level, each with its own Role.
+All jobs share `arc-jobs` and one Role, so a job can reach the pods and Secrets of any job beside it. That holds while no repository with other contributors uses these runners; otherwise each trust level needs its own scale set, namespace and Role.
 
 ### Controller
 
@@ -57,13 +58,13 @@ The `arc-controller` values:
 
 ### Metrics
 
-`metrics` in the controller values turns on `/metrics` on the metrics port of the controller and of every listener it starts. The listener's are the scale set's view from GitHub (assigned jobs, desired, idle and registered runners, job start-up and run times), the controller's the runner pods it manages. Both PodMonitors in `payload/platform/arc-controller/podmonitors.yaml` set `honorLabels`, so the metrics keep their own `namespace`, the runners' namespace, instead of the pod's `arc-systems`.
+`metrics` in the controller values turns on `/metrics` on the metrics port of the controller and of every listener it starts. The listener's describe the scale set as GitHub sees it, the controller's the runner pods it manages. Both PodMonitors in `payload/platform/arc-controller/podmonitors.yaml` set `honorLabels`, so the metrics keep their own `namespace`, the runners' namespace, instead of the pod's `arc-systems`.
 
-The **GitHub Actions Runners** dashboard in `payload/platform/arc-controller/grafana-dashboards.yaml` reads them. The job metrics carry no scale set label, so its job panels take the scale set from the listener pod's name. Upstream's sample dashboard is not vendored: it filters on a scale set label this version does not export.
+The **GitHub Actions Runners** dashboard in `payload/platform/arc-controller/grafana-dashboards.yaml` reads them. Its job panels read the scale set from the listener pod's name, as the job metrics lack it. Upstream's sample dashboard is not vendored: it filters on a scale set label this version does not export.
 
 ### Network policy
 
-Every rule in `arc-runners.yaml` and `arc-jobs.yaml` under `payload/platform/security/network-policies/`. Unlike the other namespaces, egress is every public address rather than a list of names.
+Every rule in `arc-runners.yaml` and `arc-jobs.yaml` under `payload/platform/security/network-policies/`. Unlike other namespaces, egress is every public address, not a list of names.
 
 | Rule | Why |
 | --- | --- |
