@@ -31,6 +31,7 @@ The values in `application.yaml` that are not defaults:
 | Setting | Why |
 | --- | --- |
 | `scannerReportTTL`, `vulnerabilityScannerScanOnlyCurrentRevisions`, `configAuditScannerScanOnlyCurrentRevisions`, `scanJobTTL` | Reports live in etcd. A stale report is rebuilt, superseded ReplicaSets are not scanned, and finished jobs do not accumulate |
+| `trivy.image.tag` | Ahead of the chart, whose Trivy has a fixed critical; drop once the chart catches up |
 | `builtInTrivyServer: true` | `ClientServer` mode: one `trivy-server` holds the vulnerability database on the PVC. Standalone mode downloads it in every scan job, which meets registry rate limits, and a rate-limited scan reports zero findings rather than an error |
 | `ignoreUnfixed: false`, every severity | A finding with no fix is usually the signal that the base image is wrong, and a finding the scanner could not grade is worth reading |
 | `ignorePolicy.authentik` | The image carries thousands of unfixed Debian findings and its reports exceed the etcd request limit. The Rego (v0 syntax, `object.get` because `FixedVersion` is absent when there is no fix) drops only findings that have no fix *and* are below HIGH |
@@ -139,7 +140,7 @@ comm -23 \
 >
 > **Zero is not the same as clean**
 >
-> A report that reads zero may be a clean image or a scan that failed: a rate-limited pull, a timeout, an image the operator could not resolve. Check the object exists and carries a real digest before believing a zero, and look at `kubectl -n trivy-system get jobs` when one never appears. This is where the `vulnerability-triage` skill in `.claude/skills/` starts.
+> A zero may be a clean image or a failed scan (rate limit, timeout, unresolvable image). Check the object carries a real digest before believing it, and `kubectl -n trivy-system get jobs` when one never appears; the `vulnerability-triage` skill starts here.
 
 ## Pitfalls
 

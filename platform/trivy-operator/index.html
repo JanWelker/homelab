@@ -2920,6 +2920,10 @@ left out rather than reported as failing.</p>
 <td>Reports live in etcd. A stale report is rebuilt, superseded ReplicaSets are not scanned, and finished jobs do not accumulate</td>
 </tr>
 <tr>
+<td><code>trivy.image.tag</code></td>
+<td>Ahead of the chart, whose Trivy has a fixed critical; drop once the chart catches up</td>
+</tr>
+<tr>
 <td><code>builtInTrivyServer: true</code></td>
 <td><code>ClientServer</code> mode: one <code>trivy-server</code> holds the vulnerability database on the PVC. Standalone mode downloads it in every scan job, which meets registry rate limits, and a rate-limited scan reports zero findings rather than an error</td>
 </tr>
@@ -3118,7 +3122,7 @@ container)</code> like the alert; the output is every running container with no
 </span></code></pre></div>
 <div class="admonition danger">
 <p class="admonition-title">Zero is not the same as clean</p>
-<p>A report that reads zero may be a clean image or a scan that failed: a rate-limited pull, a timeout, an image the operator could not resolve. Check the object exists and carries a real digest before believing a zero, and look at <code>kubectl -n trivy-system get jobs</code> when one never appears. This is where the <code>vulnerability-triage</code> skill in <code>.claude/skills/</code> starts.</p>
+<p>A zero may be a clean image or a failed scan (rate limit, timeout, unresolvable image). Check the object carries a real digest before believing it, and <code>kubectl -n trivy-system get jobs</code> when one never appears; the <code>vulnerability-triage</code> skill starts here.</p>
 </div>
 <h2 id="pitfalls">Pitfalls<a class="headerlink" href="#pitfalls" title="Permanent link">&para;</a></h2>
 <p>Four ways a workload ends up with no <code>VulnerabilityReport</code>, all silent from
