@@ -79,6 +79,11 @@ spec:
                   path: /var/run/cilium/hubble
                   type: DirectoryOrCreate
 
+        # No shell or package manager on every node; the image still ships
+        # libsystemd for loki.source.journal.
+        image:
+          distroless: true
+
         alloy:
           # Alloy otherwise reports usage to stats.grafana.org; see
           # docs/platform/logging.md
