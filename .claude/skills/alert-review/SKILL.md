@@ -35,6 +35,7 @@ window predates Prometheus' retention.
 | Wanted event | Expected and cannot be switched off upstream (an app's phone-home that is a DB setting, a nightly job's in-progress gate) | Exclude exactly that case in the rule's expression (a `dst_name` or `requestURI` filter), or route to `null` when the alert exists as a gate; document why in the component's page |
 | Bad rule | Fires on a state that is fine (an old failed Job object, a label that never resolves) | Rewrite the expression; for a chart rule, disable it (`defaultRules.disabled`) and redefine it next to its component |
 | Flapping | Fires and resolves inside `group_interval` | Add or lengthen `for:`; check the threshold against a week of the metric |
+| Sensor misattribution | A detection event names the wrong process or pod (Tetragon's `ip_output` hands timer-sent TCP ACKs to whatever runs on the CPU) | Keep the detection recording as it is; filter in the alert on a field the event carries. A metric has no packet fields, so move the alert to a Loki rule (`TetragonDnsOutsideCluster`, #1954). The user rejected narrowing the TracingPolicy because it weakens detection |
 
 Telemetry and version checks are switched off in config, never allowed by a
 `toFQDNs` rule; a drop of one is wanted only until the switch lands.
@@ -45,6 +46,12 @@ Run the new expression against the same window before committing (Prometheus
 `query_range`, or Loki through a port-forward): it must stay silent for the
 noise and still match one real case. For a missing alert ("alert me on host
 firewall drops too"), show it would have fired on a past event.
+
+A filter that returns nothing proves nothing until its inverse returns the
+noise: a failed `| json` extraction drops every line silently. After the
+merge the Loki ruler lists a new rule within a minute or two, at
+`health=unknown` until its first evaluation
+(`/prometheus/api/v1/rules` on `svc/loki:3100`).
 
 ## 4. Report
 
