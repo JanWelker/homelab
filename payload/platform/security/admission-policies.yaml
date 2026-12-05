@@ -94,11 +94,12 @@ spec:
   validations:
     # A first component without a dot or a port is not a registry: the
     # runtime reads such a reference from docker.io. ECR Public answers to
-    # both of its names.
+    # both of its names. gcr.io hosts any Google Cloud project, so only
+    # Google's own distroless images are allowed from it.
     - expression: >-
         variables.images.all(i,
           !i.matches('^[^/]*[.:][^/]*/') ||
-          i.matches('^(docker[.]io|ecr-public[.]aws[.]com|public[.]ecr[.]aws|ghcr[.]io|mirror[.]gcr[.]io|quay[.]io|registry[.]k8s[.]io)/'))
+          i.matches('^(docker[.]io|ecr-public[.]aws[.]com|public[.]ecr[.]aws|ghcr[.]io|mirror[.]gcr[.]io|gcr[.]io/distroless|quay[.]io|registry[.]k8s[.]io)/'))
       message: >-
         Container image comes from a registry outside the allowlist.
       reason: Forbidden

@@ -66,9 +66,9 @@ are the sets below that must move together.
     two ARC charts, because the controller deletes a scale set whose chart
     version differs from its own; the OpenBao chart with the image the
     snapshot CronJob runs its CLI from, so the CLI never lags the server it
-    snapshots; and every Python pin (`requires-python`,
-    `.python-version`, the `python` images), because `uv sync` fails when
-    they name different minors.
+    snapshots; and both Python pins (`requires-python`,
+    `.python-version`), because `uv sync` fails when they name different
+    minors.
 - **Python ranges bump.** `pyproject.toml` declares `>=` ranges, which a new
     release already satisfies; `rangeStrategy: bump` is what makes Renovate
     open a PR for the linters and the docs generator at all.
