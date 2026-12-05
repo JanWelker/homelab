@@ -22,10 +22,9 @@
       "rangeStrategy": "replace"
     },
     {
-      "description": "requires-python, .python-version and the python images must name the same minor, or uv sync fails in every job: one PR for all of them. Held at 3.14 until ansible-core supports 3.15, which ansible-lint crashes on.",
+      "description": "requires-python and .python-version must name the same minor, or uv sync fails in every job: one PR for both. Held at 3.14 until ansible-core, which shares the lock file, supports 3.15; ansible-lint crashes on it.",
       "matchDepNames": [
-        "python",
-        "docker.io/library/python"
+        "python"
       ],
       "groupName": "python",
       "allowedVersions": "/^3\\.14([.-]|$)/"
