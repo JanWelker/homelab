@@ -30,7 +30,7 @@ The level per namespace is in `pod-security.yaml`; the rule behind it:
 | Enforce | Which namespaces | Why not stricter |
 | --- | --- | --- |
 | `privileged` | Those with a component on the host: the CNI and control plane, Ceph's OSDs, node-exporter, Trivy's node-collector, the etcd jobs and Velero's node-agent, Alloy, Kured, `selinuxd` | Host networking, the host PID namespace, raw block devices, privileged containers or a hostPath under the kubelet, etcd, log or SELinux directories, all of which `baseline` forbids. node-exporter has its own namespace so the monitoring stack need not follow it |
-| `baseline` | Those with a container that starts as root or escalates: Grafana's `init-chown-data`, the runners and their job pods, and the operators not yet checked against `restricted` | Reduced when the chart offers a non-root path, one namespace at a time |
+| `baseline` | Those with a container that starts as root or escalates: the runners and their job pods, and the operators not yet checked against `restricted` | Reduced when the chart offers a non-root path, one namespace at a time |
 | `restricted` | Everything else, and the namespaces that run no pods | — |
 
 `privileged` here means "not yet reduced", not "unexamined": `audit` and `warn` are still `baseline` or `restricted` on all of them. Namespace objects are owned by this Application so the labels stay declarative rather than drifting after `CreateNamespace=true`. `cilium-secrets` is the exception: the Cilium chart creates it, so its labels are `secretsNamespaceLabels` in `payload/platform/cilium/values.yaml`, and a second owner would fight the first. Workload namespaces label themselves in the workloads repository, and `namespace-privileged-allowed` keeps them off `privileged`.
