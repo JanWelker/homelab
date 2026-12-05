@@ -291,6 +291,41 @@ data:
                 but does not enforce the signature. An unsigned module is
                 not Flatcar's, on the host or from a container. The event
                 names it.
+          # From the log, not tetragon_policy_events_total: a TCP ACK or
+          # FIN leaves from a timer and carries whatever process is on the
+          # CPU, so only a packet with data names its sender.
+          - alert: TetragonDnsOutsideCluster
+            expr: |
+              sum by (namespace, pod, binary) (
+                count_over_time(
+                  {namespace="kube-system", container="export-stdout"}
+                    |= "dns-outside-cluster"
+                    | json policy="process_kprobe.policy_name",
+                           namespace="process_kprobe.process.pod.namespace",
+                           pod="process_kprobe.process.pod.name",
+                           binary="process_kprobe.process.binary",
+                           proto="process_kprobe.args[0].skb_arg.protocol",
+                           len="process_kprobe.args[0].skb_arg.len"
+                    | policy="dns-outside-cluster"
+                    | namespace!~"kube-system|cert-manager"
+                    | proto="IPPROTO_UDP" or len > 64
+                  [10m]
+                )
+              ) > 0
+            labels:
+              severity: warning
+            annotations:
+              summary: >-
+                {{ $labels.binary }} in {{ $labels.namespace }}/{{ $labels.pod }} sent DNS past CoreDNS
+              description: >-
+                A query on port 53 to something other than the cluster
+                resolver or a pod-range address. CoreDNS forwards upstream
+                from kube-system, and cert-manager asks the zone's
+                authoritative servers whether a DNS-01 record has
+                propagated; both are left out. Anything else has a resolver
+                of its own, which is how DNS tunnels and exfiltration look.
+                TCP packets of 64 bytes or less carry no query and are
+                ignored. The event carries the destination.
       - name: hubble
         rules:
           # Answers, init pods and addresses with no pod behind them (the
