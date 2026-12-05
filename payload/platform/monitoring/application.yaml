@@ -120,6 +120,11 @@ spec:
                 - ReadWriteOnce
               size: 2Gi
 
+            # fsGroup 472 already gives Grafana the volume; the chart's
+            # chown init container would run busybox as root on every start.
+            initChownData:
+              enabled: false
+
             # The chart's route to Grafana; Prometheus and Alertmanager go
             # through Authentik and stay in httproute.yaml.
             route:
