@@ -2929,8 +2929,8 @@ taint hook of <code>kernel-module-load</code> record the host too. Every hook ca
 <tr>
 <td><code>dns-outside-cluster</code></td>
 <td><code>ip_output</code></td>
-<td>A port 53 packet from a container to anything but the kube-dns ClusterIP or the pod range, which is a hard-coded resolver in an image, a tunnel or exfiltration. The pod range is left out because it holds each node's Cilium router address, the pod's default gateway, which Home Assistant's dhcp integration asks for PTR records at start. The hook sees TCP and UDP alike, so musl's unconnected sends count too; the alert leaves out <code>kube-system</code>, where CoreDNS forwards upstream, and <code>cert-manager</code>, whose DNS-01 propagation check asks the zone's authoritative servers</td>
-<td>Yes: <code>TetragonDnsOutsideCluster</code></td>
+<td>A port 53 packet from a container to anything but the kube-dns ClusterIP or the pod range, a hard-coded resolver, a tunnel or exfiltration. The pod range holds each node's Cilium router address, which Home Assistant's dhcp integration asks for PTR records. The hook sees TCP and UDP alike, so musl's unconnected sends count too; the alert skips data-less TCP, which a timer sends under any process, <code>kube-system</code>, where CoreDNS forwards upstream, and <code>cert-manager</code>, whose DNS-01 propagation check asks the zone's authoritative servers</td>
+<td>Yes: <code>TetragonDnsOutsideCluster</code> from Loki</td>
 </tr>
 <tr>
 <td><code>mount-in-container</code></td>
