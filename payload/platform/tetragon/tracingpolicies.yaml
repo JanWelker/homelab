@@ -726,12 +726,13 @@ spec:
       args:
         - index: 2
           type: skb
+      # UDP only: TCP ACKs and retransmits leave from a timer in whatever
+      # process is on the CPU, so CoreDNS's upstream TCP was blamed on others.
       selectors:
         - matchArgs:
             - index: 2
               operator: Protocol
               values:
-                - IPPROTO_TCP
                 - IPPROTO_UDP
             - index: 2
               operator: DPort
@@ -740,6 +741,34 @@ spec:
             # The pod range covers each node's Cilium router address, which
             # Home Assistant's dhcp integration asks for PTR records at start.
             - index: 2
+              operator: NotDAddr
+              values:
+                - 10.96.0.10
+                - 10.244.0.0/16
+          matchNamespaces:
+            - namespace: Pid
+              operator: NotIn
+              values:
+                - host_ns
+          matchActions:
+            - action: Post
+              rateLimit: 1m
+    # TCP DNS at connect(), which runs in the process that asks.
+    - call: tcp_connect
+      syscall: false
+      message: DNS query to a resolver other than CoreDNS
+      tags:
+        - observability.network
+      args:
+        - index: 0
+          type: sock
+      selectors:
+        - matchArgs:
+            - index: 0
+              operator: DPort
+              values:
+                - "53"
+            - index: 0
               operator: NotDAddr
               values:
                 - 10.96.0.10
