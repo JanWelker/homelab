@@ -236,6 +236,12 @@ spec:
 
             alertmanagerSpec:
               priorityClassName: platform-core
+              # The distroless build Prometheus already runs by chart default.
+              image:
+                registry: quay.io
+                repository: prometheus/alertmanager
+                # renovate: datasource=docker depName=quay.io/prometheus/alertmanager versioning=docker
+                tag: v0.35.1-distroless
               replicas: 2
               # The operator sets the pod field and overrides the account's.
               automountServiceAccountToken: false
