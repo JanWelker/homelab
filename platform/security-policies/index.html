@@ -3102,9 +3102,8 @@
 <h1 id="security-policies">Security Policies<a class="headerlink" href="#security-policies" title="Permanent link">&para;</a></h1>
 <p>Five cluster-wide controls: Pod Security Admission, default-deny network
 policy in both directions, a host firewall on the nodes, no API token on the
-<code>default</code> ServiceAccount, and admission policies. The pattern is the same for
-all: measure first, enforce second. All five are enforced; <a href="#rollout">Rollout</a>
-is how a batch of new network policies gets there.</p>
+<code>default</code> ServiceAccount, and admission policies. Each was measured first and
+is enforced now; <a href="#rollout">Rollout</a> is how new network policies get there.</p>
 <h2 id="at-a-glance">At a glance<a class="headerlink" href="#at-a-glance" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -3132,7 +3131,7 @@ is how a batch of new network policies gets there.</p>
 </tr>
 <tr>
 <td>Pruning</td>
-<td>Enabled, except for the Namespaces: each carries <code>argocd.argoproj.io/sync-options: Prune=false</code>, because pruning a Namespace deletes everything inside it, PVCs included. Pruning the rest keeps the Application from sitting OutOfSync on leftovers</td>
+<td>Enabled, except for the Namespaces: each carries <code>argocd.argoproj.io/sync-options: Prune=false</code>, because pruning a Namespace deletes everything inside it, PVCs included.</td>
 </tr>
 <tr>
 <td>Files</td>
@@ -3203,9 +3202,8 @@ Each namespace in <code>pod-security.yaml</code> carries three labels:</p>
 </tbody>
 </table>
 <p><code>privileged</code> here means "not yet reduced", not "unexamined": <code>audit</code> and <code>warn</code>
-are still <code>baseline</code> or <code>restricted</code> on all of them. Namespace objects are
-owned by this Application so the labels stay declarative rather than drifting
-after <code>CreateNamespace=true</code>. <code>cilium-secrets</code> is the exception: the Cilium
+are still <code>baseline</code> or <code>restricted</code> on all of them. This Application owns
+the Namespace objects so the labels cannot drift after <code>CreateNamespace=true</code>. <code>cilium-secrets</code> is the exception: the Cilium
 chart creates it, so its labels are <code>secretsNamespaceLabels</code> in
 <code>payload/platform/cilium/values.yaml</code>, and a second owner would fight the
 first. Workload namespaces label themselves in the workloads repository, and
@@ -3618,19 +3616,23 @@ not the switch: it stops enforcing every pod policy too.</p>
 <h2 id="pitfalls">Pitfalls<a class="headerlink" href="#pitfalls" title="Permanent link">&para;</a></h2>
 <div class="admonition note">
 <p class="admonition-title">Audit mode stops at the proxy</p>
-<p><code>policyAuditMode</code> is a datapath setting. A request the Gateway's Envoy or an HTTP rule refuses is answered <code>403 Access denied</code> on the spot, and Hubble records it as a forwarded response, not an audited verdict. Look for it with <code>hubble observe --http-status 403</code>; in Loki the denied request is a <code>DROPPED</code> flow of type <code>REQUEST</code> whose source carries the caller's namespace and the <code>ingress</code> identity. A gRPC caller sees <code>server: envoy</code> and <code>grpc-message: Access denied</code>.</p>
+<p><code>policyAuditMode</code> is a datapath setting: a request an HTTP rule or the Gateway's Envoy refuses gets <code>403 Access denied</code> on the spot, recorded as a forwarded response, not an audit verdict. Find it with <code>hubble observe --http-status 403</code>, or in Loki as a <code>DROPPED</code> flow of type <code>REQUEST</code> from the caller's namespace and the <code>ingress</code> identity. A gRPC caller sees <code>grpc-message: Access denied</code>.</p>
+</div>
+<div class="admonition note">
+<p class="admonition-title">A namespace label change strands open connections</p>
+<p>Namespace labels, the Pod Security level included, are part of each pod's identity. Envoy judges a keep-alive connection by the identity it was accepted with, so after a label change a pod holding connections open, like Prometheus, gets <code>403 Access denied</code> from every HTTP rule. Restart the namespace's long-running pods after the label syncs.</p>
 </div>
 <div class="admonition note">
 <p class="admonition-title">A name rule audits one SYN in twenty</p>
-<p>A <code>toFQDNs</code> rule admits the addresses the DNS proxy has seen for the name, and the proxy releases the answer after at most 100ms whether or not every datapath has the new address. About one connection in twenty to a CDN name is recorded <code>AUDIT</code> with a <code>world</code> destination; under enforcement that <code>SYN</code> drops and the retransmit a second later goes through. A run of drops on one source port is different: the application connected to an address it cached past the DNS TTL.</p>
+<p>A <code>toFQDNs</code> rule admits the addresses the DNS proxy has seen for the name, and the proxy releases the answer within 100ms whether or not every datapath has the new address. About one connection in twenty to a CDN name is recorded <code>AUDIT</code> with a <code>world</code> destination; enforced, that <code>SYN</code> drops and the retransmit a second later passes. A run of drops on one source port means the application used an address cached past the DNS TTL.</p>
 </div>
 <div class="admonition note">
 <p class="admonition-title">The token change is not retroactive</p>
-<p>The mount is decided at admission, so existing pods keep their token until recreated. That makes the change safe to roll out, and means a posture scan will not agree it is fixed until things restart.</p>
+<p>The mount is decided at admission, so existing pods keep their token until recreated: the rollout is safe, and a posture scan disagrees until they restart.</p>
 </div>
 <div class="admonition danger">
 <p class="admonition-title">A reboot can isolate a node a host policy selects</p>
-<p><a href="https://github.com/cilium/cilium/issues/48070">Upstream</a> reports a selected node on this same combination, tunnel, kube-proxy replacement and WireGuard, dropping everything after a cold boot or a runtime audit-off, until an out-of-band fix. It is open and has not reproduced here. A power cut would hit every node at once, and the <a href="#host-firewall-lockout">lockout runbook</a> is the way back.</p>
+<p><a href="https://github.com/cilium/cilium/issues/48070">Upstream</a> reports a selected node on this combination (tunnel, kube-proxy replacement, WireGuard) dropping everything after a cold boot or a runtime audit-off. Open, not reproduced here; a power cut would hit every node at once, and the <a href="#host-firewall-lockout">lockout runbook</a> is the way back.</p>
 </div>
 <h2 id="recovery">Recovery<a class="headerlink" href="#recovery" title="Permanent link">&para;</a></h2>
 <h3 id="host-firewall-lockout">Host firewall lockout<a class="headerlink" href="#host-firewall-lockout" title="Permanent link">&para;</a></h3>

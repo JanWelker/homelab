@@ -3791,7 +3791,7 @@ A node whose `rook-osd` partition still carries a previous cluster's BlueStore s
 
 # Security Policies
 
-Five cluster-wide controls: Pod Security Admission, default-deny network policy in both directions, a host firewall on the nodes, no API token on the `default` ServiceAccount, and admission policies. The pattern is the same for all: measure first, enforce second. All five are enforced; [Rollout](<#rollout>) is how a batch of new network policies gets there.
+Five cluster-wide controls: Pod Security Admission, default-deny network policy in both directions, a host firewall on the nodes, no API token on the `default` ServiceAccount, and admission policies. Each was measured first and is enforced now; [Rollout](<#rollout>) is how new network policies get there.
 
 ## At a glance
 
@@ -3801,7 +3801,7 @@ Five cluster-wide controls: Pod Security Admission, default-deny network policy 
 | Depends on | [Cilium](<https://homelab.wlkr.ch/platform/cilium/index.md>) to enforce the network policies |
 | If it is down | Nothing at the time; the labels and policies stay applied and only stop being corrected |
 | Health check | See [Health check](<#health-check>) |
-| Pruning | Enabled, except for the Namespaces: each carries `argocd.argoproj.io/sync-options: Prune=false`, because pruning a Namespace deletes everything inside it, PVCs included. Pruning the rest keeps the Application from sitting OutOfSync on leftovers |
+| Pruning | Enabled, except for the Namespaces: each carries `argocd.argoproj.io/sync-options: Prune=false`, because pruning a Namespace deletes everything inside it, PVCs included. |
 | Files | [`payload/platform/security/`](<https://github.com/JanWelker/homelab/tree/main/payload/platform/security>), the network policies one file per namespace under `network-policies/` — see [Components](<https://homelab.wlkr.ch/platform/index.md#components>) |
 
 ## Configuration
@@ -3824,7 +3824,7 @@ The level per namespace is in `pod-security.yaml`; the rule behind it:
 | `baseline` | Those with a container that starts as root or escalates: the runners and their job pods, and the operators not yet checked against `restricted` | Reduced when the chart offers a non-root path, one namespace at a time |
 | `restricted` | Everything else, and the namespaces that run no pods | — |
 
-`privileged` here means "not yet reduced", not "unexamined": `audit` and `warn` are still `baseline` or `restricted` on all of them. Namespace objects are owned by this Application so the labels stay declarative rather than drifting after `CreateNamespace=true`. `cilium-secrets` is the exception: the Cilium chart creates it, so its labels are `secretsNamespaceLabels` in `payload/platform/cilium/values.yaml`, and a second owner would fight the first. Workload namespaces label themselves in the workloads repository, and `namespace-privileged-allowed` keeps them off `privileged`.
+`privileged` here means "not yet reduced", not "unexamined": `audit` and `warn` are still `baseline` or `restricted` on all of them. This Application owns the Namespace objects so the labels cannot drift after `CreateNamespace=true`. `cilium-secrets` is the exception: the Cilium chart creates it, so its labels are `secretsNamespaceLabels` in `payload/platform/cilium/values.yaml`, and a second owner would fight the first. Workload namespaces label themselves in the workloads repository, and `namespace-privileged-allowed` keeps them off `privileged`.
 
 ### Network policies
 
@@ -4015,25 +4015,31 @@ kubectl get validatingadmissionpolicy,mutatingadmissionpolicy
 >
 > **Audit mode stops at the proxy**
 >
-> `policyAuditMode` is a datapath setting. A request the Gateway's Envoy or an HTTP rule refuses is answered `403 Access denied` on the spot, and Hubble records it as a forwarded response, not an audited verdict. Look for it with `hubble observe --http-status 403`; in Loki the denied request is a `DROPPED` flow of type `REQUEST` whose source carries the caller's namespace and the `ingress` identity. A gRPC caller sees `server: envoy` and `grpc-message: Access denied`.
+> `policyAuditMode` is a datapath setting: a request an HTTP rule or the Gateway's Envoy refuses gets `403 Access denied` on the spot, recorded as a forwarded response, not an audit verdict. Find it with `hubble observe --http-status 403`, or in Loki as a `DROPPED` flow of type `REQUEST` from the caller's namespace and the `ingress` identity. A gRPC caller sees `grpc-message: Access denied`.
+
+> [!NOTE]
+>
+> **A namespace label change strands open connections**
+>
+> Namespace labels, the Pod Security level included, are part of each pod's identity. Envoy judges a keep-alive connection by the identity it was accepted with, so after a label change a pod holding connections open, like Prometheus, gets `403 Access denied` from every HTTP rule. Restart the namespace's long-running pods after the label syncs.
 
 > [!NOTE]
 >
 > **A name rule audits one SYN in twenty**
 >
-> A `toFQDNs` rule admits the addresses the DNS proxy has seen for the name, and the proxy releases the answer after at most 100ms whether or not every datapath has the new address. About one connection in twenty to a CDN name is recorded `AUDIT` with a `world` destination; under enforcement that `SYN` drops and the retransmit a second later goes through. A run of drops on one source port is different: the application connected to an address it cached past the DNS TTL.
+> A `toFQDNs` rule admits the addresses the DNS proxy has seen for the name, and the proxy releases the answer within 100ms whether or not every datapath has the new address. About one connection in twenty to a CDN name is recorded `AUDIT` with a `world` destination; enforced, that `SYN` drops and the retransmit a second later passes. A run of drops on one source port means the application used an address cached past the DNS TTL.
 
 > [!NOTE]
 >
 > **The token change is not retroactive**
 >
-> The mount is decided at admission, so existing pods keep their token until recreated. That makes the change safe to roll out, and means a posture scan will not agree it is fixed until things restart.
+> The mount is decided at admission, so existing pods keep their token until recreated: the rollout is safe, and a posture scan disagrees until they restart.
 
 > [!CAUTION]
 >
 > **A reboot can isolate a node a host policy selects**
 >
-> [Upstream](<https://github.com/cilium/cilium/issues/48070>) reports a selected node on this same combination, tunnel, kube-proxy replacement and WireGuard, dropping everything after a cold boot or a runtime audit-off, until an out-of-band fix. It is open and has not reproduced here. A power cut would hit every node at once, and the [lockout runbook](<#host-firewall-lockout>) is the way back.
+> [Upstream](<https://github.com/cilium/cilium/issues/48070>) reports a selected node on this combination (tunnel, kube-proxy replacement, WireGuard) dropping everything after a cold boot or a runtime audit-off. Open, not reproduced here; a power cut would hit every node at once, and the [lockout runbook](<#host-firewall-lockout>) is the way back.
 
 ## Recovery
 
