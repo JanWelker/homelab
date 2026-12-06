@@ -95,7 +95,7 @@ spec:
               A process in {{ $labels.namespace }}/{{ $labels.pod }} executed
               a file under /tmp, /var/tmp, /dev/shm, /run or one of the
               emptyDirs that carry binaries here, and it is not one an init
-              container or s6-overlay is known to put there. Nothing in an
+              container is known to put there. Nothing in an
               image lives on those paths, so the binary was written after
               the container started. go running the test binaries it builds
               under /tmp in a CI job pod in arc-jobs is left out. The event,
