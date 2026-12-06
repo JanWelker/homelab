@@ -30,7 +30,7 @@ fi
 session="$1"
 
 # A DNS label: the session name ends up in the ExternalSecret's name.
-if ! printf '%s' "$session" | grep -Eq '^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$'; then
+if ! grep -Eq '^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$' <<<"$session"; then
   echo "ERROR: '${session}' is not a DNS label (lowercase letters, digits and '-', at most 63 characters)." >&2
   exit 2
 fi

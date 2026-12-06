@@ -67,10 +67,10 @@ ready="$(kubectl -n "$NAMESPACE" get ds "${DRIVER}-nodeplugin" \
   "A missing ServiceAccount stops the DaemonSet from creating pods at all."
 pass "${ready} node plugin pod(s) ready"
 
-kubectl -n "$NAMESPACE" get deploy "${DRIVER}-ctrlplugin" \
-  -o jsonpath='{.status.availableReplicas}' 2>/dev/null | grep -q '[1-9]' \
-  || fail "the provisioner is not available" \
-    "kubectl -n ${NAMESPACE} describe deploy ${DRIVER}-ctrlplugin"
+available="$(kubectl -n "$NAMESPACE" get deploy "${DRIVER}-ctrlplugin" \
+  -o jsonpath='{.status.availableReplicas}' 2>/dev/null || true)"
+[ "${available:-0}" -gt 0 ] || fail "the provisioner is not available" \
+  "kubectl -n ${NAMESPACE} describe deploy ${DRIVER}-ctrlplugin"
 pass "provisioner is available"
 
 # 5. The only check that proves the rest: ask for a volume.
