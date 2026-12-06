@@ -13,7 +13,6 @@ every network flow in the cluster to anyone who could reach the hostname.
 | --- | --- |
 | ArgoCD | OIDC, local admin **disabled** |
 | Grafana | OIDC, login form disabled |
-| Home Assistant | Proxy outpost **in front of** its own login — see [Pitfalls](#pitfalls) |
 | Umami | Proxy outpost **in front of** its own login; the tracker paths pass through — see [Pitfalls](#pitfalls) |
 | Rook dashboard, Hubble UI, Prometheus, Alertmanager, Flowscape, Extractor admin UI | Proxy outpost |
 | Wollbi-Fescht, Wollbi Adventsfenster | OIDC for the Payload editors, bound to `wollbi-editors` rather than `infra-users`, see [Groups and roles](#groups-and-roles) |
@@ -225,7 +224,7 @@ membership is set by hand under **Directory &rarr; Groups**:
 
 | Group | Grants |
 | --- | --- |
-| `infra-users` | Past the Authentik login of every infra application: ArgoCD, Grafana, Hubble, the Ceph dashboard, Prometheus, Alertmanager, Home Assistant, Flowscape, Umami and the Extractor admin UI. Grafana `Viewer` for a direct member |
+| `infra-users` | Past the Authentik login of every infra application: ArgoCD, Grafana, Hubble, the Ceph dashboard, Prometheus, Alertmanager, Flowscape, Umami and the Extractor admin UI. Grafana `Viewer` for a direct member |
 | `argocd-admins` | ArgoCD `role:admin`, and `infra-users` |
 | `argocd-viewers` | ArgoCD `role:readonly`, and `infra-users` |
 | `grafana-admins` | Grafana `Admin`, and `infra-users` |
@@ -336,8 +335,8 @@ When every login fails, in this order:
 !!! warning "The outpost entry replaces its provider list"
     `authentik_outposts.outpost` sets `providers` wholesale. Every proxied application must be listed there; adding one and forgetting the list silently unassigns the others, which fail open.
 
-!!! note "Home Assistant and Umami are the exceptions"
-    Each has a login of its own and upstream ships no OIDC provider to replace it, so the outpost sits *in front of* it: browser users authenticate twice. Home Assistant's companion apps and webhooks hold a long-lived token and cannot complete an interactive login, so `skip_path_regex` lets `/api/`, `/auth/token` and the external-auth callback through; Home Assistant's own accounts are the only thing guarding those paths, and revoking an Authentik account does not revoke a Home Assistant token. Umami's tracker script and collect endpoint are loaded by every visitor of every site that embeds it, so `/script.js` and `/api/send` pass the same way; the rest of the dashboard and API stays behind the login.
+!!! note "Umami is the exception"
+    It has a login of its own and upstream ships no OIDC provider to replace it, so the outpost sits *in front of* it: browser users authenticate twice. Umami's tracker script and collect endpoint are loaded by every visitor of every site that embeds it, so `skip_path_regex` lets `/script.js` and `/api/send` through; the rest of the dashboard and API stays behind the login.
 
 ## Recovery
 

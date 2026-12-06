@@ -639,41 +639,16 @@ data:
         attrs:
           order: 0
 
-      # Sits in front of Home Assistant's own login; see docs/platform/authentik.md#pitfalls
-      - model: authentik_providers_proxy.proxyprovider
-        state: present
-        id: home-assistant-provider
-        identifiers:
-          name: home-assistant
-        attrs:
-          authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
-          invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
-          mode: proxy
-          external_host: https://home.k8s.wlkr.ch
-          internal_host: http://home-assistant.home-assistant.svc.cluster.local:8123
-          internal_host_ssl_validation: false
-          # The companion apps and webhooks hold a long-lived token and cannot log in interactively.
-          skip_path_regex: |-
-            ^/api/.*
-            ^/auth/token$
-            ^/auth/external/callback$
+      # Home Assistant left the cluster; these remove its provider and
+      # application from a running Authentik.
       - model: authentik_core.application
-        state: present
-        id: home-assistant-application
+        state: absent
         identifiers:
           slug: home-assistant
-        attrs:
-          name: Home Assistant
-          provider: !KeyOf home-assistant-provider
-          meta_launch_url: https://home.k8s.wlkr.ch
-          meta_description: Home automation
-      - model: authentik_policies.policybinding
-        state: present
+      - model: authentik_providers_proxy.proxyprovider
+        state: absent
         identifiers:
-          target: !KeyOf home-assistant-application
-          group: !KeyOf infra-users
-        attrs:
-          order: 0
+          name: home-assistant
 
       - model: authentik_providers_proxy.proxyprovider
         state: present
@@ -798,7 +773,6 @@ data:
             - !KeyOf rook-provider
             - !KeyOf prometheus-provider
             - !KeyOf alertmanager-provider
-            - !KeyOf home-assistant-provider
             - !KeyOf flowscape-provider
             - !KeyOf umami-provider
             - !KeyOf extractor-admin-provider

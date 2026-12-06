@@ -555,14 +555,13 @@ spec:
         type: int
       selectors:
         # The MPTCP probe Go binaries and haproxy make at start, over IPv4
-        # and IPv6, and Home Assistant's Bluetooth adapter probe.
+        # and IPv6.
         - matchArgs:
             - index: 0
               operator: NotPrefix
               values:
                 - net-pf-2-proto-262
                 - net-pf-10-proto-262
-                - net-pf-31
           matchNamespaces:
             - namespace: Pid
               operator: NotIn
