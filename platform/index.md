@@ -98,7 +98,6 @@ Routes sit with the component they expose, as a manifest where the component is 
 | OpenBao UI | `vault.infra.k8s.wlkr.ch` | `server.gateway.httpRoute` in `payload/platform/openbao/application.yaml` |
 | Rook dashboard | `rook.infra.k8s.wlkr.ch` | `payload/platform/rook-ceph/httproute.yaml` |
 | Ceph object store | `s3.infra.k8s.wlkr.ch` | `payload/platform/rook-ceph/httproute.yaml` |
-| Home Assistant | `home.k8s.wlkr.ch` | `home-assistant/httproute.yaml` in [homelab-apps](<https://github.com/JanWelker/homelab-apps>) |
 
 ## Deployment
 

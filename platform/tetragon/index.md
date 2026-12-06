@@ -41,7 +41,7 @@ Cilium's own chart, from `helm.cilium.io`; Tetragon does not depend on Cilium an
 | `library-from-writable-path` | `security_mmap_file` | The same paths mapped with `PROT_EXEC`, which is how a dropped shared library loads, except the native libraries runtimes unpack under `/tmp` on every start: Alloy's Snowflake driver (`/tmp/gosnowflake-cgo*`) and zstd-jni in Dependency-Track (`/tmp/libzstd-jni-*`); the alert leaves out `go` in the `arc-jobs` workflow pods | Yes: `TetragonLibraryFromWritablePath` |
 | `privileges-raise`, `privileges-raise-gid`, `privileges-raise-gid-argocd` | The `__sys_set*uid` and `__sys_set*gid` family | Any setuid or setgid to root inside a container. A record: root re-asserting root is routine (`logrotate`), and a setuid binary that actually raises privileges is `TetragonPrivilegedExec`. `runc`, which sets the ids on every container start, is dropped in the kernel. The redis-ha busybox calls setgid on every applet, so the gid hooks leave out pods labelled `app: redis-ha` in `argocd` only; one `podSelector` cannot say "this label in that namespace", hence two gid policies | No |
 | `bpf-program-load` | `bpf_check` | Any BPF program load from a container; the alert leaves out `cilium` and `kube-system` | Yes: `TetragonBpfProgramLoaded` |
-| `kernel-module-load` | `security_kernel_module_request`, `security_kernel_read_file`, `add_taint` | A module requested by name or read from a container, minus the `net-pf-2-proto-262` and `net-pf-10-proto-262` requests Go binaries and haproxy make when they probe MPTCP at start and the `net-pf-31` one Home Assistant makes when it looks for a Bluetooth adapter; the alert leaves out `rook-ceph`, whose CSI plugin loads `rbd`. The third hook fires on the unsigned-module taint, host included, because `module_sig_check` returns success for an unsigned module when Flatcar does not enforce signatures (`CONFIG_MODULE_SIG` without `_FORCE`) | Yes: `TetragonKernelModuleLoaded`; `TetragonUnsignedKernelModule` from Loki |
+| `kernel-module-load` | `security_kernel_module_request`, `security_kernel_read_file`, `add_taint` | A module requested by name or read from a container, minus the `net-pf-2-proto-262` and `net-pf-10-proto-262` requests Go binaries and haproxy make when they probe MPTCP at start; the alert leaves out `rook-ceph`, whose CSI plugin loads `rbd`. The third hook fires on the unsigned-module taint, host included, because `module_sig_check` returns success for an unsigned module when Flatcar does not enforce signatures (`CONFIG_MODULE_SIG` without `_FORCE`) | Yes: `TetragonKernelModuleLoaded`; `TetragonUnsignedKernelModule` from Loki |
 | `dns-outside-cluster` | `ip_output` | A port 53 packet from a container to anything but the kube-dns ClusterIP or the pod range, a hard-coded resolver, a tunnel or exfiltration. The pod range holds each node's Cilium router address, which Home Assistant's dhcp integration asks for PTR records. The hook sees TCP and UDP alike, so musl's unconnected sends count too; the alert skips data-less TCP, which a timer sends under any process, `kube-system`, where CoreDNS forwards upstream, and `cert-manager`, whose DNS-01 propagation check asks the zone's authoritative servers | Yes: `TetragonDnsOutsideCluster` from Loki |
 | `mount-in-container` | `security_sb_mount` | Any mount from a container except by `runc`, which mounts the rootfs, proc and sysfs on every start. Escapes start with a mount of the host's disk, cgroup or proc; the alert leaves out `rook-ceph`, `cilium` and `kube-system`, which mount by design, and `/proc/self/exe` in the `arc-jobs` workflow pods, which is buildah mounting in its user namespace | Yes: `TetragonMountInContainer` |
 | `ptrace-in-container` | `security_ptrace_access_check` | An attach-mode access to another process from a container: ptrace, `process_vm_writev`, `/proc/<pid>/mem`. The read mode `ps` uses is left alone | Yes: `TetragonPtraceInContainer` |
@@ -68,14 +68,14 @@ The dashboard is the summary; the queries below are what its Loki panels run.
 {namespace="kube-system", container="export-stdout"} | json | process_kprobe_policy_name!=""
 
 # Every exec in one namespace, with arguments
-{namespace="kube-system", container="export-stdout"} | json | process_exec_process_pod_namespace="home-assistant"
+{namespace="kube-system", container="export-stdout"} | json | process_exec_process_pod_namespace="umami"
   | line_format "{{.process_exec_process_binary}} {{.process_exec_process_arguments}}"
 ```
 
 The `tetra` CLI in the agent pod does the same live:
 
 ```bash
-kubectl -n kube-system exec ds/tetragon -c tetragon -- tetra getevents -o compact --namespaces home-assistant
+kubectl -n kube-system exec ds/tetragon -c tetragon -- tetra getevents -o compact --namespaces umami
 ```
 
 ## Health check

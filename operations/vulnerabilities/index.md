@@ -30,7 +30,6 @@ Two artifacts recur. A `ConfigAuditReport` has no TTL and goes only when its Rep
 Filing goes out under a real name, permanently, and most projects have said what they want:
 
 - **Argo CD** asks in `SECURITY.md` not to raise scanner findings.
-- **Home Assistant** (Open Home Foundation) does not accept issues or PRs from autonomous agents.
 - **Rook** accepts AI-assisted contributions with disclosure, submitted by a human.
 - **Routine Go churn is not a finding.** `grpc` or the stdlib one patch behind is fixed by the next release every project here takes automatically.
 
@@ -45,7 +44,6 @@ Filing goes out under a real name, permanently, and most projects have said what
 | Cilium, cilium-envoy, kube-vip, the kubeadm static pods, Rook OSDs and mons, node-exporter, Kured | Host network, host PID, privileged and added capabilities are what these do; `pod-security.yaml` enforces `privileged` in those namespaces for this reason |
 | `etcd-backup` and `etcd-defrag` CronJobs | Host network, because etcd listens on the node's loopback; root, because the client certificates are `600 root` |
 | Velero node agent | Root and capabilities stay: kopia reads every pod volume, whoever owns the files |
-| Images that start as root by design (Home Assistant) | `runAsNonRoot` or a read-only root would change how they run; seccomp is set |
 | Read-only root on charts that write under `/` at runtime (Grafana sidecars, OpenBao) | The chart or image decides where; guessing costs an outage (\#663) |
 | Every critical or high `ClusterRole` | A chart's operator role, or Kubernetes' own `admin`, `edit` and `cluster-admin`; not narrowable without forking a chart — see [Security Posture](<https://homelab.wlkr.ch/architecture/security/index.md#authorization>) |
 | The kubelet unit at 644: `KCV-0069` | Accepted: it ships in the signed, read-only sysext and holds no secret. The kubelet config, the CA certificate and the CNI directory (`KCV-0077`, `KCV-0075`, `KCV-0056`) are set to the CIS modes by the `tmpfiles` rule in `ansible/templates/butane_node_config.yaml.j2`, because kubeadm rewrites them at 644 on every `init`, `join` and `upgrade`; the dispositions are in [Triage 2026-09-20](<https://homelab.wlkr.ch/operations/triage-2026-09-20/index.md#infra-the-nodes>) |

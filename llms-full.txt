@@ -1343,7 +1343,6 @@ Routes sit with the component they expose, as a manifest where the component is 
 | OpenBao UI | `vault.infra.k8s.wlkr.ch` | `server.gateway.httpRoute` in `payload/platform/openbao/application.yaml` |
 | Rook dashboard | `rook.infra.k8s.wlkr.ch` | `payload/platform/rook-ceph/httproute.yaml` |
 | Ceph object store | `s3.infra.k8s.wlkr.ch` | `payload/platform/rook-ceph/httproute.yaml` |
-| Home Assistant | `home.k8s.wlkr.ch` | `home-assistant/httproute.yaml` in [homelab-apps](<https://github.com/JanWelker/homelab-apps>) |
 
 ## Deployment
 
@@ -1514,7 +1513,6 @@ ArgoCD manages ArgoCD, and the ApplicationSet that deploys the cluster sits insi
 | --- | --- |
 | ArgoCD | OIDC, local admin **disabled** |
 | Grafana | OIDC, login form disabled |
-| Home Assistant | Proxy outpost **in front of** its own login — see [Pitfalls](<#pitfalls>) |
 | Umami | Proxy outpost **in front of** its own login; the tracker paths pass through — see [Pitfalls](<#pitfalls>) |
 | Rook dashboard, Hubble UI, Prometheus, Alertmanager, Flowscape, Extractor admin UI | Proxy outpost |
 | Wollbi-Fescht, Wollbi Adventsfenster | OIDC for the Payload editors, bound to `wollbi-editors` rather than `infra-users`, see [Groups and roles](<#groups-and-roles>) |
@@ -1651,7 +1649,7 @@ Authorisation is group membership. The blueprints create these groups; membershi
 
 | Group | Grants |
 | --- | --- |
-| `infra-users` | Past the Authentik login of every infra application: ArgoCD, Grafana, Hubble, the Ceph dashboard, Prometheus, Alertmanager, Home Assistant, Flowscape, Umami and the Extractor admin UI. Grafana `Viewer` for a direct member |
+| `infra-users` | Past the Authentik login of every infra application: ArgoCD, Grafana, Hubble, the Ceph dashboard, Prometheus, Alertmanager, Flowscape, Umami and the Extractor admin UI. Grafana `Viewer` for a direct member |
 | `argocd-admins` | ArgoCD `role:admin`, and `infra-users` |
 | `argocd-viewers` | ArgoCD `role:readonly`, and `infra-users` |
 | `grafana-admins` | Grafana `Admin`, and `infra-users` |
@@ -1734,9 +1732,9 @@ When every login fails, in this order:
 
 > [!NOTE]
 >
-> **Home Assistant and Umami are the exceptions**
+> **Umami is the exception**
 >
-> Each has a login of its own and upstream ships no OIDC provider to replace it, so the outpost sits *in front of* it: browser users authenticate twice. Home Assistant's companion apps and webhooks hold a long-lived token and cannot complete an interactive login, so `skip_path_regex` lets `/api/`, `/auth/token` and the external-auth callback through; Home Assistant's own accounts are the only thing guarding those paths, and revoking an Authentik account does not revoke a Home Assistant token. Umami's tracker script and collect endpoint are loaded by every visitor of every site that embeds it, so `/script.js` and `/api/send` pass the same way; the rest of the dashboard and API stays behind the login.
+> It has a login of its own and upstream ships no OIDC provider to replace it, so the outpost sits *in front of* it: browser users authenticate twice. Umami's tracker script and collect endpoint are loaded by every visitor of every site that embeds it, so `skip_path_regex` lets `/script.js` and `/api/send` through; the rest of the dashboard and API stays behind the login.
 
 ## Recovery
 
@@ -4188,7 +4186,7 @@ Cilium's own chart, from `helm.cilium.io`; Tetragon does not depend on Cilium an
 | `library-from-writable-path` | `security_mmap_file` | The same paths mapped with `PROT_EXEC`, which is how a dropped shared library loads, except the native libraries runtimes unpack under `/tmp` on every start: Alloy's Snowflake driver (`/tmp/gosnowflake-cgo*`) and zstd-jni in Dependency-Track (`/tmp/libzstd-jni-*`); the alert leaves out `go` in the `arc-jobs` workflow pods | Yes: `TetragonLibraryFromWritablePath` |
 | `privileges-raise`, `privileges-raise-gid`, `privileges-raise-gid-argocd` | The `__sys_set*uid` and `__sys_set*gid` family | Any setuid or setgid to root inside a container. A record: root re-asserting root is routine (`logrotate`), and a setuid binary that actually raises privileges is `TetragonPrivilegedExec`. `runc`, which sets the ids on every container start, is dropped in the kernel. The redis-ha busybox calls setgid on every applet, so the gid hooks leave out pods labelled `app: redis-ha` in `argocd` only; one `podSelector` cannot say "this label in that namespace", hence two gid policies | No |
 | `bpf-program-load` | `bpf_check` | Any BPF program load from a container; the alert leaves out `cilium` and `kube-system` | Yes: `TetragonBpfProgramLoaded` |
-| `kernel-module-load` | `security_kernel_module_request`, `security_kernel_read_file`, `add_taint` | A module requested by name or read from a container, minus the `net-pf-2-proto-262` and `net-pf-10-proto-262` requests Go binaries and haproxy make when they probe MPTCP at start and the `net-pf-31` one Home Assistant makes when it looks for a Bluetooth adapter; the alert leaves out `rook-ceph`, whose CSI plugin loads `rbd`. The third hook fires on the unsigned-module taint, host included, because `module_sig_check` returns success for an unsigned module when Flatcar does not enforce signatures (`CONFIG_MODULE_SIG` without `_FORCE`) | Yes: `TetragonKernelModuleLoaded`; `TetragonUnsignedKernelModule` from Loki |
+| `kernel-module-load` | `security_kernel_module_request`, `security_kernel_read_file`, `add_taint` | A module requested by name or read from a container, minus the `net-pf-2-proto-262` and `net-pf-10-proto-262` requests Go binaries and haproxy make when they probe MPTCP at start; the alert leaves out `rook-ceph`, whose CSI plugin loads `rbd`. The third hook fires on the unsigned-module taint, host included, because `module_sig_check` returns success for an unsigned module when Flatcar does not enforce signatures (`CONFIG_MODULE_SIG` without `_FORCE`) | Yes: `TetragonKernelModuleLoaded`; `TetragonUnsignedKernelModule` from Loki |
 | `dns-outside-cluster` | `ip_output` | A port 53 packet from a container to anything but the kube-dns ClusterIP or the pod range, a hard-coded resolver, a tunnel or exfiltration. The pod range holds each node's Cilium router address, which Home Assistant's dhcp integration asks for PTR records. The hook sees TCP and UDP alike, so musl's unconnected sends count too; the alert skips data-less TCP, which a timer sends under any process, `kube-system`, where CoreDNS forwards upstream, and `cert-manager`, whose DNS-01 propagation check asks the zone's authoritative servers | Yes: `TetragonDnsOutsideCluster` from Loki |
 | `mount-in-container` | `security_sb_mount` | Any mount from a container except by `runc`, which mounts the rootfs, proc and sysfs on every start. Escapes start with a mount of the host's disk, cgroup or proc; the alert leaves out `rook-ceph`, `cilium` and `kube-system`, which mount by design, and `/proc/self/exe` in the `arc-jobs` workflow pods, which is buildah mounting in its user namespace | Yes: `TetragonMountInContainer` |
 | `ptrace-in-container` | `security_ptrace_access_check` | An attach-mode access to another process from a container: ptrace, `process_vm_writev`, `/proc/<pid>/mem`. The read mode `ps` uses is left alone | Yes: `TetragonPtraceInContainer` |
@@ -4215,14 +4213,14 @@ The dashboard is the summary; the queries below are what its Loki panels run.
 {namespace="kube-system", container="export-stdout"} | json | process_kprobe_policy_name!=""
 
 # Every exec in one namespace, with arguments
-{namespace="kube-system", container="export-stdout"} | json | process_exec_process_pod_namespace="home-assistant"
+{namespace="kube-system", container="export-stdout"} | json | process_exec_process_pod_namespace="umami"
   | line_format "{{.process_exec_process_binary}} {{.process_exec_process_arguments}}"
 ```
 
 The `tetra` CLI in the agent pod does the same live:
 
 ```bash
-kubectl -n kube-system exec ds/tetragon -c tetragon -- tetra getevents -o compact --namespaces home-assistant
+kubectl -n kube-system exec ds/tetragon -c tetragon -- tetra getevents -o compact --namespaces umami
 ```
 
 ## Health check
@@ -5722,7 +5720,6 @@ Two artifacts recur. A `ConfigAuditReport` has no TTL and goes only when its Rep
 Filing goes out under a real name, permanently, and most projects have said what they want:
 
 - **Argo CD** asks in `SECURITY.md` not to raise scanner findings.
-- **Home Assistant** (Open Home Foundation) does not accept issues or PRs from autonomous agents.
 - **Rook** accepts AI-assisted contributions with disclosure, submitted by a human.
 - **Routine Go churn is not a finding.** `grpc` or the stdlib one patch behind is fixed by the next release every project here takes automatically.
 
@@ -5737,7 +5734,6 @@ Filing goes out under a real name, permanently, and most projects have said what
 | Cilium, cilium-envoy, kube-vip, the kubeadm static pods, Rook OSDs and mons, node-exporter, Kured | Host network, host PID, privileged and added capabilities are what these do; `pod-security.yaml` enforces `privileged` in those namespaces for this reason |
 | `etcd-backup` and `etcd-defrag` CronJobs | Host network, because etcd listens on the node's loopback; root, because the client certificates are `600 root` |
 | Velero node agent | Root and capabilities stay: kopia reads every pod volume, whoever owns the files |
-| Images that start as root by design (Home Assistant) | `runAsNonRoot` or a read-only root would change how they run; seccomp is set |
 | Read-only root on charts that write under `/` at runtime (Grafana sidecars, OpenBao) | The chart or image decides where; guessing costs an outage (\#663) |
 | Every critical or high `ClusterRole` | A chart's operator role, or Kubernetes' own `admin`, `edit` and `cluster-admin`; not narrowable without forking a chart — see [Security Posture](<https://homelab.wlkr.ch/architecture/security/index.md#authorization>) |
 | The kubelet unit at 644: `KCV-0069` | Accepted: it ships in the signed, read-only sysext and holds no secret. The kubelet config, the CA certificate and the CNI directory (`KCV-0077`, `KCV-0075`, `KCV-0056`) are set to the CIS modes by the `tmpfiles` rule in `ansible/templates/butane_node_config.yaml.j2`, because kubeadm rewrites them at 644 on every `init`, `join` and `upgrade`; the dispositions are in [Triage 2026-09-20](<https://homelab.wlkr.ch/operations/triage-2026-09-20/index.md#infra-the-nodes>) |

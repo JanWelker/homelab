@@ -2738,8 +2738,6 @@ Operator does not expose as a parameter; it says nothing about the images.</p>
 what they want:</p>
 <ul>
 <li><strong>Argo CD</strong> asks in <code>SECURITY.md</code> not to raise scanner findings.</li>
-<li><strong>Home Assistant</strong> (Open Home Foundation) does not accept issues or PRs from
-    autonomous agents.</li>
 <li><strong>Rook</strong> accepts AI-assisted contributions with disclosure, submitted by a
     human.</li>
 <li><strong>Routine Go churn is not a finding.</strong> <code>grpc</code> or the stdlib one patch behind
@@ -2771,10 +2769,6 @@ fixable here rather than upstream. Two checks are most of the volume:
 <tr>
 <td>Velero node agent</td>
 <td>Root and capabilities stay: kopia reads every pod volume, whoever owns the files</td>
-</tr>
-<tr>
-<td>Images that start as root by design (Home Assistant)</td>
-<td><code>runAsNonRoot</code> or a read-only root would change how they run; seccomp is set</td>
 </tr>
 <tr>
 <td>Read-only root on charts that write under <code>/</code> at runtime (Grafana sidecars, OpenBao)</td>

@@ -2923,7 +2923,7 @@ taint hook of <code>kernel-module-load</code> record the host too. Every hook ca
 <tr>
 <td><code>kernel-module-load</code></td>
 <td><code>security_kernel_module_request</code>, <code>security_kernel_read_file</code>, <code>add_taint</code></td>
-<td>A module requested by name or read from a container, minus the <code>net-pf-2-proto-262</code> and <code>net-pf-10-proto-262</code> requests Go binaries and haproxy make when they probe MPTCP at start and the <code>net-pf-31</code> one Home Assistant makes when it looks for a Bluetooth adapter; the alert leaves out <code>rook-ceph</code>, whose CSI plugin loads <code>rbd</code>. The third hook fires on the unsigned-module taint, host included, because <code>module_sig_check</code> returns success for an unsigned module when Flatcar does not enforce signatures (<code>CONFIG_MODULE_SIG</code> without <code>_FORCE</code>)</td>
+<td>A module requested by name or read from a container, minus the <code>net-pf-2-proto-262</code> and <code>net-pf-10-proto-262</code> requests Go binaries and haproxy make when they probe MPTCP at start; the alert leaves out <code>rook-ceph</code>, whose CSI plugin loads <code>rbd</code>. The third hook fires on the unsigned-module taint, host included, because <code>module_sig_check</code> returns success for an unsigned module when Flatcar does not enforce signatures (<code>CONFIG_MODULE_SIG</code> without <code>_FORCE</code>)</td>
 <td>Yes: <code>TetragonKernelModuleLoaded</code>; <code>TetragonUnsignedKernelModule</code> from Loki</td>
 </tr>
 <tr>
@@ -3003,11 +3003,11 @@ policy has to say so.</p>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>{namespace="kube-system", container="export-stdout"} | json | process_kprobe_policy_name!=""
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a># Every exec in one namespace, with arguments
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>{namespace="kube-system", container="export-stdout"} | json | process_exec_process_pod_namespace="home-assistant"
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>{namespace="kube-system", container="export-stdout"} | json | process_exec_process_pod_namespace="umami"
 </span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>  | line_format "{{.process_exec_process_binary}} {{.process_exec_process_arguments}}"
 </span></code></pre></div>
 <p>The <code>tetra</code> CLI in the agent pod does the same live:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kube-system<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>ds/tetragon<span class="w"> </span>-c<span class="w"> </span>tetragon<span class="w"> </span>--<span class="w"> </span>tetra<span class="w"> </span>getevents<span class="w"> </span>-o<span class="w"> </span>compact<span class="w"> </span>--namespaces<span class="w"> </span>home-assistant
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kube-system<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>ds/tetragon<span class="w"> </span>-c<span class="w"> </span>tetragon<span class="w"> </span>--<span class="w"> </span>tetra<span class="w"> </span>getevents<span class="w"> </span>-o<span class="w"> </span>compact<span class="w"> </span>--namespaces<span class="w"> </span>umami
 </span></code></pre></div>
 <h2 id="health-check">Health check<a class="headerlink" href="#health-check" title="Permanent link">&para;</a></h2>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kube-system<span class="w"> </span>get<span class="w"> </span>ds<span class="w"> </span>tetragon
