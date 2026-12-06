@@ -77,6 +77,53 @@ spec:
     - group: ""
       kind: Namespace
 ---
+# The agent sessions; see docs/platform/argocd.md#projects
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: sessions
+  namespace: argocd
+  annotations:
+    # Pruning an AppProject orphans every Application in it.
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  description: Agent sessions, one claude-<session> namespace each
+  sourceRepos:
+    - https://github.com/JanWelker/homelab-apps.git
+    # An OCI chart, without the oci:// scheme; see docs/platform/argocd.md#projects
+    - ghcr.io/janwelker/charts
+  destinations:
+    - namespace: "claude-*"
+      server: https://kubernetes.default.svc
+  # The security component declares the session Namespaces.
+  clusterResourceWhitelist: []
+  # What the agent-mooring chart renders, plus the session directory's own objects.
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: ConfigMap
+    - group: ""
+      kind: PersistentVolumeClaim
+    - group: ""
+      kind: Service
+    - group: ""
+      kind: ServiceAccount
+    - group: apps
+      kind: StatefulSet
+    - group: cert-manager.io
+      kind: Certificate
+    - group: cilium.io
+      kind: CiliumNetworkPolicy
+    - group: external-secrets.io
+      kind: ExternalSecret
+    - group: gateway.networking.k8s.io
+      kind: TLSRoute
+    - group: networking.k8s.io
+      kind: NetworkPolicy
+    - group: rbac.authorization.k8s.io
+      kind: Role
+    - group: rbac.authorization.k8s.io
+      kind: RoleBinding
+---
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
@@ -126,7 +173,7 @@ metadata:
     # Pruning an AppProject orphans every Application in it.
     argocd.argoproj.io/sync-options: Prune=false
 spec:
-  description: Locked; every Application belongs to apps, infra or system
+  description: Locked; every Application belongs to apps, sessions, infra or system
   sourceRepos: []
   destinations: []
   clusterResourceWhitelist: []
