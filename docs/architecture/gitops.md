@@ -38,7 +38,7 @@ including ArgoCD's own supporting resources:
 
 | Application | Holds |
 | --- | --- |
-| `argocd-projects` | the `apps`, `infra` and `system` AppProjects, and a locked `default` so an Application that names no project can do nothing |
+| `argocd-projects` | the `apps`, `sessions`, `infra` and `system` AppProjects, and a locked `default` so an Application naming no project can do nothing |
 | `argocd-config` | the `ExternalSecret` for ArgoCD's OIDC client, and its Grafana dashboard; the routes are the chart's, in `payload/argocd/values.yaml` |
 
 An Application naming a project that does not exist is rejected, so

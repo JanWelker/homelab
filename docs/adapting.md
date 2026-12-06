@@ -22,7 +22,7 @@ git grep -lz 'github.com/JanWelker/homelab.git' -- payload/ | \
 ```
 
 The workloads repository is a second URL, in
-`payload/platform/argocd-projects/projects.yaml` (the `apps` project's
+`payload/platform/argocd-projects/projects.yaml` (the projects'
 `sourceRepos`) and `payload/workloads/applicationset.yaml`. Point both at your
 fork of [homelab-apps](https://github.com/JanWelker/homelab-apps), and change
 the `repoURL` in every `*/application.yaml` of that fork too, or your cluster
@@ -170,7 +170,7 @@ none); `docs.yaml` then publishes to your GitHub Pages. Otherwise delete
 | Component | Why | Read |
 | --- | --- | --- |
 | `arc-controller`, `arc-runners` | `githubConfigUrl` names a repository of the author's, and the runners register with a GitHub App installed there | [GitHub runners](platform/github-runners.md#github-app) |
-| `apps` project in `argocd-projects` | `sourceRepos` lists the author's chart registries | [ArgoCD &rarr; Projects](platform/argocd.md#projects) |
+| `argocd-projects` | `sourceRepos` lists the author's chart registries | [ArgoCD &rarr; Projects](platform/argocd.md#projects) |
 | Claude agents | `security/claude-agent-rbac.yaml`, the SSH listener and an Argo CD account serve the author's sessions | [Agent RBAC](platform/security-policies.md#agent-rbac) |
 | Repository settings | `.github/CODEOWNERS`, `reviewers` and the preset in `renovate.json` name the author's account | [Maintenance](development/maintenance.md) |
 

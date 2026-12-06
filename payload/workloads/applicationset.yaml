@@ -31,10 +31,11 @@ spec:
       project: "{{ .spec.project }}"
       destination: {}
   # A workload in the wrong project would be authorised against the wrong
-  # destinations, so fail the whole set rather than generate it.
+  # destinations, so fail the whole set rather than generate it. Only a
+  # claude-<session> directory may use the sessions project.
   templatePatch: |
-    {{- if ne .spec.project "apps" }}
-    {{- fail (printf "%s is in project %s, not apps" .metadata.name .spec.project) }}
+    {{- if not (or (eq .spec.project "apps") (and (eq .spec.project "sessions") (hasPrefix "claude-" .path.basename))) }}
+    {{- fail (printf "%s/application.yaml is in project %s, not apps (or sessions for a claude-<session> directory)" .path.basename .spec.project) }}
     {{- end }}
     metadata:
       labels: {{ get .metadata "labels" | default dict | toJson }}
