@@ -639,17 +639,6 @@ data:
         attrs:
           order: 0
 
-      # Home Assistant left the cluster; these remove its provider and
-      # application from a running Authentik.
-      - model: authentik_core.application
-        state: absent
-        identifiers:
-          slug: home-assistant
-      - model: authentik_providers_proxy.proxyprovider
-        state: absent
-        identifiers:
-          name: home-assistant
-
       - model: authentik_providers_proxy.proxyprovider
         state: present
         id: flowscape-provider
@@ -714,18 +703,6 @@ data:
           group: !KeyOf infra-users
         attrs:
           order: 0
-
-      # The wollbi sites sign editors in over OIDC now, from
-      # blueprints-workloads.yaml; these remove the old proxy providers from a
-      # running Authentik.
-      - model: authentik_providers_proxy.proxyprovider
-        state: absent
-        identifiers:
-          name: fest-wollbi
-      - model: authentik_providers_proxy.proxyprovider
-        state: absent
-        identifiers:
-          name: advent-wollbi
 
       # Read-only shot diagnostics; the app has no login, so the outpost is the only guard.
       - model: authentik_providers_proxy.proxyprovider
