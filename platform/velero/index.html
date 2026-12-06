@@ -2857,7 +2857,7 @@ snapshots and its data mover, every PVC, nightly into its prefix of the
 </tr>
 <tr>
 <td>If it is down</td>
-<td>Nightly backups stop; <code>VeleroBackupTooOld</code> fires once the last success is older than the rule's threshold</td>
+<td>Nightly backups stop; <code>VeleroBackupTooOld</code> fires</td>
 </tr>
 <tr>
 <td>Health check</td>
@@ -2913,7 +2913,7 @@ snapshots and its data mover, every PVC, nightly into its prefix of the
 </tr>
 <tr>
 <td><code>snapshot-controller</code> Application</td>
-<td>Neither kubeadm nor Rook installs the CSI snapshot controller or its CRDs, which the <code>VolumeSnapshotClass</code> needs. It applies the two kustomize directories of <a href="https://github.com/kubernetes-csi/external-snapshotter">kubernetes-csi/external-snapshotter</a> at each tag in <code>backup</code>, patched with the hardening, a liveness probe restarting a leader that cannot renew its lease, and the tag's image, since upstream's Deployment names the previous image; Renovate moves the two together, see <a href="../../development/maintenance/#automerge-policy">Maintenance</a>. <code>pdb.yaml</code> adds the PDB upstream lacks</td>
+<td>Neither kubeadm nor Rook installs the CSI snapshot controller or CRDs the <code>VolumeSnapshotClass</code> needs. It applies the two kustomize directories of <a href="https://github.com/kubernetes-csi/external-snapshotter">kubernetes-csi/external-snapshotter</a> at each tag in <code>backup</code>, patched with the hardening, a liveness probe restarting a leader that cannot renew its lease, and the tag's image, since upstream's Deployment names the previous image; Renovate moves the two together, see <a href="../../development/maintenance/#automerge-policy">Maintenance</a>. <code>pdb.yaml</code> adds the PDB upstream lacks</td>
 </tr>
 <tr>
 <td><code>rbac.clusterAdministrator</code> at the chart default</td>
@@ -2922,6 +2922,10 @@ snapshots and its data mover, every PVC, nightly into its prefix of the
 <tr>
 <td><code>schedules.daily</code></td>
 <td>Excludes what rebuilds from Git or a rescan, listed in <a href="../../operations/backups/#velero">Backups</a>. Its <code>ttl</code> is the window <a href="../cloudnative-pg/#backups">CloudNativePG</a>'s <code>retentionPolicy</code> mirrors</td>
+</tr>
+<tr>
+<td><code>schedules.sessions</code></td>
+<td><code>claude-*</code>, which <code>daily</code> excludes, without Secrets: their <code>ExternalSecret</code>s and <code>Certificate</code> recreate them. Velero cannot exclude a kind per namespace</td>
 </tr>
 <tr>
 <td>Node agent <code>containerSecurityContext</code></td>
@@ -2933,7 +2937,7 @@ snapshots and its data mover, every PVC, nightly into its prefix of the
 </tr>
 <tr>
 <td><code>prometheusRule</code></td>
-<td>Four rules: <code>VeleroBackupFailures</code> (critical) and <code>VeleroBackupPartialFailures</code> (warning) on a schedule's outcome, <code>VeleroBackupTooOld</code> (critical), which alone catches a backup hanging <code>InProgress</code>, and <code>VeleroBackupInProgress</code> (info), which is <a href="../kured/#configuration">Kured</a>'s reboot gate rather than a problem to mail</td>
+<td><code>VeleroBackupFailures</code> and <code>VeleroBackupPartialFailures</code> per schedule; <code>VeleroBackupTooOld</code>, which alone catches a backup hanging <code>InProgress</code>; <code>VeleroBackupInProgress</code>, <a href="../kured/#configuration">Kured</a>'s reboot gate rather than a problem to mail</td>
 </tr>
 </tbody>
 </table>
@@ -2964,7 +2968,7 @@ compiled-in default, which protects nothing, so
 <td>The resource backup lands in the same bucket as the repositories the password unlocks</td>
 </tr>
 <tr>
-<td>Secrets stay in the resource backup</td>
+<td>Secrets stay in the resource backup, outside <code>claude-*</code></td>
 <td>The tarball under <code>backups/</code> is not encrypted, so every backed-up <code>Secret</code> sits in the bucket as JSON. Excluding them would break a namespace restore: CloudNativePG, the bucket claims, cert-manager and Argo CD generate Secrets that exist nowhere else. Velero's prefix and every key that reads it are as sensitive as an unencrypted etcd</td>
 </tr>
 </tbody>
@@ -2985,7 +2989,7 @@ unreachable; see <a href="#re-initialising-the-repositories">Re-initialising the
 <h2 id="pitfalls">Pitfalls<a class="headerlink" href="#pitfalls" title="Permanent link">&para;</a></h2>
 <div class="admonition warning">
 <p class="admonition-title">Every <code>BackupRepository</code> NotReady, <code>Access Denied</code> on <code>kopia.blobcfg</code></p>
-<p>Objects upload, volume data does not: RGW logs <code>PUT /offsite/backup.velero/kopia/...</code> from <code>minio-go</code> with no authenticated user while the AWS SDK's PUTs succeed. The S3 URL is plain HTTP again; see the <code>s3Url</code> row above.</p>
+<p>Objects upload, volume data does not: RGW logs <code>PUT /offsite/backup.velero/kopia/...</code> from <code>minio-go</code> with no authenticated user while the AWS SDK's PUTs succeed. The S3 URL is plain HTTP again; see <code>s3Url</code> above.</p>
 </div>
 <div class="admonition warning">
 <p class="admonition-title">Every <code>BackupRepository</code> NotReady, <code>invalid repository password</code></p>

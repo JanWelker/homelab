@@ -3251,7 +3251,7 @@ nightly. Chart values and why each is set are in
 </tr>
 <tr>
 <td>Scope</td>
-<td>All namespaces except <code>kube-system</code> (rebuilt from Git, and large) and <code>trivy-system</code> (rescanned), minus <code>events</code> (they expire anyway) and any PVC labelled <code>velero.io/exclude-from-backup</code>, which is only Prometheus's</td>
+<td>All namespaces except <code>kube-system</code> (rebuilt from Git, and large) and <code>trivy-system</code> (rescanned), minus <code>events</code> (they expire anyway), Secrets in <code>claude-*</code> and any PVC labelled <code>velero.io/exclude-from-backup</code>, which is only Prometheus's</td>
 </tr>
 <tr>
 <td>Destination</td>
@@ -3259,7 +3259,7 @@ nightly. Chart values and why each is set are in
 </tr>
 <tr>
 <td>Volume data</td>
-<td>CSI snapshot, streamed into the object store by the data mover (Kopia), snapshot deleted; the durable copy is the one in the object store</td>
+<td>CSI snapshot, streamed into the object store by the data mover (Kopia), snapshot deleted; the durable copy is in the object store</td>
 </tr>
 <tr>
 <td>Encryption</td>
@@ -3267,8 +3267,8 @@ nightly. Chart values and why each is set are in
 </tr>
 </tbody>
 </table>
-<p>The <code>velero</code> CLI defaults to the <code>velero</code> namespace; this install is in
-<code>backup</code>, so pass <code>-n backup</code> every time.</p>
+<p>The <code>velero</code> CLI defaults to the <code>velero</code> namespace; pass <code>-n backup</code> every
+time.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>backups.velero.io
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>backupstoragelocation<span class="w">     </span><span class="c1"># should be Available</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
@@ -3526,10 +3526,11 @@ nothing else. Almost every Application runs with <code>prune: true</code> (<code
 </span></code></pre></div>
 </li>
 <li>
-<p>Restore from it, scoped to what was lost; without <code>--include-namespaces</code>
-   everything in the backup is restored, and existing objects are skipped, not
-   overwritten. A PVC Argo CD has already re-created empty from Git is skipped
-   too, and its data with it; step 3 shows whether that happened.</p>
+<p>Restore from it (<code>velero-sessions-*</code> for a <code>claude-*</code> namespace), scoped to
+   what was lost; without <code>--include-namespaces</code> everything in the backup is
+   restored, and existing objects are skipped, not overwritten. A PVC Argo CD
+   has already re-created empty from Git is skipped too, and its data with it;
+   step 3 shows whether that happened.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>velero<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>restore<span class="w"> </span>create<span class="w"> </span>--from-backup<span class="w"> </span>velero-daily-&lt;timestamp&gt;<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="w">  </span>--include-namespaces<span class="w"> </span>my-app
 </span></code></pre></div>
