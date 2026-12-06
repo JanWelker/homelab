@@ -166,7 +166,25 @@ spec:
               excludedNamespaces:
                 - kube-system
                 - trivy-system
+                # The sessions schedule below takes these.
+                - "claude-*"
               excludedResources:
+                - events
+                - events.events.k8s.io
+          # The agent sessions without their Secrets, which their ExternalSecrets
+          # and Certificate recreate; see docs/platform/velero.md#configuration
+          sessions:
+            disabled: false
+            schedule: "0 2 * * *"
+            useOwnerReferencesInBackup: false
+            template:
+              ttl: 336h
+              snapshotMoveData: true
+              includedNamespaces:
+                - "claude-*"
+              # Velero refuses these alongside excludedResources.
+              excludedNamespaceScopedResources:
+                - secrets
                 - events
                 - events.events.k8s.io
 

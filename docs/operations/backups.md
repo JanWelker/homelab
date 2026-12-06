@@ -83,13 +83,13 @@ nightly. Chart values and why each is set are in
 | Property | Value |
 | --- | --- |
 | Schedule | The `schedules` block in `payload/platform/velero/application.yaml`: nightly, an hour after etcd so the two never contend for the object store, with a `ttl` long enough that a bad backup is noticed before the last good one expires |
-| Scope | All namespaces except `kube-system` (rebuilt from Git, and large) and `trivy-system` (rescanned), minus `events` (they expire anyway) and any PVC labelled `velero.io/exclude-from-backup`, which is only Prometheus's |
+| Scope | All namespaces except `kube-system` (rebuilt from Git, and large) and `trivy-system` (rescanned), minus `events` (they expire anyway), Secrets in `claude-*` and any PVC labelled `velero.io/exclude-from-backup`, which is only Prometheus's |
 | Destination | `offsite/backup.velero/` in the [Ceph object store](../platform/rook-ceph.md), written as its own [backup writer](../platform/rook-ceph.md#backup-writers) |
-| Volume data | CSI snapshot, streamed into the object store by the data mover (Kopia), snapshot deleted; the durable copy is the one in the object store |
+| Volume data | CSI snapshot, streamed into the object store by the data mover (Kopia), snapshot deleted; the durable copy is in the object store |
 | Encryption | Volume data only, with a password from OpenBao a restore needs; Secrets in the resource backups are plain JSON — see [Repository password](../platform/velero.md#repository-password) |
 
-The `velero` CLI defaults to the `velero` namespace; this install is in
-`backup`, so pass `-n backup` every time.
+The `velero` CLI defaults to the `velero` namespace; pass `-n backup` every
+time.
 
 ```bash
 kubectl -n backup get backups.velero.io
@@ -307,10 +307,11 @@ A PostgreSQL database restores from its own archive:
     velero -n backup backup get
     ```
 
-2. Restore from it, scoped to what was lost; without `--include-namespaces`
-   everything in the backup is restored, and existing objects are skipped, not
-   overwritten. A PVC Argo CD has already re-created empty from Git is skipped
-   too, and its data with it; step 3 shows whether that happened.
+2. Restore from it (`velero-sessions-*` for a `claude-*` namespace), scoped to
+   what was lost; without `--include-namespaces` everything in the backup is
+   restored, and existing objects are skipped, not overwritten. A PVC Argo CD
+   has already re-created empty from Git is skipped too, and its data with it;
+   step 3 shows whether that happened.
 
     ```bash
     velero -n backup restore create --from-backup velero-daily-<timestamp> \
