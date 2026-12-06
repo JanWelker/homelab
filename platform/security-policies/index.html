@@ -3358,10 +3358,10 @@ off in their values — unless the process needs the in-cluster config to start
 at all (<a href="../external-secrets/#configuration">the External Secrets webhook</a>) or
 the chart offers no switch (Rook's <code>rook-ceph-default</code> and <code>rook-ceph-rgw</code>).</p>
 <h3 id="agent-rbac">Agent RBAC<a class="headerlink" href="#agent-rbac" title="Permanent link">&para;</a></h3>
-<p><code>claude-agent-rbac.yaml</code> gives the in-cluster Claude Code agents two
-ClusterRoles for the <code>claude-reader</code> and <code>claude-writer</code> ServiceAccounts of the
-<code>claude-homelab</code> namespace, the one session with cluster access. Cluster-scoped
-RBAC cannot come from the <code>apps</code> project.</p>
+<p><code>claude-agent-rbac.yaml</code> holds two ClusterRoles for the <code>claude-reader</code> and
+<code>claude-writer</code> ServiceAccounts of the <code>claude-homelab</code> namespace, the one
+session with cluster access. Cluster-scoped RBAC cannot come from the
+<code>sessions</code> project.</p>
 <table>
 <thead>
 <tr>
@@ -3392,10 +3392,10 @@ RBAC cannot come from the <code>apps</code> project.</p>
   RoleBinding in the namespaces its <a href="../argocd/#projects">destinations</a>
   exclude.</li>
 <li><strong>Each session is a <code>claude-&lt;session&gt;</code> namespace</strong> declared in
-  <code>pod-security.yaml</code>; <code>namespace-name-guard</code> keeps the <code>apps</code> project from
-  creating one, so a new session is a platform pull request first. It reaches
-  only its own <a href="../openbao/#kubernetes-auth">OpenBao prefix</a>, host name and
-  certificate.</li>
+  <code>pod-security.yaml</code> and deployed only by the <a href="../argocd/#projects"><code>sessions</code> project</a>;
+  <code>namespace-name-guard</code> keeps <code>apps</code> from creating one, so a new session is
+  a platform pull request first. It reaches only its own
+  <a href="../openbao/#kubernetes-auth">OpenBao prefix</a>, host name and certificate.</li>
 <li><strong><code>claude-writer-pod-limits</code></strong> in <code>admission-policies.yaml</code> refuses any pod
   or pod template from a <code>claude-writer</code> ServiceAccount that uses the host's network, PID or IPC
   namespace, a <code>hostPath</code> volume, a privileged container, or a ServiceAccount

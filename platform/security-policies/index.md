@@ -93,7 +93,7 @@ The same rule applies to a chart workload whose own ServiceAccount has no bindin
 
 ### Agent RBAC
 
-`claude-agent-rbac.yaml` gives the in-cluster Claude Code agents two ClusterRoles for the `claude-reader` and `claude-writer` ServiceAccounts of the `claude-homelab` namespace, the one session with cluster access. Cluster-scoped RBAC cannot come from the `apps` project.
+`claude-agent-rbac.yaml` holds two ClusterRoles for the `claude-reader` and `claude-writer` ServiceAccounts of the `claude-homelab` namespace, the one session with cluster access. Cluster-scoped RBAC cannot come from the `sessions` project.
 
 | Role | Bound | Grants | Leaves out |
 | --- | --- | --- | --- |
@@ -101,7 +101,7 @@ The same rule applies to a chart workload whose own ServiceAccount has no bindin
 | `claude-agent-write` | Nowhere by the platform: the workloads repository adds a RoleBinding in each namespace a writer session may change | Create, update, patch and delete on pods, workloads, Services, ConfigMaps, jobs, autoscalers and disruption budgets | The above, plus PersistentVolumeClaims (deleting one deletes data), NetworkPolicies and routes (they change who may reach what, which is a pull request) |
 
 - **Creating a pod reads every Secret in its namespace.** That is why the write role is bound per namespace, and the `apps` project cannot place a RoleBinding in the namespaces its [destinations](<https://homelab.wlkr.ch/platform/argocd/index.md#projects>) exclude.
-- **Each session is a `claude-<session>` namespace** declared in `pod-security.yaml`; `namespace-name-guard` keeps the `apps` project from creating one, so a new session is a platform pull request first. It reaches only its own [OpenBao prefix](<https://homelab.wlkr.ch/platform/openbao/index.md#kubernetes-auth>), host name and certificate.
+- **Each session is a `claude-<session>` namespace** declared in `pod-security.yaml` and deployed only by the [`sessions` project](<https://homelab.wlkr.ch/platform/argocd/index.md#projects>); `namespace-name-guard` keeps `apps` from creating one, so a new session is a platform pull request first. It reaches only its own [OpenBao prefix](<https://homelab.wlkr.ch/platform/openbao/index.md#kubernetes-auth>), host name and certificate.
 - **`claude-writer-pod-limits`** in `admission-policies.yaml` refuses any pod or pod template from a `claude-writer` ServiceAccount that uses the host's network, PID or IPC namespace, a `hostPath` volume, a privileged container, or a ServiceAccount other than `default` or the one the workload already runs as. A namespace without a Pod Security level allows all of those, and another ServiceAccount's token is that account's RBAC.
 - **`pods/log` is cluster-wide**, so the reader sees whatever any component logs, platform namespaces included. Triage needs it, and a cluster-wide grant cannot leave out namespaces.
 
