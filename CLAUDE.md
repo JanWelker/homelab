@@ -17,6 +17,9 @@ hand after bootstrap. Read `docs/architecture/gitops.md` before touching
 - Moving a resource between Applications takes two merges, and deleting an
   Application by hand means stripping its finalizer first
   ([Moving a resource](docs/architecture/gitops.md#moving-a-resource-to-another-application)).
+  Removing a workload takes three, the cascade first, or deleting its
+  directory orphans everything
+  ([Removing an application](https://homelab-apps.wlkr.ch/conventions/#removing-an-application)).
 - Each version is pinned once, in the owning `application.yaml`; the
   `Makefile` reads it from there
   ([Version pins](docs/architecture/gitops.md#version-pins)). Renovate's
