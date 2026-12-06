@@ -2899,7 +2899,7 @@ taint hook of <code>kernel-module-load</code> record the host too. Every hook ca
 <tr>
 <td><code>exec-from-writable-path</code></td>
 <td><code>security_bprm_check</code></td>
-<td>A container executing a file under <code>/tmp/</code>, <code>/var/tmp/</code>, <code>/dev/shm/</code>, <code>/run/</code>, <code>/var/run/</code>, <code>/shared/</code>, <code>/controller/</code> or <code>/plugins/</code>, except the two binaries an init container copies there and the scripts s6-overlay writes under <code>/run/s6*</code> and <code>/run/service/</code> at start; the alert leaves out <code>go</code> in the <code>arc-jobs</code> workflow pods, which runs the test binaries it builds under <code>/tmp</code></td>
+<td>A container executing a file under <code>/tmp/</code>, <code>/var/tmp/</code>, <code>/dev/shm/</code>, <code>/run/</code>, <code>/var/run/</code>, <code>/shared/</code>, <code>/controller/</code> or <code>/plugins/</code>, except the two binaries an init container copies there; the alert leaves out <code>go</code> in the <code>arc-jobs</code> workflow pods, which runs the test binaries it builds under <code>/tmp</code></td>
 <td>Yes: <code>TetragonExecFromWritablePath</code></td>
 </tr>
 <tr>
@@ -2929,7 +2929,7 @@ taint hook of <code>kernel-module-load</code> record the host too. Every hook ca
 <tr>
 <td><code>dns-outside-cluster</code></td>
 <td><code>ip_output</code></td>
-<td>A port 53 packet from a container to anything but the kube-dns ClusterIP or the pod range, a hard-coded resolver, a tunnel or exfiltration. The pod range holds each node's Cilium router address, which Home Assistant's dhcp integration asks for PTR records. The hook sees TCP and UDP alike, so musl's unconnected sends count too; the alert skips data-less TCP, which a timer sends under any process, <code>kube-system</code>, where CoreDNS forwards upstream, and <code>cert-manager</code>, whose DNS-01 propagation check asks the zone's authoritative servers</td>
+<td>A port 53 packet from a container to anything but the kube-dns ClusterIP, a hard-coded resolver, a tunnel or exfiltration. The hook sees TCP and UDP alike, so musl's unconnected sends count too; the alert skips data-less TCP, which a timer sends under any process, <code>kube-system</code>, where CoreDNS forwards upstream, and <code>cert-manager</code>, whose DNS-01 propagation check asks the zone's authoritative servers</td>
 <td>Yes: <code>TetragonDnsOutsideCluster</code> from Loki</td>
 </tr>
 <tr>
