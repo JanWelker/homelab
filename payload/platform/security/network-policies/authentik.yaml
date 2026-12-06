@@ -164,14 +164,6 @@ spec:
               protocol: TCP
     - toEndpoints:
         - matchLabels:
-            k8s:io.kubernetes.pod.namespace: home-assistant
-            k8s:app.kubernetes.io/name: home-assistant
-      toPorts:
-        - ports:
-            - port: "8123"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
             k8s:io.kubernetes.pod.namespace: extractor-admin
             k8s:app.kubernetes.io/name: extractor-admin
       toPorts:
