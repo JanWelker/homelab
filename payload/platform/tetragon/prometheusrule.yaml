@@ -85,6 +85,8 @@ spec:
             ) > 0
             unless on (namespace, pod, binary)
               last_over_time(tetragon_policy_events_total{policy="exec-from-writable-path", namespace="arc-jobs", pod=~"homelab-runner-.+-workflow", binary="/usr/local/go/bin/go"}[10m])
+            unless on (namespace, pod, binary)
+              last_over_time(tetragon_policy_events_total{policy="exec-from-writable-path", namespace=~"claude-.+"}[10m])
           keep_firing_for: 15m
           labels:
             severity: warning
@@ -98,8 +100,9 @@ spec:
               container is known to put there. Nothing in an
               image lives on those paths, so the binary was written after
               the container started. go running the test binaries it builds
-              under /tmp in a CI job pod in arc-jobs is left out. The event,
-              with the path and the parent
+              under /tmp in a CI job pod in arc-jobs is left out, as are the
+              agent sessions in the claude- namespaces, which build and run
+              what they work on. The event, with the path and the parent
               process, is in Loki: {container="export-stdout"} | json |
               process_kprobe_policy_name="exec-from-writable-path".
         - alert: TetragonUserNamespaceCreated
@@ -179,6 +182,8 @@ spec:
             ) > 0
             unless on (namespace, pod, binary)
               last_over_time(tetragon_policy_events_total{policy="library-from-writable-path", namespace="arc-jobs", pod=~"homelab-runner-.+-workflow", binary="/usr/local/go/bin/go"}[10m])
+            unless on (namespace, pod, binary)
+              last_over_time(tetragon_policy_events_total{policy="library-from-writable-path", namespace=~"claude-.+"}[10m])
           keep_firing_for: 15m
           labels:
             severity: warning
@@ -188,7 +193,8 @@ spec:
             description: >-
               A file under /tmp, /var/tmp, /dev/shm, /run or a binary-carrying
               emptyDir was mapped with PROT_EXEC: a shared library that was not
-              in the image; go in a CI job pod in arc-jobs is left out. Loki:
+              in the image; go in a CI job pod in arc-jobs and the agent
+              sessions in the claude- namespaces are left out. Loki:
               {container="export-stdout"} | json |
               process_kprobe_policy_name="library-from-writable-path".
         - alert: TetragonMountInContainer
@@ -227,6 +233,8 @@ spec:
               unless
                 tetragon_policy_events_total{policy="ptrace-in-container"} offset 10m
             ) > 0
+            unless on (namespace, pod, binary)
+              last_over_time(tetragon_policy_events_total{policy="ptrace-in-container", namespace=~"claude-.+", binary=~"/home/agent/[.]local/share/mooring/fetch/rex/[^/]+/rex"}[10m])
           keep_firing_for: 15m
           labels:
             severity: warning
@@ -236,7 +244,9 @@ spec:
             description: >-
               A ptrace attach, a process_vm_writev or an open of another
               process's memory inside a container. Nothing here debugs in
-              production; this is injection or credential theft. Loki:
+              production; this is injection or credential theft. rex, the
+              terminal an agent session in a claude- namespace runs in, is
+              left out by its path. Loki:
               {container="export-stdout"} | json |
               process_kprobe_policy_name="ptrace-in-container".
         - alert: TetragonPolicyNotLoaded
