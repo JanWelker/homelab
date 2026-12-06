@@ -167,10 +167,10 @@ the chart offers no switch (Rook's `rook-ceph-default` and `rook-ceph-rgw`).
 
 ### Agent RBAC
 
-`claude-agent-rbac.yaml` gives the in-cluster Claude Code agents two
-ClusterRoles for the `claude-reader` and `claude-writer` ServiceAccounts of the
-`claude-homelab` namespace, the one session with cluster access. Cluster-scoped
-RBAC cannot come from the `apps` project.
+`claude-agent-rbac.yaml` holds two ClusterRoles for the `claude-reader` and
+`claude-writer` ServiceAccounts of the `claude-homelab` namespace, the one
+session with cluster access. Cluster-scoped RBAC cannot come from the
+`sessions` project.
 
 | Role | Bound | Grants | Leaves out |
 | --- | --- | --- | --- |
@@ -182,10 +182,10 @@ RBAC cannot come from the `apps` project.
   RoleBinding in the namespaces its [destinations](argocd.md#projects)
   exclude.
 - **Each session is a `claude-<session>` namespace** declared in
-  `pod-security.yaml`; `namespace-name-guard` keeps the `apps` project from
-  creating one, so a new session is a platform pull request first. It reaches
-  only its own [OpenBao prefix](openbao.md#kubernetes-auth), host name and
-  certificate.
+  `pod-security.yaml` and deployed only by the [`sessions` project](argocd.md#projects);
+  `namespace-name-guard` keeps `apps` from creating one, so a new session is
+  a platform pull request first. It reaches only its own
+  [OpenBao prefix](openbao.md#kubernetes-auth), host name and certificate.
 - **`claude-writer-pod-limits`** in `admission-policies.yaml` refuses any pod
   or pod template from a `claude-writer` ServiceAccount that uses the host's network, PID or IPC
   namespace, a `hostPath` volume, a privileged container, or a ServiceAccount
