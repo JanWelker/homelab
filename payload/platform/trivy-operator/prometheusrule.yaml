@@ -23,6 +23,8 @@ spec:
             count by (namespace, container) (
               label_replace(trivy_image_info, "container", "$1", "container_name", "(.+)")
             )
+            # No reports is not the same as no metrics: a failed scrape is TargetDown.
+            and on () (max(up{job="trivy-operator"}) == 1)
           # Several times a full sweep, so only a lasting gap fires.
           for: 2h
           labels:

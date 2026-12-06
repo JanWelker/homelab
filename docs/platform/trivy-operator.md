@@ -16,7 +16,7 @@ this page is the operator itself, chosen over Kubescape for the reasons in
 | --- | --- |
 | Namespace | `trivy-system` |
 | Depends on | [Monitoring](monitoring.md) for the `ServiceMonitor` and the dashboard, [Rook-Ceph](rook-ceph.md) for the vulnerability database volume |
-| If it is down | Reports expire after `scannerReportTTL` and are not rebuilt; `TrivyContainerNotScanned` fires for every container |
+| If it is down | Reports expire after `scannerReportTTL` and are not rebuilt; `TargetDown` fires, not `TrivyContainerNotScanned` |
 | Health check | `kubectl -n trivy-system get pods,jobs`, then the reconciliation below |
 | Dashboard | [Trivy Operator](https://monitoring.infra.k8s.wlkr.ch/d/trivy-operator-overview) |
 | Files | [`payload/platform/trivy-operator/`](https://github.com/JanWelker/homelab/tree/main/payload/platform/trivy-operator): the chart, `prometheusrule.yaml`, the `findings-history` and `report-prune` CronJobs, the `sbom-readers.yaml` grant and a dashboard written for this cluster. The namespace labels and the default-deny policy are in [Security Policies](security-policies.md) |
@@ -66,7 +66,7 @@ rule waits longer than a rebuild.
 
 | Alert | Fires when | Why this shape |
 | --- | --- | --- |
-| `TrivyContainerNotScanned` | A running container has no `VulnerabilityReport` | A rejected report is never written, so it looks identical to a clean one; only reconciling against what runs finds it |
+| `TrivyContainerNotScanned` | A running container has no `VulnerabilityReport` while the operator is scraped | A rejected report is never written and looks like a clean one; only reconciling against what runs finds it |
 | `TrivyExposedSecretNew` | A secret finding, by rule and path, was in no report an `offset` earlier, whichever container carried it | An accepted finding never clears, so an absolute rule would fire forever; and the same finding in a new pod is not new |
 | `TrivyRbacCriticalNew` | A Role or ClusterRole gains a critical finding it did not have an `offset` earlier | Every critical ClusterRole is a chart's operator role or Kubernetes' own, see [Vulnerability Triage](../operations/vulnerabilities.md#what-is-load-bearing); what matters is a new one |
 | `TrivyConfigAuditCritical` | Any workload fails a critical config-audit check | A critical misconfiguration is fixed, not accepted, so the rule is absolute |
@@ -94,7 +94,7 @@ count by (namespace, container) (
   platform digest and the registry's tag digest differ permanently for
   mirrored images.
 - **Restricted to `Running` pods**, or every completed Job counts as unscanned.
-- **A `for` of several full sweeps**, so the TTL churn does not page.
+- **A `for` of several sweeps**, so TTL churn does not page.
 
 The dashboard's stat and by-severity panels take `max by (image_digest)`
 before summing, and workload panels join ReplicaSets against
