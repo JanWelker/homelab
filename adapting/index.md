@@ -11,7 +11,7 @@ git grep -lz 'github.com/JanWelker/homelab.git' -- payload/ | \
   xargs -0 perl -pi -e 's|github\.com/JanWelker/homelab\.git|github.com/YOUR_USER/YOUR_REPO.git|g'
 ```
 
-The workloads repository is a second URL, in `payload/platform/argocd-projects/projects.yaml` (the `apps` project's `sourceRepos`) and `payload/workloads/applicationset.yaml`. Point both at your fork of [homelab-apps](<https://github.com/JanWelker/homelab-apps>), and change the `repoURL` in every `*/application.yaml` of that fork too, or your cluster deploys the author's applications. Delete the application directories you will not run, with their prompts in `scripts/bao-secrets.sh`; what the platform names per workload is in [GitOps Strategy](<https://homelab.wlkr.ch/architecture/gitops/index.md#workloads-live-in-a-second-repository>).
+The workloads repository is a second URL, in `payload/platform/argocd-projects/projects.yaml` (the projects' `sourceRepos`) and `payload/workloads/applicationset.yaml`. Point both at your fork of [homelab-apps](<https://github.com/JanWelker/homelab-apps>), and change the `repoURL` in every `*/application.yaml` of that fork too, or your cluster deploys the author's applications. Delete the application directories you will not run, with their prompts in `scripts/bao-secrets.sh`; what the platform names per workload is in [GitOps Strategy](<https://homelab.wlkr.ch/architecture/gitops/index.md#workloads-live-in-a-second-repository>).
 
 A private fork also needs [repository credentials](<https://argo-cd.readthedocs.io/en/stable/operator-manual/declarative-setup/#repositories>) in ArgoCD.
 
@@ -105,7 +105,7 @@ To publish your own copy, set `site_url`, `repo_url`, `repo_name` and `copyright
 | Component | Why | Read |
 | --- | --- | --- |
 | `arc-controller`, `arc-runners` | `githubConfigUrl` names a repository of the author's, and the runners register with a GitHub App installed there | [GitHub runners](<https://homelab.wlkr.ch/platform/github-runners/index.md#github-app>) |
-| `apps` project in `argocd-projects` | `sourceRepos` lists the author's chart registries | [ArgoCD → Projects](<https://homelab.wlkr.ch/platform/argocd/index.md#projects>) |
+| `argocd-projects` | `sourceRepos` lists the author's chart registries | [ArgoCD → Projects](<https://homelab.wlkr.ch/platform/argocd/index.md#projects>) |
 | Claude agents | `security/claude-agent-rbac.yaml`, the SSH listener and an Argo CD account serve the author's sessions | [Agent RBAC](<https://homelab.wlkr.ch/platform/security-policies/index.md#agent-rbac>) |
 | Repository settings | `.github/CODEOWNERS`, `reviewers` and the preset in `renovate.json` name the author's account | [Maintenance](<https://homelab.wlkr.ch/development/maintenance/index.md>) |
 

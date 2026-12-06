@@ -264,7 +264,7 @@ The page goes in the workloads repository at `docs/my-app.md`, registered in its
 
 | Symptom | Cause and check |
 | --- | --- |
-| The Application was never generated | Only `*/application.yaml`, one level deep, is read, and a `spec.project` other than `apps` fails the whole set naming the file. Read the controller log (below) |
+| The Application was never generated | Only `*/application.yaml` is read, and a `spec.project` other than `apps`, or `sessions` for `claude-*`, fails the set, naming the file. Read the controller log (below) |
 | The Application exists but will not sync | It has exhausted its retries, on a fresh cluster usually against a platform resource that arrived later than the retry budget. `argocd app sync <app>` — see [Sync policy](<https://homelab.wlkr.ch/architecture/gitops/index.md#sync-policy>) |
 | `Synced`, health `Unknown`, workload running fine | A wave is waiting on a resource that will never go Healthy, with a database usually the `cnpg-system` rule or its wave — see [Sync stuck on the database](<https://homelab-apps.wlkr.ch/conventions/#sync-stuck-on-the-database>) |
 | Pods will not start; events mention a security policy | `enforce` in `namespace.yaml` is stricter than the image needs. Loosen `enforce`, keep `audit` and `warn`, so violations stay in the [audit log](<https://homelab.wlkr.ch/architecture/audit-logging/index.md>) — see [Pod Security Admission](<https://homelab.wlkr.ch/platform/security-policies/index.md#pod-security-admission>) |

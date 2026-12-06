@@ -40,7 +40,7 @@ The Grafana dashboard in `grafana-dashboards.yaml` is upstream's `examples/dashb
 
 ### Projects
 
-The `apps` project lists the repositories its Applications may pull from in `payload/platform/argocd-projects/projects.yaml`. An OCI Helm chart is listed and referenced **without** the `oci://` scheme (`ghcr.io/janwelker/charts` as `sourceRepos` entry and as the Application's `repoURL`, with `chart:` naming the chart): Argo CD compares the two strings after normalising, and treats a `repoURL` with no scheme as OCI, so a public registry needs no repository Secret and no `enableOCI`. The `default` project Argo CD creates on install is declared in the same file with empty lists: it cannot be deleted, so an Application that names no project lands there and must be able to do nothing.
+Each project lists the repositories it may pull from in `payload/platform/argocd-projects/projects.yaml`. An OCI Helm chart is listed and referenced **without** the `oci://` scheme (`ghcr.io/janwelker/charts` as `sourceRepos` entry and Application `repoURL`, with `chart:` naming the chart): Argo CD treats a `repoURL` with no scheme as OCI, so a public registry needs no repository Secret and no `enableOCI`. The `sessions` project holds the [agent sessions](<https://homelab.wlkr.ch/platform/security-policies/index.md#agent-rbac>): `claude-*` namespaces, the agent-mooring chart and workloads repository, and only the namespaced kinds the chart renders; a chart release with a new kind needs it listed first. The undeletable `default` project is empty: an Application naming no project can do nothing.
 
 ### Agent account
 

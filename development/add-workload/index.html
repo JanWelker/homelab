@@ -3143,7 +3143,7 @@ and Recovery where a real runbook exists.</p>
 <tbody>
 <tr>
 <td>The Application was never generated</td>
-<td>Only <code>*/application.yaml</code>, one level deep, is read, and a <code>spec.project</code> other than <code>apps</code> fails the whole set naming the file. Read the controller log (below)</td>
+<td>Only <code>*/application.yaml</code> is read, and a <code>spec.project</code> other than <code>apps</code>, or <code>sessions</code> for <code>claude-*</code>, fails the set, naming the file. Read the controller log (below)</td>
 </tr>
 <tr>
 <td>The Application exists but will not sync</td>

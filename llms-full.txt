@@ -411,7 +411,7 @@ git grep -lz 'github.com/JanWelker/homelab.git' -- payload/ | \
   xargs -0 perl -pi -e 's|github\.com/JanWelker/homelab\.git|github.com/YOUR_USER/YOUR_REPO.git|g'
 ```
 
-The workloads repository is a second URL, in `payload/platform/argocd-projects/projects.yaml` (the `apps` project's `sourceRepos`) and `payload/workloads/applicationset.yaml`. Point both at your fork of [homelab-apps](<https://github.com/JanWelker/homelab-apps>), and change the `repoURL` in every `*/application.yaml` of that fork too, or your cluster deploys the author's applications. Delete the application directories you will not run, with their prompts in `scripts/bao-secrets.sh`; what the platform names per workload is in [GitOps Strategy](<https://homelab.wlkr.ch/architecture/gitops/index.md#workloads-live-in-a-second-repository>).
+The workloads repository is a second URL, in `payload/platform/argocd-projects/projects.yaml` (the projects' `sourceRepos`) and `payload/workloads/applicationset.yaml`. Point both at your fork of [homelab-apps](<https://github.com/JanWelker/homelab-apps>), and change the `repoURL` in every `*/application.yaml` of that fork too, or your cluster deploys the author's applications. Delete the application directories you will not run, with their prompts in `scripts/bao-secrets.sh`; what the platform names per workload is in [GitOps Strategy](<https://homelab.wlkr.ch/architecture/gitops/index.md#workloads-live-in-a-second-repository>).
 
 A private fork also needs [repository credentials](<https://argo-cd.readthedocs.io/en/stable/operator-manual/declarative-setup/#repositories>) in ArgoCD.
 
@@ -505,7 +505,7 @@ To publish your own copy, set `site_url`, `repo_url`, `repo_name` and `copyright
 | Component | Why | Read |
 | --- | --- | --- |
 | `arc-controller`, `arc-runners` | `githubConfigUrl` names a repository of the author's, and the runners register with a GitHub App installed there | [GitHub runners](<https://homelab.wlkr.ch/platform/github-runners/index.md#github-app>) |
-| `apps` project in `argocd-projects` | `sourceRepos` lists the author's chart registries | [ArgoCD → Projects](<https://homelab.wlkr.ch/platform/argocd/index.md#projects>) |
+| `argocd-projects` | `sourceRepos` lists the author's chart registries | [ArgoCD → Projects](<https://homelab.wlkr.ch/platform/argocd/index.md#projects>) |
 | Claude agents | `security/claude-agent-rbac.yaml`, the SSH listener and an Argo CD account serve the author's sessions | [Agent RBAC](<https://homelab.wlkr.ch/platform/security-policies/index.md#agent-rbac>) |
 | Repository settings | `.github/CODEOWNERS`, `reviewers` and the preset in `renovate.json` name the author's account | [Maintenance](<https://homelab.wlkr.ch/development/maintenance/index.md>) |
 
@@ -997,7 +997,7 @@ Everything else is a component directory with one `application.yaml`, including 
 
 | Application | Holds |
 | --- | --- |
-| `argocd-projects` | the `apps`, `infra` and `system` AppProjects, and a locked `default` so an Application that names no project can do nothing |
+| `argocd-projects` | the `apps`, `sessions`, `infra` and `system` AppProjects, and a locked `default` so an Application naming no project can do nothing |
 | `argocd-config` | the `ExternalSecret` for ArgoCD's OIDC client, and its Grafana dashboard; the routes are the chart's, in `payload/argocd/values.yaml` |
 
 An Application naming a project that does not exist is rejected, so `payload/platform/argocd-projects/projects.yaml` is applied once at bootstrap, ahead of the `argocd` Application that names `system`, and `argocd-projects` adopts it on its first sync. A broken project definition is fixed with `kubectl apply`, not a sync.
@@ -1426,7 +1426,7 @@ The Grafana dashboard in `grafana-dashboards.yaml` is upstream's `examples/dashb
 
 ### Projects
 
-The `apps` project lists the repositories its Applications may pull from in `payload/platform/argocd-projects/projects.yaml`. An OCI Helm chart is listed and referenced **without** the `oci://` scheme (`ghcr.io/janwelker/charts` as `sourceRepos` entry and as the Application's `repoURL`, with `chart:` naming the chart): Argo CD compares the two strings after normalising, and treats a `repoURL` with no scheme as OCI, so a public registry needs no repository Secret and no `enableOCI`. The `default` project Argo CD creates on install is declared in the same file with empty lists: it cannot be deleted, so an Application that names no project lands there and must be able to do nothing.
+Each project lists the repositories it may pull from in `payload/platform/argocd-projects/projects.yaml`. An OCI Helm chart is listed and referenced **without** the `oci://` scheme (`ghcr.io/janwelker/charts` as `sourceRepos` entry and Application `repoURL`, with `chart:` naming the chart): Argo CD treats a `repoURL` with no scheme as OCI, so a public registry needs no repository Secret and no `enableOCI`. The `sessions` project holds the [agent sessions](<https://homelab.wlkr.ch/platform/security-policies/index.md#agent-rbac>): `claude-*` namespaces, the agent-mooring chart and workloads repository, and only the namespaced kinds the chart renders; a chart release with a new kind needs it listed first. The undeletable `default` project is empty: an Application naming no project can do nothing.
 
 ### Agent account
 
@@ -6047,7 +6047,7 @@ The page goes in the workloads repository at `docs/my-app.md`, registered in its
 
 | Symptom | Cause and check |
 | --- | --- |
-| The Application was never generated | Only `*/application.yaml`, one level deep, is read, and a `spec.project` other than `apps` fails the whole set naming the file. Read the controller log (below) |
+| The Application was never generated | Only `*/application.yaml` is read, and a `spec.project` other than `apps`, or `sessions` for `claude-*`, fails the set, naming the file. Read the controller log (below) |
 | The Application exists but will not sync | It has exhausted its retries, on a fresh cluster usually against a platform resource that arrived later than the retry budget. `argocd app sync <app>` — see [Sync policy](<https://homelab.wlkr.ch/architecture/gitops/index.md#sync-policy>) |
 | `Synced`, health `Unknown`, workload running fine | A wave is waiting on a resource that will never go Healthy, with a database usually the `cnpg-system` rule or its wave — see [Sync stuck on the database](<https://homelab-apps.wlkr.ch/conventions/#sync-stuck-on-the-database>) |
 | Pods will not start; events mention a security policy | `enforce` in `namespace.yaml` is stricter than the image needs. Loosen `enforce`, keep `audit` and `warn`, so violations stay in the [audit log](<https://homelab.wlkr.ch/architecture/audit-logging/index.md>) — see [Pod Security Admission](<https://homelab.wlkr.ch/platform/security-policies/index.md#pod-security-admission>) |

@@ -2759,7 +2759,7 @@ repository is left alone:</p>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">  </span>xargs<span class="w"> </span>-0<span class="w"> </span>perl<span class="w"> </span>-pi<span class="w"> </span>-e<span class="w"> </span><span class="s1">'s|github\.com/JanWelker/homelab\.git|github.com/YOUR_USER/YOUR_REPO.git|g'</span>
 </span></code></pre></div>
 <p>The workloads repository is a second URL, in
-<code>payload/platform/argocd-projects/projects.yaml</code> (the <code>apps</code> project's
+<code>payload/platform/argocd-projects/projects.yaml</code> (the projects'
 <code>sourceRepos</code>) and <code>payload/workloads/applicationset.yaml</code>. Point both at your
 fork of <a href="https://github.com/JanWelker/homelab-apps">homelab-apps</a>, and change
 the <code>repoURL</code> in every <code>*/application.yaml</code> of that fork too, or your cluster
@@ -2962,7 +2962,7 @@ none); <code>docs.yaml</code> then publishes to your GitHub Pages. Otherwise del
 <td><a href="../platform/github-runners/#github-app">GitHub runners</a></td>
 </tr>
 <tr>
-<td><code>apps</code> project in <code>argocd-projects</code></td>
+<td><code>argocd-projects</code></td>
 <td><code>sourceRepos</code> lists the author's chart registries</td>
 <td><a href="../platform/argocd/#projects">ArgoCD &rarr; Projects</a></td>
 </tr>

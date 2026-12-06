@@ -2966,16 +2966,18 @@ a Secret labelled <code>app.kubernetes.io/part-of: argocd</code>, which the
 Renovate does not see it: re-copy it when ArgoCD moves a minor version.</p>
 <h2 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">&para;</a></h2>
 <h3 id="projects">Projects<a class="headerlink" href="#projects" title="Permanent link">&para;</a></h3>
-<p>The <code>apps</code> project lists the repositories its Applications may pull from in
+<p>Each project lists the repositories it may pull from in
 <code>payload/platform/argocd-projects/projects.yaml</code>. An OCI Helm chart is listed
 and referenced <strong>without</strong> the <code>oci://</code> scheme (<code>ghcr.io/janwelker/charts</code> as
-<code>sourceRepos</code> entry and as the Application's <code>repoURL</code>, with <code>chart:</code> naming
-the chart): Argo CD compares the two strings after normalising, and treats a
-<code>repoURL</code> with no scheme as OCI, so a public registry needs no repository
-Secret and no <code>enableOCI</code>.
-The <code>default</code> project Argo CD creates on install is declared in the same file
-with empty lists: it cannot be deleted, so an Application that names no
-project lands there and must be able to do nothing.</p>
+<code>sourceRepos</code> entry and Application <code>repoURL</code>, with <code>chart:</code> naming the
+chart): Argo CD treats a <code>repoURL</code> with no scheme as OCI, so a public registry
+needs no repository Secret and no <code>enableOCI</code>.
+The <code>sessions</code> project holds the <a href="../security-policies/#agent-rbac">agent sessions</a>:
+<code>claude-*</code> namespaces, the agent-mooring chart and workloads repository, and
+only the namespaced kinds the chart renders; a chart release with a new kind
+needs it listed first.
+The undeletable <code>default</code> project is empty: an Application naming no project
+can do nothing.</p>
 <h3 id="agent-account">Agent account<a class="headerlink" href="#agent-account" title="Permanent link">&para;</a></h3>
 <p>The <code>claude</code> account is the in-cluster Claude Code agents' API identity. It
 may read everything <code>role:readonly</code> reads, <code>argocd app get --refresh</code>
