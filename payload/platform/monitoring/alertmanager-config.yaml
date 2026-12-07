@@ -55,6 +55,11 @@ spec:
                 - namespace
             - target_matchers:
                 - alertname = InfoInhibitor
+            # Missing metrics, not a second problem; see docs/platform/monitoring.md#alerting
+            - source_matchers:
+                - alertname = PrometheusScrapeOutage
+              target_matchers:
+                - alertname =~ TargetDown|OpenBaoNoActiveNode
 
           # One mail per namespace and half hour; see docs/platform/monitoring.md#alerting
           route:

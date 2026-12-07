@@ -1,0 +1,29 @@
+---
+# The source of an inhibit rule in alertmanager-config.yaml.
+# See docs/platform/monitoring.md#alerting
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: scrape-outage
+  namespace: monitoring
+spec:
+  groups:
+    - name: scrape-outage
+      rules:
+        - alert: PrometheusScrapeOutage
+          expr: count(count by (namespace) (up == 0)) >= 5
+          # Shorter than the `for` of the alerts it inhibits, so it fires first.
+          for: 3m
+          labels:
+            severity: critical
+          annotations:
+            summary: Prometheus cannot scrape targets in {{ $value }} namespaces
+            description: >-
+              Targets in {{ $value }} namespaces are down at once. Workloads
+              do not fail together like that: Prometheus is cut off from
+              them, or nodes are gone. Every alert built on a metric from
+              those targets is blind or false meanwhile, and TargetDown and
+              OpenBaoNoActiveNode are held back. Check a target's error
+              under Status, Targets; a 403 Access denied from every pod is
+              docs/platform/security-policies.md, "A namespace label change
+              strands open connections": restart Prometheus.

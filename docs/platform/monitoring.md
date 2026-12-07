@@ -41,23 +41,23 @@ every ServiceMonitor, Prometheus and Alertmanager with them, in place.
 
 Alertmanager routes to email. The chart's `config` is off
 (`alertmanagerSpec.useExistingSecret`) and `alertmanager-config.yaml` renders
-the whole `alertmanager.yaml` through ESO into `alertmanagerSpec.configSecret`,
-because only the password has a file form (`smtp_auth_password_file`) and the
-login and recipient are e-mail addresses that do not belong in Git.
+`alertmanager.yaml` through ESO into `alertmanagerSpec.configSecret`:
+only the password has a file form (`smtp_auth_password_file`), and the
+login and recipient are addresses that do not belong in Git.
 
 | Setting in `alertmanager-config.yaml` | Why |
 | --- | --- |
 | `smtp_smarthost` on the implicit-TLS port | Alertmanager selects TLS from the port; `smtp_require_tls` stays on so a move to the STARTTLS port cannot fall to plaintext |
 | `smtp_from` equals the login | mailbox.org refuses a sender the login does not own |
-| Grouping by `namespace`, with `group_interval` and `repeat_interval` in hours and a shorter pair for `critical`; resolved notifications sent | mailbox.org caps what an account may send, and a namespace's alerts usually share a cause, so one mail lists them together |
-| `Watchdog` routed to `null` | It fires continuously as proof the pipeline is alive; mailing it would train the recipient to filter it |
+| Grouping by `namespace`, with `group_interval` and `repeat_interval` in hours and a shorter pair for `critical`; resolved notifications sent | mailbox.org caps what an account may send, and a namespace's alerts usually share a cause |
+| `Watchdog` routed to `null` | It fires continuously as proof the pipeline is alive; mailed, it would be filtered |
 | `VeleroBackupInProgress` routed to `null` | It fires for every nightly backup as [Kured's gate](kured.md#configuration), not as a problem |
-| `KubeJobFailed` disabled in the chart (`defaultRules.disabled`) and redefined in `job-rules.yaml`, bound to Jobs started in the last day | The chart's rule fires for as long as a failed Job object exists, so one old failure reads as an outage for weeks. Failed Jobs carry no failure time, so the bound counts from the start |
-| Inhibit rules repeated from the chart defaults | A supplied config replaces the whole document, so nothing is inherited |
-| Every templated value through `toJson` | A password containing `:`, `#` or a quote cannot break the rendered file |
-| `externalUrl` on both `prometheusSpec` and `alertmanagerSpec` in `application.yaml` | The "Source" and Alertmanager links in a mail are built from these; unset, they point at the in-cluster Service, which nothing outside can open |
+| `KubeJobFailed` disabled in the chart (`defaultRules.disabled`) and redefined in `job-rules.yaml`, bound to Jobs started in the last day | The chart's rule fires as long as a failed Job object exists, so one old failure reads as an outage for weeks. Failed Jobs carry no failure time, so the bound counts from the start |
+| Inhibit rules repeated from the chart defaults, plus `PrometheusScrapeOutage` over `TargetDown` and `OpenBaoNoActiveNode` | A supplied config replaces the whole document; the two only report a missing metric |
+| Every templated value through `toJson` | A password with `:`, `#` or a quote cannot break the file |
+| `externalUrl` on both `prometheusSpec` and `alertmanagerSpec` in `application.yaml` | A mail's "Source" and Alertmanager links are built from these; unset, they point at the in-cluster Service |
 
-Rules written here, beside the chart's; the thresholds are in each file:
+Rules written here; the thresholds are in each file:
 
 | Alert | Fires when |
 | --- | --- |
@@ -65,6 +65,7 @@ Rules written here, beside the chart's; the thresholds are in each file:
 | `ArgoCDApplicationUnhealthy`, `ArgoCDApplicationOutOfSync` | An Application stays Degraded, Missing or OutOfSync longer than the [retries](../architecture/gitops.md#sync-policy) run |
 | `ExternalSecretNotReady`, `PushSecretNotReady` | One is not Ready; after an OpenBao restart every one fires until it is unsealed |
 | `NodeRebootPending`, `NodeOsVersionDrift`, `NodeKubeletVersionDrift`, `ControlPlaneVersionLag` | A staged update waits for its reboot, or nodes or API server disagree on versions — see [OS updates](../operations/upgrades.md#os-updates) |
+| `PrometheusScrapeOutage` | Targets in several namespaces are down at once: Prometheus is cut off, or nodes are gone |
 | `KubeClientCertificateExpiringSoon` | The control-plane client certificates come due — see [Control-plane certificates](../operations/upgrades.md#control-plane-certificates) |
 
 The three values come from `kv/monitoring/smtp` (`username`, `password`,
@@ -74,8 +75,7 @@ The three values come from `kv/monitoring/smtp` (`username`, `password`,
 bao kv put kv/monitoring/smtp username=... password=... to=...
 ```
 
-For another provider, change `smtp_smarthost` in the template and the three
-values in OpenBao.
+Another provider is `smtp_smarthost` in the template and the three values.
 
 ### Scrape targets
 
