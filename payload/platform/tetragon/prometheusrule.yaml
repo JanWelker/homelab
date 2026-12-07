@@ -132,6 +132,8 @@ spec:
               unless
                 tetragon_policy_events_total{policy="bpf-program-load", namespace!~"cilium|kube-system"} offset 10m
             ) > 0
+            unless on (namespace, pod, binary)
+              last_over_time(tetragon_policy_events_total{policy="bpf-program-load", namespace="", pod="", binary="/usr/bin/tetragon"}[10m])
           keep_firing_for: 15m
           labels:
             severity: warning
@@ -140,8 +142,10 @@ spec:
               {{ $labels.binary }} in {{ $labels.namespace }}/{{ $labels.pod }} loaded a BPF program
             description: >-
               Cilium and Tetragon are the only BPF loaders here and are left
-              out. A program loaded from anywhere else sees every packet and
-              syscall on the node. Loki: {container="export-stdout"} | json |
+              out, Tetragon by its binary on an event without a pod: the
+              agent loads its sensors before it knows its own pod. A program
+              loaded from anywhere else sees every packet and syscall on the
+              node. Loki: {container="export-stdout"} | json |
               process_kprobe_policy_name="bpf-program-load".
         - alert: TetragonKernelModuleLoaded
           expr: |
