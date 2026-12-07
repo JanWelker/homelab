@@ -2899,13 +2899,13 @@ taint hook of <code>kernel-module-load</code> record the host too. Every hook ca
 <tr>
 <td><code>exec-from-writable-path</code></td>
 <td><code>security_bprm_check</code></td>
-<td>A container executing a file under <code>/tmp/</code>, <code>/var/tmp/</code>, <code>/dev/shm/</code>, <code>/run/</code>, <code>/var/run/</code>, <code>/shared/</code>, <code>/controller/</code> or <code>/plugins/</code>, except the two binaries an init container copies there; the alert leaves out <code>go</code> in the <code>arc-jobs</code> workflow pods, which runs the test binaries it builds under <code>/tmp</code></td>
+<td>A container executing a file under <code>/tmp/</code>, <code>/var/tmp/</code>, <code>/dev/shm/</code>, <code>/run/</code>, <code>/var/run/</code>, <code>/shared/</code>, <code>/controller/</code> or <code>/plugins/</code>, except the two binaries an init container copies there; the alert leaves out <code>go</code> in the <code>arc-jobs</code> workflow pods, which runs the tests it builds under <code>/tmp</code>, and the <code>claude-*</code> <a href="../security-policies/#agent-rbac">agent sessions</a>, which build and run code</td>
 <td>Yes: <code>TetragonExecFromWritablePath</code></td>
 </tr>
 <tr>
 <td><code>library-from-writable-path</code></td>
 <td><code>security_mmap_file</code></td>
-<td>The same paths mapped with <code>PROT_EXEC</code>, which is how a dropped shared library loads, except the native libraries runtimes unpack under <code>/tmp</code> on every start: Alloy's Snowflake driver (<code>/tmp/gosnowflake-cgo*</code>) and zstd-jni in Dependency-Track (<code>/tmp/libzstd-jni-*</code>); the alert leaves out <code>go</code> in the <code>arc-jobs</code> workflow pods</td>
+<td>The same paths mapped with <code>PROT_EXEC</code>, which is how a dropped shared library loads, except the native libraries runtimes unpack under <code>/tmp</code> on every start: Alloy's Snowflake driver (<code>/tmp/gosnowflake-cgo*</code>) and zstd-jni in Dependency-Track (<code>/tmp/libzstd-jni-*</code>); the alert leaves out the same two</td>
 <td>Yes: <code>TetragonLibraryFromWritablePath</code></td>
 </tr>
 <tr>
@@ -2941,7 +2941,7 @@ taint hook of <code>kernel-module-load</code> record the host too. Every hook ca
 <tr>
 <td><code>ptrace-in-container</code></td>
 <td><code>security_ptrace_access_check</code></td>
-<td>An attach-mode access to another process from a container: ptrace, <code>process_vm_writev</code>, <code>/proc/&lt;pid&gt;/mem</code>. The read mode <code>ps</code> uses is left alone</td>
+<td>An attach-mode access to another process from a container: ptrace, <code>process_vm_writev</code>, <code>/proc/&lt;pid&gt;/mem</code>. The read mode <code>ps</code> uses is left alone; the alert leaves out the sessions' <code>rex</code></td>
 <td>Yes: <code>TetragonPtraceInContainer</code></td>
 </tr>
 <tr>
@@ -3018,8 +3018,8 @@ policy has to say so.</p>
 <p class="admonition-title">A <code>podSelector</code> misses a pod's first seconds</p>
 <p>The policy filter learns pods from the API and maps their cgroups; a
 process that runs the moment a container starts is not yet selected,
-so a filtered policy misses it. Put the hook an alert depends on in
-a policy without a <code>podSelector</code>, and do exclusions in PromQL.</p>
+so the policy misses it. Put the hook an alert depends on in
+a policy without a <code>podSelector</code>, and exclude in PromQL.</p>
 </div>
 <div class="admonition warning">
 <p class="admonition-title">A first hit is a new series, and <code>increase()</code> of one sample is zero</p>
@@ -3028,22 +3028,21 @@ pod creates a counter series inside the alert window and <code>increase()</code>
 reports nothing until the second scrape moves it. Every policy alert
 therefore also matches a series absent one window earlier, with
 <code>unless ... offset</code>, and holds with <code>keep_firing_for</code>, because the
-agent drops a pod's series when the pod
-exits and a one-shot pod would otherwise flap. Copy that shape for a
-new alert and test it with a pod that fires once.</p>
+agent drops a pod's series when it exits and a one-shot pod would
+flap. Copy that shape and test it with a pod that fires once.</p>
 </div>
 <div class="admonition warning">
 <p class="admonition-title">An exclusion has to outlive the pod</p>
 <p><code>increase(...[10m])</code> still sees a pod's events for ten minutes after the
-agent dropped its series, while a bare selector on the right of
-<code>unless</code> matches nothing once the series is stale, so a left-out
-one-shot pod fires when it exits. Write every exclusion as
+agent dropped its series, while a bare selector right of <code>unless</code>
+matches nothing once the series is stale, so a left-out one-shot
+pod fires when it exits. Write every exclusion as
 <code>unless on (...) last_over_time(...[10m])</code>, the same window as the
 <code>increase()</code>.</p>
 </div>
 <div class="admonition warning">
 <p class="admonition-title">A policy that does not load is silent</p>
-<p>A <code>TracingPolicy</code> naming a kernel function this kernel does not export sits in state <code>error</code> and watches nothing. <code>TetragonPolicyNotLoaded</code> fires after its <code>for</code>; check its <code>STATE</code> column after every Flatcar release that moves the kernel.</p>
+<p>A <code>TracingPolicy</code> naming a function this kernel does not export sits in state <code>error</code> and watches nothing. <code>TetragonPolicyNotLoaded</code> fires after its <code>for</code>; check <code>STATE</code> after every Flatcar release that moves the kernel.</p>
 </div>
 
 
