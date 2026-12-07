@@ -2979,9 +2979,9 @@ every ServiceMonitor, Prometheus and Alertmanager with them, in place.</p>
 <h3 id="alerting">Alerting<a class="headerlink" href="#alerting" title="Permanent link">&para;</a></h3>
 <p>Alertmanager routes to email. The chart's <code>config</code> is off
 (<code>alertmanagerSpec.useExistingSecret</code>) and <code>alertmanager-config.yaml</code> renders
-the whole <code>alertmanager.yaml</code> through ESO into <code>alertmanagerSpec.configSecret</code>,
-because only the password has a file form (<code>smtp_auth_password_file</code>) and the
-login and recipient are e-mail addresses that do not belong in Git.</p>
+<code>alertmanager.yaml</code> through ESO into <code>alertmanagerSpec.configSecret</code>:
+only the password has a file form (<code>smtp_auth_password_file</code>), and the
+login and recipient are addresses that do not belong in Git.</p>
 <table>
 <thead>
 <tr>
@@ -3000,11 +3000,11 @@ login and recipient are e-mail addresses that do not belong in Git.</p>
 </tr>
 <tr>
 <td>Grouping by <code>namespace</code>, with <code>group_interval</code> and <code>repeat_interval</code> in hours and a shorter pair for <code>critical</code>; resolved notifications sent</td>
-<td>mailbox.org caps what an account may send, and a namespace's alerts usually share a cause, so one mail lists them together</td>
+<td>mailbox.org caps what an account may send, and a namespace's alerts usually share a cause</td>
 </tr>
 <tr>
 <td><code>Watchdog</code> routed to <code>null</code></td>
-<td>It fires continuously as proof the pipeline is alive; mailing it would train the recipient to filter it</td>
+<td>It fires continuously as proof the pipeline is alive; mailed, it would be filtered</td>
 </tr>
 <tr>
 <td><code>VeleroBackupInProgress</code> routed to <code>null</code></td>
@@ -3012,23 +3012,23 @@ login and recipient are e-mail addresses that do not belong in Git.</p>
 </tr>
 <tr>
 <td><code>KubeJobFailed</code> disabled in the chart (<code>defaultRules.disabled</code>) and redefined in <code>job-rules.yaml</code>, bound to Jobs started in the last day</td>
-<td>The chart's rule fires for as long as a failed Job object exists, so one old failure reads as an outage for weeks. Failed Jobs carry no failure time, so the bound counts from the start</td>
+<td>The chart's rule fires as long as a failed Job object exists, so one old failure reads as an outage for weeks. Failed Jobs carry no failure time, so the bound counts from the start</td>
 </tr>
 <tr>
-<td>Inhibit rules repeated from the chart defaults</td>
-<td>A supplied config replaces the whole document, so nothing is inherited</td>
+<td>Inhibit rules repeated from the chart defaults, plus <code>PrometheusScrapeOutage</code> over <code>TargetDown</code> and <code>OpenBaoNoActiveNode</code></td>
+<td>A supplied config replaces the whole document; the two only report a missing metric</td>
 </tr>
 <tr>
 <td>Every templated value through <code>toJson</code></td>
-<td>A password containing <code>:</code>, <code>#</code> or a quote cannot break the rendered file</td>
+<td>A password with <code>:</code>, <code>#</code> or a quote cannot break the file</td>
 </tr>
 <tr>
 <td><code>externalUrl</code> on both <code>prometheusSpec</code> and <code>alertmanagerSpec</code> in <code>application.yaml</code></td>
-<td>The "Source" and Alertmanager links in a mail are built from these; unset, they point at the in-cluster Service, which nothing outside can open</td>
+<td>A mail's "Source" and Alertmanager links are built from these; unset, they point at the in-cluster Service</td>
 </tr>
 </tbody>
 </table>
-<p>Rules written here, beside the chart's; the thresholds are in each file:</p>
+<p>Rules written here; the thresholds are in each file:</p>
 <table>
 <thead>
 <tr>
@@ -3054,6 +3054,10 @@ login and recipient are e-mail addresses that do not belong in Git.</p>
 <td>A staged update waits for its reboot, or nodes or API server disagree on versions — see <a href="../../operations/upgrades/#os-updates">OS updates</a></td>
 </tr>
 <tr>
+<td><code>PrometheusScrapeOutage</code></td>
+<td>Targets in several namespaces are down at once: Prometheus is cut off, or nodes are gone</td>
+</tr>
+<tr>
 <td><code>KubeClientCertificateExpiringSoon</code></td>
 <td>The control-plane client certificates come due — see <a href="../../operations/upgrades/#control-plane-certificates">Control-plane certificates</a></td>
 </tr>
@@ -3063,8 +3067,7 @@ login and recipient are e-mail addresses that do not belong in Git.</p>
 <code>to</code>); <code>make bao-secrets</code> prompts for them, or by hand:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>bao<span class="w"> </span>kv<span class="w"> </span>put<span class="w"> </span>kv/monitoring/smtp<span class="w"> </span><span class="nv">username</span><span class="o">=</span>...<span class="w"> </span><span class="nv">password</span><span class="o">=</span>...<span class="w"> </span><span class="nv">to</span><span class="o">=</span>...
 </span></code></pre></div>
-<p>For another provider, change <code>smtp_smarthost</code> in the template and the three
-values in OpenBao.</p>
+<p>Another provider is <code>smtp_smarthost</code> in the template and the three values.</p>
 <h3 id="scrape-targets">Scrape targets<a class="headerlink" href="#scrape-targets" title="Permanent link">&para;</a></h3>
 <p>Every <code>ServiceMonitor</code> and <code>PodMonitor</code> in every namespace, through the five
 <code>*SelectorNilUsesHelmValues: false</code> settings: the chart treats an empty
