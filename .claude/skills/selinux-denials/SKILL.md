@@ -123,7 +123,7 @@ when working on denials:
   `container_t` has; a profile only adds to that. After a Flatcar update that
   changes the container policy, regenerate it and give the ConfigMap a new
   name.
-- To try a template or raw CIL without touching a node, run the `el9`
+- To try a template or raw CIL without touching a node, run the `el10`
   `selinuxd` image's `semodule -n -i` against a copy of the two directories.
 - Whatever a node needs to boot (the static control-plane pods, the container
   runtime's own transitions) cannot wait for the operator's pod and belongs in

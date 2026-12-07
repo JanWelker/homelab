@@ -33,12 +33,13 @@ spec:
 
           # Flatcar matches none of the operator's OS patterns and gets the
           # default image, whose RHEL 8 tooling cannot read Flatcar's policy;
-          # this is the chart's el9 image. See
+          # this is the chart's el10 image, whose tooling is newer than
+          # Flatcar's where el9's is older. See
           # docs/platform/security-profiles-operator.md#configuration
           selinuxdImage:
             default:
-              repository: security-profiles-operator/selinuxd-el9
-              digest: sha256:575de2153b4fed15db52a9adb22b92da55bfdf387347f5e66142fe4ce8b650ec
+              repository: security-profiles-operator/selinuxd-el10
+              digest: sha256:507e949b51494a96adcf22d87d328eeddcb777803b5e669007f055a5097bd499
 
           spod:
             spec:
