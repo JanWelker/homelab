@@ -44,7 +44,17 @@ retention.
 | Sensor misattribution | A detection event names the wrong process or pod (Tetragon's `ip_output` hands timer-sent TCP ACKs to whatever runs on the CPU) | Keep the detection recording as it is; filter in the alert on a field the event carries. A metric has no packet fields, so move the alert to a Loki rule (`TetragonDnsOutsideCluster`, #1954). The user rejected narrowing the TracingPolicy because it weakens detection |
 
 Telemetry and version checks are switched off in config, never allowed by a
-`toFQDNs` rule; a drop of one is wanted only until the switch lands.
+`toFQDNs` rule; a drop of one is wanted only until the switch lands. The same
+goes for cloud credential lookups: a drop to `169.254.169.254` is a client
+falling back to a cloud's default credentials, fixed in the client's
+config (Trivy on `gcr.io` images, #2004).
+
+Before calling a drop wanted or missing, find who turned it on. A feed or
+source enabled in an app's UI (Dependency-Track's runtime config carries an
+`UPDATED_AT`) at the moment the drops start is a missing rule; nothing
+enabled is a setting to switch off. A short-lived scan or Job pod named in a
+drop maps to its image through Tetragon's `process_exec` arguments for that
+pod name in Loki.
 
 ## 3. Prove the change
 
