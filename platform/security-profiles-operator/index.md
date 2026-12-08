@@ -20,7 +20,7 @@ The [Security Profiles Operator](<https://github.com/kubernetes-sigs/security-pr
 | `customTemplatesConfigMap` | The bundled templates do not load on Flatcar; see [Templates](<#templates>) |
 | `selinux.options.deniedTypes` | Upstream's recommended kernel-memory types: profiles come from denials, so a logged kernel-memory access must not become a rule |
 | `daemonUpdateStrategy` | A daemon that fails on Flatcar, which [upstream does not test](<#pitfalls>), stops the rollout at its first node |
-| `selinuxdImage.default` | The chart's `el9` image, its digest tracked by its own Renovate manager: Flatcar matches none of the operator's OS patterns, and the default's RHEL 8 tooling fails there |
+| `selinuxdImage.default` | The chart's `el10` image, its digest tracked by Renovate: Flatcar matches no OS pattern, the default's RHEL 8 tooling fails there, `el9`'s is older than Flatcar's; needs x86-64-v3 |
 | Enricher, AppArmor, BPF recorder left off | Recording needs `auditd` and a log file the nodes do not have; the denials are in Loki |
 | `replicaCount` | A second replica keeps a drain from stopping reconciliation |
 | `resources` | Chart defaults, unmeasured; re-measure against the [2.5x rule](<https://homelab.wlkr.ch/platform/index.md#components>) once `SelinuxProfile` objects exist, since the manager caches every profile and pod |
@@ -33,7 +33,7 @@ Flatcar's `/var/lib/selinux` is a symlink into the read-only `/usr`, where `seli
 
 ### Templates
 
-`selinuxd-templates.yaml` replaces the image's template set, which does not load on Flatcar: it names two Fedora attributes Flatcar lacks and a `proc_type` rule Flatcar's `neverallow` rules forbid. `base_container.cil` is generated from a node's own `container` module by the skill's `gen_base_template.py`, because Flatcar grants most of `container_t`'s rights to the type itself: a profile's type starts with all of them and adds its own. `flatcar_runtime.cil` lets the container runtime, which runs as `kernel_t` here, start an `spc_t` container that sets `no_new_privs`. The daemon reads the files once, so a change takes a new ConfigMap name. To test one, run the `el9` image's `semodule -n -i` against a copy of a node's `/var/lib/selinux` and `/etc/selinux`: `-n` builds without loading.
+`selinuxd-templates.yaml` replaces the image's template set, which does not load on Flatcar: it names two Fedora attributes Flatcar lacks and a `proc_type` rule Flatcar's `neverallow` rules forbid. `base_container.cil` is generated from a node's own `container` module by the skill's `gen_base_template.py`, because Flatcar grants most of `container_t`'s rights to the type itself: a profile's type starts with all of them and adds its own. `flatcar_runtime.cil` lets the container runtime, which runs as `kernel_t` here, start an `spc_t` container that sets `no_new_privs`. The daemon reads the files once, so a change takes a new ConfigMap name. To test one, run the `el10` image's `semodule -n -i` against a copy of a node's `/var/lib/selinux` and `/etc/selinux`: `-n` builds without loading.
 
 ## Usage
 

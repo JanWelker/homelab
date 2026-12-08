@@ -2877,7 +2877,7 @@ installs a <a href="#seccomp">seccomp profile</a>; AppArmor and the log enricher
 </tr>
 <tr>
 <td><code>selinuxdImage.default</code></td>
-<td>The chart's <code>el9</code> image, its digest tracked by its own Renovate manager: Flatcar matches none of the operator's OS patterns, and the default's RHEL 8 tooling fails there</td>
+<td>The chart's <code>el10</code> image, its digest tracked by Renovate: Flatcar matches no OS pattern, the default's RHEL 8 tooling fails there, <code>el9</code>'s is older than Flatcar's; needs x86-64-v3</td>
 </tr>
 <tr>
 <td>Enricher, AppArmor, BPF recorder left off</td>
@@ -2919,7 +2919,7 @@ profile's type starts with all of them and adds its own.
 <code>flatcar_runtime.cil</code> lets the container runtime, which runs as <code>kernel_t</code>
 here, start an <code>spc_t</code> container that sets <code>no_new_privs</code>. The daemon reads
 the files once, so a change takes a new ConfigMap name. To test one, run the
-<code>el9</code> image's <code>semodule -n -i</code> against a copy of a node's <code>/var/lib/selinux</code>
+<code>el10</code> image's <code>semodule -n -i</code> against a copy of a node's <code>/var/lib/selinux</code>
 and <code>/etc/selinux</code>: <code>-n</code> builds without loading.</p>
 <h2 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">&para;</a></h2>
 <p>A profile is one entry in <code>profiles.yaml</code>, written from the denials Loki holds
