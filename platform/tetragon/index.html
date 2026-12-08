@@ -2899,7 +2899,7 @@ taint hook of <code>kernel-module-load</code> record the host too. Every hook ca
 <tr>
 <td><code>exec-from-writable-path</code></td>
 <td><code>security_bprm_check</code></td>
-<td>A container executing a file under <code>/tmp/</code>, <code>/var/tmp/</code>, <code>/dev/shm/</code>, <code>/run/</code>, <code>/var/run/</code>, <code>/shared/</code>, <code>/controller/</code> or <code>/plugins/</code>, except the two binaries an init container copies there; the alert leaves out <code>go</code> in the <code>arc-jobs</code> workflow pods, which runs the tests it builds under <code>/tmp</code>, and the <code>claude-*</code> <a href="../security-policies/#agent-rbac">agent sessions</a>, which build and run code</td>
+<td>A container executing a file under <code>/tmp/</code>, <code>/var/tmp/</code>, <code>/dev/shm/</code>, <code>/run/</code>, <code>/var/run/</code>, <code>/shared/</code>, <code>/controller/</code> or <code>/plugins/</code>, except the two binaries an init container copies there; the alert leaves out <code>go</code> in the <code>arc-jobs</code> workflow pods, the <code>claude-*</code> <a href="../security-policies/#agent-rbac">agent sessions</a>, which build and run code, and <code>kustomize</code> running Argo CD's <code>/tmp</code> Helm wrapper</td>
 <td>Yes: <code>TetragonExecFromWritablePath</code></td>
 </tr>
 <tr>
