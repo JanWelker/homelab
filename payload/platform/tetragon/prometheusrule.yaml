@@ -87,6 +87,8 @@ spec:
               last_over_time(tetragon_policy_events_total{policy="exec-from-writable-path", namespace="arc-jobs", pod=~"homelab-runner-.+-workflow", binary="/usr/local/go/bin/go"}[10m])
             unless on (namespace, pod, binary)
               last_over_time(tetragon_policy_events_total{policy="exec-from-writable-path", namespace=~"claude-.+"}[10m])
+            unless on (namespace, pod, binary)
+              last_over_time(tetragon_policy_events_total{policy="exec-from-writable-path", namespace="argocd", pod=~"argocd-repo-server-.+", binary="/usr/local/bin/kustomize"}[10m])
           keep_firing_for: 15m
           labels:
             severity: warning
@@ -102,7 +104,9 @@ spec:
               the container started. go running the test binaries it builds
               under /tmp in a CI job pod in arc-jobs is left out, as are the
               agent sessions in the claude- namespaces, which build and run
-              what they work on. The event, with the path and the parent
+              what they work on, and kustomize in the Argo CD repo-server
+              running the helm wrapper Argo CD writes under /tmp for
+              --enable-helm. The event, with the path and the parent
               process, is in Loki: {container="export-stdout"} | json |
               process_kprobe_policy_name="exec-from-writable-path".
         - alert: TetragonUserNamespaceCreated
