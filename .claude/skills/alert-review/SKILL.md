@@ -1,6 +1,6 @@
 ---
 name: alert-review
-description: Review what Alertmanager sent over a period and cut the noise without losing signal, by fixing the cause or the rule in YAML, never by a silence. Use when the user says "i received a lot of alertmanager emails the last days, analyze the alarms", "can we reduce the alarms or are they all important", "we have some wanted drops we can not turn off, can we ignore those from alerts while keeping all other drops", "make sure we have alerting (incl. email) for X like for Y", "disable the alarms for <component>", or "do i get alerts for <event>". Covers pulling the alert history, grouping it, sorting each alert into real problem / wanted event / bad rule, and where each fix goes. For a single firing alert use argo-triage; for turning Hubble verdicts into policy rules use network-policy-audit.
+description: Review what Alertmanager sent over a period and cut the noise without losing signal, by fixing the cause or the rule in YAML, never by a silence. Use when the user says "i received a lot of alertmanager emails the last days, analyze the alarms", "check the alertmanagers email alert for today", "can we reduce the alarms or are they all important", "we have some wanted drops we can not turn off, can we ignore those from alerts while keeping all other drops", "make sure we have alerting (incl. email) for X like for Y", "disable the alarms for <component>", or "do i get alerts for <event>". Covers pulling the alert history, grouping it, sorting each alert into real problem / wanted event / bad rule, and where each fix goes. For a single firing alert use argo-triage; for turning Hubble verdicts into policy rules use network-policy-audit.
 ---
 
 # alert-review
@@ -21,10 +21,14 @@ curl -s 'localhost:9090/api/v1/query' --data-urlencode \
   'query=count_over_time(ALERTS{alertstate="firing"}[7d])' | jq -r '.data.result[] | [.metric.alertname, .metric.namespace, .value[1]] | @tsv' | sort -k3 -nr
 ```
 
-Log alerts come from Loki's ruler and show up in `ALERTS` only if the ruler
-remote-writes; otherwise query Alertmanager (`/api/v2/alerts`) for what is
-active and the user's mail for what was sent. Ask for a pasted mail when the
-window predates Prometheus' retention.
+`ALERTS` holds the metric rules only: the Loki ruler does not remote-write,
+and its alerts were most of the mail on 2026-12-08. Count what was sent with
+`sum by (integration) (increase(alertmanager_notifications_total[24h]))` and
+check `ALERTS` against it. For the log alerts, take each alerting rule from
+`svc/loki:3100` `/prometheus/api/v1/rules`, swap `[10m]` for the window and
+run it as one instant query; a `query_range` replay at `step=60` runs for
+minutes, so background it. Ask for a pasted mail when the window predates
+retention.
 
 ## 2. Sort each alert
 
@@ -34,6 +38,8 @@ window predates Prometheus' retention.
 | Symptom of another alert | Fires with a cause alert in the same namespace | Inhibit rule in `alertmanager-config.yaml`; the chart's defaults are not inherited |
 | Wanted event | Expected and cannot be switched off upstream (an app's phone-home that is a DB setting, a nightly job's in-progress gate) | Exclude exactly that case in the rule's expression (a `dst_name` or `requestURI` filter), or route to `null` when the alert exists as a gate; document why in the component's page |
 | Bad rule | Fires on a state that is fine (an old failed Job object, a label that never resolves) | Rewrite the expression; for a chart rule, disable it (`defaultRules.disabled`) and redefine it next to its component |
+| Lost-conntrack reply | `HubblePolicyDrops` from a server port to an ephemeral one, no `is_reply`, no `SYN` (RGW to the Gateway's Envoy, identity 8) | Count drops to that identity only with `SYN` (#2002); the extracted `syn` must read `true` on some other drop first |
+| Our own code | A detection fires on a step we wrote (`sudo install` in an app repo's workflow on the runners) | Change the code in the owning repo, not the rule |
 | Flapping | Fires and resolves inside `group_interval` | Add or lengthen `for:`; check the threshold against a week of the metric |
 | Sensor misattribution | A detection event names the wrong process or pod (Tetragon's `ip_output` hands timer-sent TCP ACKs to whatever runs on the CPU) | Keep the detection recording as it is; filter in the alert on a field the event carries. A metric has no packet fields, so move the alert to a Loki rule (`TetragonDnsOutsideCluster`, #1954). The user rejected narrowing the TracingPolicy because it weakens detection |
 
