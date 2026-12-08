@@ -2684,7 +2684,7 @@ are in <a href="../triage-2026-11-21/">Triage 2026-11-21</a>.</p>
 <tr>
 <td><code>security-profiles-operator/selinuxd-el9</code></td>
 <td>Three criticals and over a hundred highs, nearly all fixable: RHEL 9.2 base, Go 1.19</td>
-<td><strong>Upstream</strong> (<a href="https://github.com/containers/selinuxd/issues/167">containers/selinuxd#167</a>, <a href="https://github.com/kubernetes-sigs/security-profiles-operator/issues/3757">security-profiles-operator#3757</a>). The image is from June 2023 and runs privileged on every node. <code>containers/selinuxd</code> builds images on every push but publishes none, and the chart still pins the 2023 digest, so no update could reach the pin. Replaced by a weekly build of upstream's own Dockerfile, <a href="https://github.com/JanWelker/selinuxd-image">selinuxd-image</a>, until upstream publishes again</td>
+<td><strong>Upstream</strong> (<a href="https://github.com/containers/selinuxd/issues/167">containers/selinuxd#167</a>, <a href="https://github.com/kubernetes-sigs/security-profiles-operator/issues/3757">security-profiles-operator#3757</a>). The image is from June 2023 and runs privileged on every node. <code>containers/selinuxd</code> builds images on every push but publishes none, and the chart still pins the 2023 digest, so no update could reach the pin. Replaced by a weekly build of upstream's own Dockerfile, <a href="https://github.com/JanWelker/selinuxd-image">selinuxd-image</a>, until upstream published again on 2026-12-07; the override is back on quay.io's image</td>
 </tr>
 <tr>
 <td><code>library/python:3.14-slim</code> in <code>sbom-upload</code> (homelab-apps)</td>

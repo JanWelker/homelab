@@ -4094,7 +4094,7 @@ The [Security Profiles Operator](<https://github.com/kubernetes-sigs/security-pr
 | `customTemplatesConfigMap` | The bundled templates do not load on Flatcar; see [Templates](<#templates>) |
 | `selinux.options.deniedTypes` | Upstream's recommended kernel-memory types: profiles come from denials, so a logged kernel-memory access must not become a rule |
 | `daemonUpdateStrategy` | A daemon that fails on Flatcar, which [upstream does not test](<#pitfalls>), stops the rollout at its first node |
-| `selinuxdImage.default` | Upstream's `el9` image, built weekly by [selinuxd-image](<https://github.com/JanWelker/selinuxd-image>) as quay.io's is from 2023: Flatcar matches none of the operator's OS patterns, and the default's RHEL 8 tooling fails there |
+| `selinuxdImage.default` | The chart's `el9` image, its digest tracked by its own Renovate manager: Flatcar matches none of the operator's OS patterns, and the default's RHEL 8 tooling fails there |
 | Enricher, AppArmor, BPF recorder left off | Recording needs `auditd` and a log file the nodes do not have; the denials are in Loki |
 | `replicaCount` | A second replica keeps a drain from stopping reconciliation |
 | `resources` | Chart defaults, unmeasured; re-measure against the [2.5x rule](<https://homelab.wlkr.ch/platform/index.md#components>) once `SelinuxProfile` objects exist, since the manager caches every profile and pod |
@@ -5532,7 +5532,7 @@ Every critical and high finding on a running image, from `kubectl get vulnerabil
 
 | Image | Finding | Disposition |
 | --- | --- | --- |
-| `security-profiles-operator/selinuxd-el9` | Three criticals and over a hundred highs, nearly all fixable: RHEL 9.2 base, Go 1.19 | **Upstream** ([containers/selinuxd\#167](<https://github.com/containers/selinuxd/issues/167>), [security-profiles-operator\#3757](<https://github.com/kubernetes-sigs/security-profiles-operator/issues/3757>)). The image is from June 2023 and runs privileged on every node. `containers/selinuxd` builds images on every push but publishes none, and the chart still pins the 2023 digest, so no update could reach the pin. Replaced by a weekly build of upstream's own Dockerfile, [selinuxd-image](<https://github.com/JanWelker/selinuxd-image>), until upstream publishes again |
+| `security-profiles-operator/selinuxd-el9` | Three criticals and over a hundred highs, nearly all fixable: RHEL 9.2 base, Go 1.19 | **Upstream** ([containers/selinuxd\#167](<https://github.com/containers/selinuxd/issues/167>), [security-profiles-operator\#3757](<https://github.com/kubernetes-sigs/security-profiles-operator/issues/3757>)). The image is from June 2023 and runs privileged on every node. `containers/selinuxd` builds images on every push but publishes none, and the chart still pins the 2023 digest, so no update could reach the pin. Replaced by a weekly build of upstream's own Dockerfile, [selinuxd-image](<https://github.com/JanWelker/selinuxd-image>), until upstream published again on 2026-12-07; the override is back on quay.io's image |
 | `library/python:3.14-slim` in `sbom-upload` (homelab-apps) | `certifi`, CVE-2026-144304 | **Unblocked** (renovate-config\#21). Docker Hub lists ten pages of tags, so Renovate found no timestamp for the digest and held the update; the platform jobs' digest was bumped by hand on 2026-11-21 and is clean. Not reachable either way: it is pip's bundled copy and no job runs pip |
 
 ## Scanner artifacts
