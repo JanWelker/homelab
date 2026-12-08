@@ -20,7 +20,7 @@ The [Security Profiles Operator](<https://github.com/kubernetes-sigs/security-pr
 | `customTemplatesConfigMap` | The bundled templates do not load on Flatcar; see [Templates](<#templates>) |
 | `selinux.options.deniedTypes` | Upstream's recommended kernel-memory types: profiles come from denials, so a logged kernel-memory access must not become a rule |
 | `daemonUpdateStrategy` | A daemon that fails on Flatcar, which [upstream does not test](<#pitfalls>), stops the rollout at its first node |
-| `selinuxdImage.default` | The chart's `el10` image, its digest tracked by its own Renovate manager: Flatcar matches none of the operator's OS patterns, and the default's RHEL 8 tooling fails there. `el10`'s SELinux tooling is newer than Flatcar's and `el9`'s older, the gap that broke RHEL 8's; its binaries need an x86-64-v3 CPU |
+| `selinuxdImage.default` | The chart's `el10` image, its digest tracked by Renovate: Flatcar matches no OS pattern, the default's RHEL 8 tooling fails there, `el9`'s is older than Flatcar's; needs x86-64-v3 |
 | Enricher, AppArmor, BPF recorder left off | Recording needs `auditd` and a log file the nodes do not have; the denials are in Loki |
 | `replicaCount` | A second replica keeps a drain from stopping reconciliation |
 | `resources` | Chart defaults, unmeasured; re-measure against the [2.5x rule](<https://homelab.wlkr.ch/platform/index.md#components>) once `SelinuxProfile` objects exist, since the manager caches every profile and pod |
