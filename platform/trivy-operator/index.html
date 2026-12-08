@@ -2846,7 +2846,7 @@ this page is the operator itself, chosen over Kubescape for the reasons in
 </tr>
 <tr>
 <td>If it is down</td>
-<td>Reports expire after <code>scannerReportTTL</code> and are not rebuilt; <code>TrivyContainerNotScanned</code> fires for every container</td>
+<td>Reports expire after <code>scannerReportTTL</code> and are not rebuilt; <code>TargetDown</code> fires, not <code>TrivyContainerNotScanned</code></td>
 </tr>
 <tr>
 <td>Health check</td>
@@ -3001,8 +3001,8 @@ rule waits longer than a rebuild.</p>
 <tbody>
 <tr>
 <td><code>TrivyContainerNotScanned</code></td>
-<td>A running container has no <code>VulnerabilityReport</code></td>
-<td>A rejected report is never written, so it looks identical to a clean one; only reconciling against what runs finds it</td>
+<td>A running container has no <code>VulnerabilityReport</code> while the operator is scraped</td>
+<td>A rejected report is never written and looks like a clean one; only reconciling against what runs finds it</td>
 </tr>
 <tr>
 <td><code>TrivyExposedSecretNew</code></td>
@@ -3045,7 +3045,7 @@ containers that have a <code>VulnerabilityReport</code> and names the difference
   platform digest and the registry's tag digest differ permanently for
   mirrored images.</li>
 <li><strong>Restricted to <code>Running</code> pods</strong>, or every completed Job counts as unscanned.</li>
-<li><strong>A <code>for</code> of several full sweeps</strong>, so the TTL churn does not page.</li>
+<li><strong>A <code>for</code> of several sweeps</strong>, so TTL churn does not page.</li>
 </ul>
 <p>The dashboard's stat and by-severity panels take <code>max by (image_digest)</code>
 before summing, and workload panels join ReplicaSets against
