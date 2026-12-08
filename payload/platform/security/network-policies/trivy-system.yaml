@@ -101,7 +101,7 @@ spec:
     it needs every registry the cluster pulls from and the CDNs behind
     them: Docker Hub and its Cloudflare storage, Quay and its Akamai edge,
     GitHub's container registry, the Kubernetes registry with its CDN and
-    the Google and Amazon storage it redirects to, the Google mirror and
+    the Google and Amazon storage it redirects to, the Google mirror, gcr.io and
     Amazon's public registry. The patterns start with two stars because a
     single star stops at a dot, and the CDN names sit two labels deep. The
     registry allowlist in admission-policies.yaml is the list to keep this
@@ -125,6 +125,7 @@ spec:
         - matchName: storage.googleapis.com
         - matchPattern: "**.amazonaws.com"
         - matchName: mirror.gcr.io
+        - matchName: gcr.io
         - matchName: public.ecr.aws
         - matchName: ecr-public.aws.com
         - matchPattern: "**.cloudfront.net"
