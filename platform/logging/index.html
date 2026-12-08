@@ -3096,12 +3096,12 @@ the mixin Grafana maintains, not rules written here.</p>
 </tr>
 <tr>
 <td><code>TetragonSudoInContainer</code></td>
-<td><code>sudo</code> executed in a container, except the <code>smartctl</code> and <code>nvme</code> calls <code>ceph-osd</code> makes once a day for its device health report</td>
+<td><code>sudo</code> executed in a container, except the daily <code>smartctl</code> and <code>nvme</code> device health calls of <code>ceph-osd</code> and <code>ceph-mon</code></td>
 <td>Only the exec event carries the binary and its parent</td>
 </tr>
 <tr>
 <td><code>TetragonPrivilegedExec</code></td>
-<td>A setuid, setgid or file-capability binary raised privileges on exec, with the same <code>ceph-osd</code> exception</td>
+<td>A setuid, setgid or file-capability binary raised privileges on exec, with the same Ceph exception</td>
 <td>The <code>binary_properties</code> field exists only in the exec event</td>
 </tr>
 <tr>
@@ -3121,7 +3121,7 @@ the mixin Grafana maintains, not rules written here.</p>
 </tr>
 <tr>
 <td><code>HubblePolicyDrops</code></td>
-<td>More than three <code>POLICY_DENIED</code> packets in ten minutes for one source workload, destination and port, each counted once although Hubble also reports it as a policy verdict; replies, ICMP errors (a pod's port-unreachable answer to a DNS reply that came too late), pods still in the <code>init</code> identity, pod and service addresses Cilium had no pod for at that moment (the world or a local CIDR identity, as during an agent restart or a pod start) and the wanted drops below are left out. The <code>namespace</code> label is the policy that refused, so the mail names the file to edit</td>
+<td>More than three <code>POLICY_DENIED</code> packets in ten minutes for one source workload, destination and port, each counted once although Hubble also reports it as a policy verdict; replies, ICMP errors (a pod's port-unreachable answer to a DNS reply that came too late), pods still in the <code>init</code> identity, pod and service addresses Cilium had no pod for at that moment (as during an agent restart or a pod start), non-<code>SYN</code> packets to the Gateway's Envoy whose conntrack entry expired and the wanted drops below are left out. The <code>namespace</code> label is the policy that refused, so the mail names the file to edit</td>
 <td>A connection's retransmits pass the threshold and a name rule's single early <code>SYN</code> does not; the metric counts per namespace pair only and misses the first burst of a new pair</td>
 </tr>
 <tr>
