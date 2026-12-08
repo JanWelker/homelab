@@ -77,6 +77,16 @@ spec:
 
           trivyOperator:
             scanJobPodPriorityClassName: batch
+            # No Google default credentials, so no metadata-server probe on gcr.io images.
+            scanJobCustomVolumes:
+              - name: gcr-credential-helper
+                configMap:
+                  name: trivy-gcr-credential-helper
+            scanJobCustomVolumesMount:
+              - name: gcr-credential-helper
+                mountPath: /root/.config/gcloud/docker_credential_gcr_config.json
+                subPath: docker_credential_gcr_config.json
+                readOnly: true
             scanJobTolerations:
               - key: node-role.kubernetes.io/control-plane
                 operator: Exists
