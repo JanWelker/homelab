@@ -2949,7 +2949,7 @@ left out rather than reported as failing.</p>
 </tr>
 <tr>
 <td><code>accessGlobalSecretsAndServiceAccount: false</code></td>
-<td>The default grants the operator read on every Secret in the cluster so scan jobs can borrow a workload's <code>imagePullSecrets</code>, and every image here is public. A private image would fail its scan and raise <code>TrivyContainerNotScanned</code>. The flag also drops <code>nodes/proxy</code>, which node-collector needs for the kubelet CIS checks, so <code>node-collector-rbac.yaml</code> grants it back. The Job runs as the operator's ServiceAccount, the chart has no other, so it cannot be narrower</td>
+<td>The default grants read on every Secret so scan jobs can borrow <code>imagePullSecrets</code>; every image here is public. A private image would raise <code>TrivyContainerNotScanned</code>. The flag also drops <code>nodes/proxy</code>, which node-collector needs for the kubelet CIS checks, so <code>node-collector-rbac.yaml</code> grants it back. The Job runs as the operator's ServiceAccount, the chart has no other, so it cannot be narrower</td>
 </tr>
 <tr>
 <td><code>clusterSbomCacheEnabled: false</code></td>
@@ -2958,6 +2958,10 @@ left out rather than reported as failing.</p>
 <tr>
 <td><code>configFile</code> with <code>scan.skip-version-check</code> and <code>scan.disable-telemetry</code></td>
 <td>The operator mounts it into every scan job as <code>trivy.yaml</code>. Trivy's version check and its usage telemetry share one request to <code>check.trivy.dev</code>, so switching off one still sends it; the server never makes the call, only the scan jobs</td>
+</tr>
+<tr>
+<td><code>scanJobCustomVolumes</code> with <code>trivy-gcr-credential-helper</code></td>
+<td>Trivy's <code>gcr.io</code> login falls back to Google's default credentials, which probe the metadata server; <code>TokenSources: ["store"]</code> keeps the pull anonymous</td>
 </tr>
 <tr>
 <td><code>metricsVulnIdEnabled: false</code></td>
@@ -2977,7 +2981,7 @@ left out rather than reported as failing.</p>
 </tr>
 <tr>
 <td><code>resources</code> on the operator</td>
-<td>Its cache holds every report in the cluster, and the <code>SbomReport</code>s are most of that. At the limit it is OOM-killed mid-write, which shows as reports that never appear rather than as an error</td>
+<td>Its cache holds every report, mostly <code>SbomReport</code>s. At the limit it is OOM-killed mid-write, so reports silently never appear</td>
 </tr>
 <tr>
 <td><code>logDevMode: false</code></td>
