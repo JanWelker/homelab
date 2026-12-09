@@ -161,9 +161,9 @@ The first administrator is created through `akadmin`, switched on for the occasi
 
 ### Adding an application
 
-1. Generate its client credentials into OpenBao with a `PushSecret` beside the workload's own `ExternalSecret`, and read them here with an `ExternalSecret` mounted `optional`, like `secrets-dependency-track.yaml`. A public client (PKCE, as OpenCloud's web and native clients) has no credentials: its client IDs are fixed by the client and sit in the blueprint in clear, so this step and step 3 do not apply.
+1. Generate its client credentials into OpenBao with a `PushSecret` beside the workload's own `ExternalSecret`, and read them here with an `ExternalSecret` mounted `optional`, like `secrets-dependency-track.yaml`. A public client (PKCE, as OpenCloud's) has no credentials; its fixed client IDs sit in the blueprint, so skip this step and step 3.
 2. Add the provider and application as a key of `blueprints-workloads.yaml`: an OAuth2 provider with `grant_types`, or a proxy provider added to the outpost's `providers:` list in `blueprints.yaml`.
-3. Hand the worker the credentials: in the same file, a `secretRef` to `authentik-secrets-<workload>` with `optional: true` under `global.envFrom`, and bump `homelab.wlkr.ch/secret-generation`.
+3. Hand the worker the credentials: a `secretRef` to `authentik-secrets-<workload>` with `optional: true` under `global.envFrom`. Bump `homelab.wlkr.ch/secret-generation` in a later PR, once that Secret exists: bumped together, the worker starts without it.
 4. For a proxied application, point its `HTTPRoute` at `authentik-server`, add its namespace to `referencegrant.yaml`, and add a `toEndpoints` rule for its pods to the `authentik-server` policy in `payload/platform/security/network-policies/authentik.yaml`: the outpost dials the backend, and without the rule the login succeeds and the request after it times out.
 5. Bind `infra-users` to an infra application in the blueprint, as an `authentik_policies.policybinding` with the application as `target`. An application with no binding is open to every Authentik account.
 

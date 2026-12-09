@@ -3557,15 +3557,15 @@ are in <a href="../../quickstart/#setup">Quickstart step 12</a>.</p>
 <li>Generate its client credentials into OpenBao with a <code>PushSecret</code> beside
    the workload's own <code>ExternalSecret</code>, and read them here with an
    <code>ExternalSecret</code> mounted <code>optional</code>, like <code>secrets-dependency-track.yaml</code>.
-   A public client (PKCE, as OpenCloud's web and native clients) has no
-   credentials: its client IDs are fixed by the client and sit in the
-   blueprint in clear, so this step and step 3 do not apply.</li>
+   A public client (PKCE, as OpenCloud's) has no credentials; its fixed
+   client IDs sit in the blueprint, so skip this step and step 3.</li>
 <li>Add the provider and application as a key of <code>blueprints-workloads.yaml</code>:
    an OAuth2 provider with <code>grant_types</code>, or a proxy provider added to the
    outpost's <code>providers:</code> list in <code>blueprints.yaml</code>.</li>
-<li>Hand the worker the credentials: in the same file, a <code>secretRef</code> to
+<li>Hand the worker the credentials: a <code>secretRef</code> to
    <code>authentik-secrets-&lt;workload&gt;</code> with <code>optional: true</code> under
-   <code>global.envFrom</code>, and bump <code>homelab.wlkr.ch/secret-generation</code>.</li>
+   <code>global.envFrom</code>. Bump <code>homelab.wlkr.ch/secret-generation</code> in a later PR,
+   once that Secret exists: bumped together, the worker starts without it.</li>
 <li>For a proxied application, point its <code>HTTPRoute</code> at <code>authentik-server</code>,
    add its namespace to <code>referencegrant.yaml</code>, and add a <code>toEndpoints</code> rule
    for its pods to the <code>authentik-server</code> policy in
