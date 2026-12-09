@@ -199,19 +199,25 @@ metadata:
 spec:
   endpointSelector: {}
   egress:
-    # Within the namespace. DNS is not listed: the cluster-wide policy in
-    # payload/platform/security/network-policies/ sends every pod's
-    # lookups through the proxy, which is what makes toFQDNs work.
+    # Within the namespace. No DNS rule: a cluster-wide policy in
+    # payload/platform/security/network-policies/ proxies every lookup.
     - toEndpoints:
         - {}
-    # Every name the application dials, by name. Authentik counts: its
-    # hostname resolves to the Gateway's own address, which is world.
+    # Every name dialled, by name. auth.k8s.wlkr.ch is the Gateway, whose
+    # Envoy then checks this policy against the Authentik pod: allow both.
     - toFQDNs:
         - matchName: auth.k8s.wlkr.ch
       toPorts:
         - ports:
             - port: "443"
               protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: authentik
+            k8s:app.kubernetes.io/component: server
+      toPorts:
+        - ports:
+            - port: "9000"
 ---
 # Only if a CloudNativePG Cluster is in this namespace: the instance
 # manager and the join and initdb Jobs, which lack the podRole label, read
@@ -294,10 +300,8 @@ git push -u origin feat/my-app
 gh pr create --fill
 ```
 
-Once it merges, the ApplicationSet picks the directory up within its requeue
-interval (`requeueAfterSeconds` in `payload/workloads/applicationset.yaml`),
-or immediately after **Refresh** on the `apps` ApplicationSet in the ArgoCD
-UI.
+Once merged, the ApplicationSet picks it up within `requeueAfterSeconds`
+(`payload/workloads/applicationset.yaml`), or at once after **Refresh** in the UI.
 
 ## Step 5: Document it
 
