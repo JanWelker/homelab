@@ -334,7 +334,7 @@ data:
           client_secret: !Env VAULTWARDEN_CLIENT_SECRET
           redirect_uris:
             - matching_mode: strict
-              url: https://vault.infra.k8s.wlkr.ch/identity/connect/oidc-signin
+              url: https://vaultwarden.infra.k8s.wlkr.ch/identity/connect/oidc-signin
           signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
           property_mappings:
             - !Find [authentik_providers_oauth2.scopemapping, [scope_name, openid]]
@@ -356,7 +356,7 @@ data:
         attrs:
           name: Vaultwarden
           provider: !KeyOf vaultwarden-provider
-          meta_launch_url: https://vault.infra.k8s.wlkr.ch
+          meta_launch_url: https://vaultwarden.infra.k8s.wlkr.ch
           meta_description: Password manager
       - model: authentik_policies.policybinding
         state: present
