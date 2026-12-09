@@ -139,7 +139,7 @@ A platform route uses `infra-gateway` and always carries the security headers as
 | --- | --- |
 | `*.infra.k8s.wlkr.ch`, wildcards | The namespaces `infra-gateway` admits; a new platform UI extends both lists |
 | `<session>.ssh.wlkr.ch` | `claude-<session>` |
-| `auth.k8s.wlkr.ch`, `advent.wollbi.ch`, `fest.wollbi.ch` | `authentik`, `advent-wollbi`, `fest-wollbi`; a new owned name extends the policy's `owners` map |
+| `auth.k8s.wlkr.ch`, `vault.infra.k8s.wlkr.ch`, `advent.wollbi.ch`, `fest.wollbi.ch` | `authentik`, `openbao`, `advent-wollbi`, `fest-wollbi`; a new name extends `owners` |
 | No hostname | `kube-system` |
 
 ## Health check
