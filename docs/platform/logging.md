@@ -40,8 +40,8 @@ journald and are reachable only over SSH to the node that is misbehaving.
 The first three are on the root filesystem, so one `varlog: true` mount covers
 them; the Hubble export is a separate read-only hostPath — see
 [Cilium](cilium.md#configuration).
-The audit log exists only on the control-plane nodes; Alloy runs everywhere and
-`local.file_match` finds nothing on the workers. Audit events keep only `verb`
+The audit log exists only on the control-plane nodes; on the workers
+`local.file_match` finds nothing. Audit events keep only `verb`
 and `audit_level` as labels — small closed sets — while user and resource stay
 in the line where `| json` can reach them. See
 [Audit logging](../architecture/audit-logging.md) for what is recorded.
@@ -50,16 +50,16 @@ in the line where `| json` can reach them. See
 
 | Stage | Why |
 | --- | --- |
-| `discovery.kubernetes` with a `spec.nodeName` field selector | Each agent discovers only its own node's pods; without it every agent watches every pod and discards all but its own |
+| `discovery.kubernetes` with a `spec.nodeName` field selector | Without it every agent watches every pod and discards all but its own node's |
 | `stage.cri {}` on container logs | containerd writes `<timestamp> <stream> <flags> <message>`; without it the timestamp lands inside the line and Loki stamps everything at ingest time |
-| `stage.match` dropping Vaultwarden's icon lines | The clients ask the server for an icon per vault entry and it logs each request, so the log would list every site a person keeps a login for, to every Grafana viewer; the selector names the namespace and the `/icons/` path and the icon module's warnings, and the login lines stay |
+| `stage.match` dropping `/icons/` lines from `vaultwarden` | The server logs one icon request per vault entry, naming to every Grafana viewer the sites a person has logins for |
 | `discovery.relabel "journal"` sets `job` | `loki.source.journal` overwrites `job` with its component ID after applying `labels`; only relabel rules run after that |
 | `stage.drop` on the journal | A [logging seccomp profile](security-profiles-operator.md#seccomp) records every `clone3`, refused by design |
 | `stage.json`, `stage.labels`, `stage.timestamp` on audit events | Stamps each event with its `requestReceivedTimestamp` rather than when Alloy read the file |
 
 | Setting in `alloy/application.yaml` | Why |
 | --- | --- |
-| Control-plane toleration | Without it Alloy runs on the workers alone and neither the audit log nor the control-plane kubelets' journals reach Loki |
+| Control-plane toleration | Without it neither the audit log nor the control-plane nodes' journals reach Loki |
 | `enableReporting: false` | Alloy otherwise sends usage statistics to `stats.grafana.org`; telemetry is off in every component here |
 | `runAsUser: 0` | The log files are root-owned; a non-root Alloy does not fail, it silently collects nothing. Read-only root, no capabilities and the [logging seccomp profile](security-profiles-operator.md#seccomp) lock the rest down |
 | `emptyDir` at `/tmp` | The chart's `storagePath` defaults to `/tmp/alloy`, unwritable on a read-only root; it holds tailing positions |
@@ -72,12 +72,12 @@ in the [Ceph object store](rook-ceph.md#object-storage); a local PVC on
 `rook-ceph-block` holds the WAL and the index being built. The bucket is the
 `ObjectBucketClaim` in `logging/bucket.yaml`, with a fixed `bucketName`: a
 generated name carries a random suffix that would have to be read back at
-runtime, a fixed one keeps Loki's config static and identical after a rebuild.
+runtime, a fixed one keeps Loki's config static across a rebuild.
 
 | Setting in `loki/application.yaml` | Why |
 | --- | --- |
 | `singleBinary.extraArgs` `-config.expand-env=true` and `singleBinary.extraEnvFrom` | Rook writes the bucket credentials to a Secret, Loki reads them as `${AWS_ACCESS_KEY_ID}` — nothing in Git |
-| `loki.analytics.reporting_enabled: false` | Loki otherwise sends usage statistics to `stats.grafana.org` a few times a day; same reason as Alloy's switch above |
+| `loki.analytics.reporting_enabled: false` | The same telemetry switch as Alloy's `enableReporting` above |
 | `chunksCache` and `resultsCache` off | Four memcached pods in front of a Loki this size |
 | `loki.podSecurityContext` | Adds `RuntimeDefault` seccomp at pod level, covering the rules sidecar too |
 | Retention with the compactor enabled | Old chunks are actually deleted |
