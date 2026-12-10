@@ -144,7 +144,7 @@ only under **Directory &rarr; Users**.
 
 | Fixed | Why | How |
 | --- | --- | --- |
-| Username | Dependency-Track keys accounts on `preferred_username`: a renamed user takes over another's | No field in the flow |
+| Username | Dependency-Track keys accounts on `preferred_username`: a renamed user takes over another's | No such field |
 | E-mail | [Vaultwarden](https://homelab-apps.wlkr.ch/vaultwarden/#oidc) is told every address is verified and gives an invitation to whoever holds it | The flow's policy refuses a change, ignoring `default_user_change_email` |
 
 The default flow is replaced, not edited: its blueprint rewrites it
