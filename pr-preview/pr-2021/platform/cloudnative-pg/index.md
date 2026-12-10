@@ -19,32 +19,32 @@ A `Cluster` is not a StatefulSet with a nicer name:
 
 | It handles | Instead of |
 | --- | --- |
-| Primary election and failover between instances | A single pod that takes the database down with it |
-| `-rw` and `-ro` Services that follow the primary | Hardcoding a pod name and being wrong after a restart |
+| Primary election and failover | A single pod that takes the database down with it |
+| `-rw` and `-ro` Services that follow the primary | A hardcoded pod name, wrong after a restart |
 | Rolling minor-version upgrades, replicas first | A `StatefulSet` image bump and hope |
-| A metrics exporter per instance and an upstream Grafana dashboard | No visibility until something is already wrong |
+| A metrics exporter per instance and an upstream Grafana dashboard | No visibility until something is wrong |
 
-Major-version upgrades are declarative too, but offline: ArgoCD reports Degraded while one runs and the workload is down for its duration. Read [the upstream guide](<https://cloudnative-pg.io/documentation/current/postgres_upgrades/>) before merging one.
+Major-version upgrades are declarative but offline: ArgoCD reports Degraded and the workload is down while one runs. Read [the upstream guide](<https://cloudnative-pg.io/documentation/current/postgres_upgrades/>) before merging one.
 
-Databases claim `rook-ceph-block`, so Ceph's replicas already sit under every database and a single-instance `Cluster` is a defensible default: the data survives a node loss even when the process does not. Where a workload cannot tolerate the restart, more `instances` are the change, as [Authentik](<https://homelab.wlkr.ch/platform/authentik/index.md#database>) and the workloads repository's `advent-wollbi` and `shot-bridge` show.
+Databases claim `rook-ceph-block`, so Ceph's replicas already sit under every database and a single-instance `Cluster` is a defensible default: the data survives a node loss even when the process does not. A workload that cannot tolerate the restart gets more `instances`, as [Authentik](<https://homelab.wlkr.ch/platform/authentik/index.md#database>) and the workloads repository's `advent-wollbi` and `shot-bridge` show.
 
 The operator and the backup plugin each run several replicas, spread per [Replica placement](<https://homelab.wlkr.ch/platform/index.md#replica-placement>), so a Kured drain stalls neither: the operator serves the `Cluster` and `ScheduledBackup` webhooks with `failurePolicy: Fail` and calls the plugin on every `Cluster` reconcile. Leader election keeps one of each reconciling; neither chart ships a PodDisruptionBudget.
 
 ### Backups
 
-The [Barman Cloud plugin](<https://cloudnative-pg.io/plugin-barman-cloud/>) runs beside the operator and injects a sidecar into every instance that names an `ObjectStore`. The sidecar archives each WAL segment as PostgreSQL closes it and takes the base backups a `ScheduledBackup` asks for, so a database restores to any second inside the retention window, not just to last night.
+The [Barman Cloud plugin](<https://cloudnative-pg.io/plugin-barman-cloud/>) runs beside the operator and injects a sidecar into every instance that names an `ObjectStore`. The sidecar archives each WAL segment as PostgreSQL closes it and takes the base backups a `ScheduledBackup` asks for, so a database restores to any second inside the retention window.
 
 | Choice | Why |
 | --- | --- |
-| The plugin, not `spec.backup.barmanObjectStore` | The in-tree field is deprecated upstream and is removed in a later release |
-| One [backup writer](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#backup-writers>) per database, in its own namespace | Its keys exist only there and reach only its prefix of `offsite`, so a compromised workload can read or delete its own backups and nobody else's |
+| The plugin, not `spec.backup.barmanObjectStore` | The in-tree field is deprecated upstream and due for removal |
+| One [backup writer](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#backup-writers>) per database, in its own namespace | Its keys exist only there and reach only its prefix of `offsite` |
 | `https://s3.infra.k8s.wlkr.ch`, not the plain RGW Service | Backups hold every row of the database; the Gateway's TLS is the same path Velero uses |
 | Base backup nightly, after Velero | The two never contend for the object store; WAL archiving covers the hours between |
-| `retentionPolicy` equal to `schedules.ttl` in `payload/platform/velero/application.yaml` | One window to reason about: what Velero can no longer restore, the WAL archive cannot either. Change the two together: each `backup.yaml` restates the value |
-| No `encryption` on the store | The plugin offers only server-side encryption (`AES256`, `aws:kms`), which RGW undoes for every key allowed to read the object: it guards the OSDs' disks and nothing else, and needs a KMS beside Ceph. A base backup is therefore as readable as the database, to its own writer and to [`offsite-reader`](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#off-cluster-reader>); the control is who holds those keys and the encrypted dataset the [off-cluster copy](<https://homelab.wlkr.ch/operations/backups/index.md#off-cluster-copy>) lands in. A database whose rows must stay secret from a backup reader encrypts them itself, as the workloads repository's Vaultwarden does with each vault |
+| `retentionPolicy` equal to `schedules.ttl` in `payload/platform/velero/application.yaml` | One window: what Velero can no longer restore, the WAL archive cannot either. Change the two together: each `backup.yaml` restates the value |
+| No `encryption` on the store | The plugin offers server-side encryption only, which RGW undoes for every key allowed to read: a backup is as readable as its database to its writer and `offsite-reader`. Those keys and the [encrypted dataset](<https://homelab.wlkr.ch/operations/backups/index.md#off-cluster-copy>) are the control |
 | No opting out by omission | The `cnpg-cluster-backed-up` and `cnpg-objectstore-offsite` [admission policies](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>) refuse a `Cluster` without the WAL archiver and a store outside `offsite`; a database rebuilt from elsewhere, like a preview, carries `homelab.wlkr.ch/backup-exempt` with the reason |
 
-`ObjectStore` is a namespaced resource with no cluster-scoped counterpart, so the per-database part is a short, identical stanza (below); everything else is shared: the plugin, and the `cnpg-backups` policy in `payload/platform/security/network-policies/cluster-wide.yaml` that lets any CloudNativePG pod reach the object store.
+`ObjectStore` has no cluster-scoped counterpart, so each database carries a short, identical stanza (below); the plugin and the `cnpg-backups` policy in `payload/platform/security/network-policies/cluster-wide.yaml`, which lets any CloudNativePG pod reach the object store, are shared.
 
 ## Usage
 
@@ -53,7 +53,7 @@ The [Barman Cloud plugin](<https://cloudnative-pg.io/plugin-barman-cloud/>) runs
 **Every workload that needs PostgreSQL gets a CloudNativePG `Cluster`. No chart-bundled database, ever.** A bundled Postgres moves when the application's chart decides — a major version jump inside someone else's patch release; a `Cluster` moves when its `imageName` changes, a Renovate PR with a human in front of it. Most bundled subcharts are also Bitnami's, whose registry terms keep changing. The rule for the [workloads repository](<https://homelab.wlkr.ch/development/add-workload/index.md>):
 
 1. Disable the subchart (`postgresql.enabled: false` or `internalDatabase.enabled: false`) and point the chart at the `Cluster`.
-2. Never copy the password. CloudNativePG writes `username`, `password`, `host`, `port`, `dbname` and a ready-made `uri` to `<cluster-name>-app`; charts take those through an `existingSecret` block, and applications without one read `uri` as an environment variable. Nothing goes into Git or OpenBao — nothing outside the cluster ever needs this secret.
+2. Never copy the password. CloudNativePG writes `username`, `password`, `host`, `port`, `dbname` and a ready-made `uri` to `<cluster-name>-app`; charts take those through an `existingSecret` block, and applications without one read `uri` as an environment variable. Nothing goes into Git or OpenBao: nothing outside the cluster needs this secret.
 3. Put the `Cluster` in the workload's namespace, not `cnpg-system`, so the namespace's `CiliumNetworkPolicy` governs port 5432 and deleting the namespace takes the database with it.
 4. Set `enablePDB: false` on a single-instance `Cluster` only. Its `<cluster>-primary` PodDisruptionBudget refuses the eviction, so a node drain hangs on it until [Kured](<https://homelab.wlkr.ch/platform/kured/index.md>) gives up. A `Cluster` with replicas keeps the budgets: the operator sees the drain and switches the primary over to a replica in seconds.
 5. Set `smartShutdownTimeout: 15`, and on a `Cluster` with replicas `primaryUpdateMethod: switchover`. Every application here holds a pool, so a smart shutdown's wait for open connections only lengthens every restart; after 15 seconds the instance manager shuts down fast and the clients reconnect. The default update method restarts the primary in place on a spec change, leaving no writer for the whole shutdown; a switchover promotes a replica first.

@@ -3395,7 +3395,7 @@ hold the unseal keys and is useless without them — see
 <a href="../../platform/openbao/">OpenBao</a>.</p>
 <h2 id="off-cluster-copy">Off-cluster copy<a class="headerlink" href="#off-cluster-copy" title="Permanent link">&para;</a></h2>
 <p>TrueNAS pulls the <a href="#backup-chain"><code>offsite</code> bucket</a> rather than the cluster
-pushing, so nothing in the cluster holds a credential that could reach the NAS.</p>
+pushing, so nothing in the cluster holds a credential for the NAS.</p>
 <table>
 <thead>
 <tr>
@@ -3406,7 +3406,7 @@ pushing, so nothing in the cluster holds a credential that could reach the NAS.<
 <tbody>
 <tr>
 <td>One S3 user per backup</td>
-<td>Each writes only <code>offsite/&lt;user&gt;/</code>, so a compromised workload reaches its own backups and nobody else's. A new database's user comes with its <code>backup.yaml</code> — see <a href="../../platform/rook-ceph/#backup-writers">Backup writers</a></td>
+<td>Each writes only <code>offsite/&lt;user&gt;/</code>, so a compromised workload reaches only its own. A new database's user comes with its <code>backup.yaml</code>; see <a href="../../platform/rook-ceph/#backup-writers">Backup writers</a></td>
 </tr>
 <tr>
 <td>Nothing is left out by default</td>
@@ -3426,7 +3426,7 @@ pushing, so nothing in the cluster holds a credential that could reach the NAS.<
 </tr>
 <tr>
 <td>Periodic ZFS snapshots of the dataset</td>
-<td>What <code>SYNC</code> deleted, and whatever a broken cluster wrote, is still in an older snapshot. Keep them longer than the cluster's retention, so a bad backup noticed late still has a good one behind it</td>
+<td>What <code>SYNC</code> deleted, and whatever a broken cluster wrote, is still in an older snapshot. Keep them longer than the cluster's retention, so a bad backup noticed late has a good one behind it</td>
 </tr>
 <tr>
 <td>Scheduled after the nightly backups</td>
@@ -3434,7 +3434,7 @@ pushing, so nothing in the cluster holds a credential that could reach the NAS.<
 </tr>
 <tr>
 <td>Encrypted dataset</td>
-<td>Velero's resource backups are plain JSON with every Secret in them, and the database backups are as readable as the databases; see <a href="../../platform/cloudnative-pg/#backups">CloudNativePG</a> for why they are not encrypted in the bucket. The dataset's key and the <code>offsite-reader</code> keys are the controls</td>
+<td>Velero's resource backups are plain JSON with every Secret in them, and the <a href="../../platform/cloudnative-pg/#backups">database backups</a> are unencrypted too</td>
 </tr>
 </tbody>
 </table>
