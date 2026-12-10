@@ -2926,8 +2926,8 @@ journald and are reachable only over SSH to the node that is misbehaving.</p>
 <p>The first three are on the root filesystem, so one <code>varlog: true</code> mount covers
 them; the Hubble export is a separate read-only hostPath — see
 <a href="../cilium/#configuration">Cilium</a>.
-The audit log exists only on the control-plane nodes; Alloy runs everywhere and
-<code>local.file_match</code> finds nothing on the workers. Audit events keep only <code>verb</code>
+The audit log exists only on the control-plane nodes; on the workers
+<code>local.file_match</code> finds nothing. Audit events keep only <code>verb</code>
 and <code>audit_level</code> as labels — small closed sets — while user and resource stay
 in the line where <code>| json</code> can reach them. See
 <a href="../../architecture/audit-logging/">Audit logging</a> for what is recorded.</p>
@@ -2942,15 +2942,15 @@ in the line where <code>| json</code> can reach them. See
 <tbody>
 <tr>
 <td><code>discovery.kubernetes</code> with a <code>spec.nodeName</code> field selector</td>
-<td>Each agent discovers only its own node's pods; without it every agent watches every pod and discards all but its own</td>
+<td>Without it every agent watches every pod and discards all but its own node's</td>
 </tr>
 <tr>
 <td><code>stage.cri {}</code> on container logs</td>
 <td>containerd writes <code>&lt;timestamp&gt; &lt;stream&gt; &lt;flags&gt; &lt;message&gt;</code>; without it the timestamp lands inside the line and Loki stamps everything at ingest time</td>
 </tr>
 <tr>
-<td><code>stage.match</code> dropping Vaultwarden's icon lines</td>
-<td>The clients ask the server for an icon per vault entry and it logs each request, so the log would list every site a person keeps a login for, to every Grafana viewer; the selector names the namespace and the <code>/icons/</code> path and the icon module's warnings, and the login lines stay</td>
+<td><code>stage.match</code> dropping <code>/icons/</code> lines from <code>vaultwarden</code></td>
+<td>The server logs one icon request per vault entry, naming to every Grafana viewer the sites a person has logins for</td>
 </tr>
 <tr>
 <td><code>discovery.relabel "journal"</code> sets <code>job</code></td>
@@ -2976,7 +2976,7 @@ in the line where <code>| json</code> can reach them. See
 <tbody>
 <tr>
 <td>Control-plane toleration</td>
-<td>Without it Alloy runs on the workers alone and neither the audit log nor the control-plane kubelets' journals reach Loki</td>
+<td>Without it neither the audit log nor the control-plane nodes' journals reach Loki</td>
 </tr>
 <tr>
 <td><code>enableReporting: false</code></td>
@@ -3002,7 +3002,7 @@ in the <a href="../rook-ceph/#object-storage">Ceph object store</a>; a local PVC
 <code>rook-ceph-block</code> holds the WAL and the index being built. The bucket is the
 <code>ObjectBucketClaim</code> in <code>logging/bucket.yaml</code>, with a fixed <code>bucketName</code>: a
 generated name carries a random suffix that would have to be read back at
-runtime, a fixed one keeps Loki's config static and identical after a rebuild.</p>
+runtime, a fixed one keeps Loki's config static across a rebuild.</p>
 <table>
 <thead>
 <tr>
@@ -3017,7 +3017,7 @@ runtime, a fixed one keeps Loki's config static and identical after a rebuild.</
 </tr>
 <tr>
 <td><code>loki.analytics.reporting_enabled: false</code></td>
-<td>Loki otherwise sends usage statistics to <code>stats.grafana.org</code> a few times a day; same reason as Alloy's switch above</td>
+<td>The same telemetry switch as Alloy's <code>enableReporting</code> above</td>
 </tr>
 <tr>
 <td><code>chunksCache</code> and <code>resultsCache</code> off</td>
