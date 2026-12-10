@@ -147,6 +147,15 @@ the default one because the default blueprint rewrites its own objects on
 every upgrade, and because the **System &rarr; Settings** switch
 `default_user_change_username` is not a model a blueprint can set.
 
+The e-mail address is fixed the same way. The workloads repository's
+[Vaultwarden](https://homelab-apps.wlkr.ch/vaultwarden/#oidc) is sent
+`email_verified: true` for every user and attaches an invitation to whoever
+first logs in with the invited address, so a user who could set their own
+address could collect someone else's invitation. The flow's policy therefore
+refuses any change to the address, whatever `default_user_change_email` and
+the `goauthentik.io/user/can-change-email` attribute say; an address changes
+only under **Directory &rarr; Users**. No API offers a user another way.
+
 ### Authentication flow
 
 `auth.k8s.wlkr.ch` is reachable from the Internet, and the default
