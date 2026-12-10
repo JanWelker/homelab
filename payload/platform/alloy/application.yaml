@@ -181,6 +181,13 @@ spec:
                 // Parse the CRI prefix so lines keep containerd's timestamp.
                 stage.cri {}
 
+                // One line per vault entry, naming its site; see docs/platform/logging.md
+                stage.match {
+                  selector            = "{namespace=\"vaultwarden\"} |~ \"/icons/|api::icons\""
+                  action              = "drop"
+                  drop_counter_reason = "vaultwarden_icons"
+                }
+
                 forward_to = [loki.write.default.receiver]
               }
 
