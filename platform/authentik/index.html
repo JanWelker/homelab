@@ -3377,22 +3377,39 @@ and its clients fetch it. The document names the global issuer and the
 shared endpoints, so it serves the other three providers as well. Nothing
 else uses the root path: every other provider is found under its slug.</p>
 <h3 id="user-settings-flow">User settings flow<a class="headerlink" href="#user-settings-flow" title="Permanent link">&para;</a></h3>
-<p>Dependency-Track keys its accounts on the <code>preferred_username</code>
-claim, so a user who could rename themselves could take over another's
-account. The <code>05-user-settings.yaml</code> blueprint in <code>blueprints.yaml</code> therefore gives the default brand its own
-user settings flow with no username field; a username changes only under
-<strong>Directory &rarr; Users</strong>. It replaces the brand's flow instead of editing
-the default one because the default blueprint rewrites its own objects on
-every upgrade, and because the <strong>System &rarr; Settings</strong> switch
-<code>default_user_change_username</code> is not a model a blueprint can set.</p>
+<p>The <code>05-user-settings.yaml</code> blueprint gives the default brand its own flow:
+two workloads trust what a user could otherwise edit. Both change
+only under <strong>Directory &rarr; Users</strong>.</p>
+<table>
+<thead>
+<tr>
+<th>Fixed</th>
+<th>Why</th>
+<th>How</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Username</td>
+<td>Dependency-Track keys accounts on <code>preferred_username</code>: a renamed user takes over another's</td>
+<td>No such field</td>
+</tr>
+<tr>
+<td>E-mail</td>
+<td><a href="https://homelab-apps.wlkr.ch/vaultwarden/#oidc">Vaultwarden</a> is told every address is verified and gives an invitation to whoever holds it</td>
+<td>The flow's policy refuses a change, ignoring <code>default_user_change_email</code></td>
+</tr>
+</tbody>
+</table>
+<p>The default flow is replaced, not edited: its blueprint rewrites it
+on every upgrade, and no blueprint can set the <strong>System &rarr; Settings</strong>
+switches.</p>
 <h3 id="authentication-flow">Authentication flow<a class="headerlink" href="#authentication-flow" title="Permanent link">&para;</a></h3>
 <p><code>auth.k8s.wlkr.ch</code> is reachable from the Internet, and the default
 authentication flow lets a user without a device in on a password alone.
 The <code>06-authentication.yaml</code> blueprint gives the default brand its own flow out of the
 default password and login stages, with three additions. It is
-an own flow for the same reason as the <a href="#user-settings-flow">user settings
-flow</a>: the default blueprint rewrites its own objects on
-every upgrade.</p>
+an own flow for the <a href="#user-settings-flow">same reason</a>.</p>
 <table>
 <thead>
 <tr>
@@ -3403,7 +3420,7 @@ every upgrade.</p>
 <tbody>
 <tr>
 <td>Authenticator validation with <code>not_configured_action: configure</code>; TOTP and WebAuthn as setup stages, static tokens accepted as a device class</td>
-<td>A password alone is one leak away from every application, so a user without a device enrols one at the next login instead of being let through. Static tokens are the recovery codes for a lost phone, enrolled afterwards under <strong>Settings &rarr; MFA devices</strong>, which is why they are not offered as the first device</td>
+<td>A password alone is one leak away from every application, so a user without a device enrols one at the next login. Static tokens, the recovery codes for a lost phone, are enrolled afterwards under <strong>Settings &rarr; MFA devices</strong>, hence not offered as the first device</td>
 </tr>
 <tr>
 <td>A deny stage after identification, selected by a reputation policy on the address and the username</td>
@@ -3411,7 +3428,7 @@ every upgrade.</p>
 </tr>
 <tr>
 <td>A passkey on the sign-in form: an own identification stage hiding whether the account exists and a WebAuthn validation stage requiring user verification, and a policy on the password and second-factor bindings that skips both after a passkey login</td>
-<td>The device and its PIN or biometric are two factors already, so a passkey alone signs in; the username, password and second factor still work beside it. The browser offers only discoverable credentials, so a security key enrolled as a second factor may need enrolling again under <strong>Settings &rarr; MFA devices</strong> before it appears. Safari and Firefox do not autofill into the form's shadow DOM, so the identification stage's passwordless flow, <code>homelab-passkey</code>, offers the same validation stage behind a link as a modal prompt; it has no reputation stage, because a signature cannot be guessed</td>
+<td>The device and its PIN or biometric are two factors already, so a passkey alone signs in, beside the username, password and second factor. The browser offers only discoverable credentials, so a security key enrolled as a second factor may need enrolling again under <strong>Settings &rarr; MFA devices</strong> before it appears. Safari and Firefox do not autofill into the form's shadow DOM, so the identification stage's passwordless flow, <code>homelab-passkey</code>, offers the same validation stage behind a link as a modal prompt; it has no reputation stage, because a signature cannot be guessed</td>
 </tr>
 </tbody>
 </table>

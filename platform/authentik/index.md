@@ -90,17 +90,24 @@ OpenCloud's web, desktop, iOS and Android clients are four OIDC clients with IDs
 
 ### User settings flow
 
-Dependency-Track keys its accounts on the `preferred_username` claim, so a user who could rename themselves could take over another's account. The `05-user-settings.yaml` blueprint in `blueprints.yaml` therefore gives the default brand its own user settings flow with no username field; a username changes only under **Directory → Users**. It replaces the brand's flow instead of editing the default one because the default blueprint rewrites its own objects on every upgrade, and because the **System → Settings** switch `default_user_change_username` is not a model a blueprint can set.
+The `05-user-settings.yaml` blueprint gives the default brand its own flow: two workloads trust what a user could otherwise edit. Both change only under **Directory → Users**.
+
+| Fixed | Why | How |
+| --- | --- | --- |
+| Username | Dependency-Track keys accounts on `preferred_username`: a renamed user takes over another's | No such field |
+| E-mail | [Vaultwarden](<https://homelab-apps.wlkr.ch/vaultwarden/#oidc>) is told every address is verified and gives an invitation to whoever holds it | The flow's policy refuses a change, ignoring `default_user_change_email` |
+
+The default flow is replaced, not edited: its blueprint rewrites it on every upgrade, and no blueprint can set the **System → Settings** switches.
 
 ### Authentication flow
 
-`auth.k8s.wlkr.ch` is reachable from the Internet, and the default authentication flow lets a user without a device in on a password alone. The `06-authentication.yaml` blueprint gives the default brand its own flow out of the default password and login stages, with three additions. It is an own flow for the same reason as the [user settings flow](<#user-settings-flow>): the default blueprint rewrites its own objects on every upgrade.
+`auth.k8s.wlkr.ch` is reachable from the Internet, and the default authentication flow lets a user without a device in on a password alone. The `06-authentication.yaml` blueprint gives the default brand its own flow out of the default password and login stages, with three additions. It is an own flow for the [same reason](<#user-settings-flow>).
 
 | Addition | Why |
 | --- | --- |
-| Authenticator validation with `not_configured_action: configure`; TOTP and WebAuthn as setup stages, static tokens accepted as a device class | A password alone is one leak away from every application, so a user without a device enrols one at the next login instead of being let through. Static tokens are the recovery codes for a lost phone, enrolled afterwards under **Settings → MFA devices**, which is why they are not offered as the first device |
+| Authenticator validation with `not_configured_action: configure`; TOTP and WebAuthn as setup stages, static tokens accepted as a device class | A password alone is one leak away from every application, so a user without a device enrols one at the next login. Static tokens, the recovery codes for a lost phone, are enrolled afterwards under **Settings → MFA devices**, hence not offered as the first device |
 | A deny stage after identification, selected by a reputation policy on the address and the username | Every failed login lowers both scores, so an address or a username below the policy's `threshold` is refused until Authentik's reputation expiry clears it; the password stage's own five-attempt cancel only ends the current attempt. The policy *passes* for a bad score, so it selects a deny stage rather than guarding the flow, and it is evaluated when the stage is reached because the flow's own policies see an anonymous request before the username is known |
-| A passkey on the sign-in form: an own identification stage hiding whether the account exists and a WebAuthn validation stage requiring user verification, and a policy on the password and second-factor bindings that skips both after a passkey login | The device and its PIN or biometric are two factors already, so a passkey alone signs in; the username, password and second factor still work beside it. The browser offers only discoverable credentials, so a security key enrolled as a second factor may need enrolling again under **Settings → MFA devices** before it appears. Safari and Firefox do not autofill into the form's shadow DOM, so the identification stage's passwordless flow, `homelab-passkey`, offers the same validation stage behind a link as a modal prompt; it has no reputation stage, because a signature cannot be guessed |
+| A passkey on the sign-in form: an own identification stage hiding whether the account exists and a WebAuthn validation stage requiring user verification, and a policy on the password and second-factor bindings that skips both after a passkey login | The device and its PIN or biometric are two factors already, so a passkey alone signs in, beside the username, password and second factor. The browser offers only discoverable credentials, so a security key enrolled as a second factor may need enrolling again under **Settings → MFA devices** before it appears. Safari and Firefox do not autofill into the form's shadow DOM, so the identification stage's passwordless flow, `homelab-passkey`, offers the same validation stage behind a link as a modal prompt; it has no reputation stage, because a signature cannot be guessed |
 
 To lift a lockout early, delete the score under **Customization → Policies → Reputation scores**.
 
