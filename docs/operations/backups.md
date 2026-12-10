@@ -187,18 +187,18 @@ hold the unseal keys and is useless without them — see
 ## Off-cluster copy
 
 TrueNAS pulls the [`offsite` bucket](#backup-chain) rather than the cluster
-pushing, so nothing in the cluster holds a credential that could reach the NAS.
+pushing, so nothing in the cluster holds a credential for the NAS.
 
 | Property | Why |
 | --- | --- |
-| One S3 user per backup | Each writes only `offsite/<user>/`, so a compromised workload reaches its own backups and nobody else's. A new database's user comes with its `backup.yaml` — see [Backup writers](../platform/rook-ceph.md#backup-writers) |
+| One S3 user per backup | Each writes only `offsite/<user>/`, so a compromised workload reaches only its own. A new database's user comes with its `backup.yaml`; see [Backup writers](../platform/rook-ceph.md#backup-writers) |
 | Nothing is left out by default | [Admission](../platform/security-policies.md#admission-policies) refuses a database without WAL archiving, an object store outside its `offsite` prefix and any new bucket claim, unless it carries `homelab.wlkr.ch/backup-exempt` with the reason. Velero takes every namespace its schedule does not exclude, and `CNPGBackupStale` fires for a database whose base backup never comes |
 | Credentials | The [`offsite-reader`](../platform/rook-ceph.md#off-cluster-reader) S3 user owns `offsite` and reads every object in it; TrueNAS uses its keys. As the owner it can also delete, so the only copy that outlives those keys is the NAS's snapshots |
 | `BackupCronJobStale` in `payload/platform/backup/prometheusrule.yaml` | Fires when any CronJob in `backup` has not succeeded for a day and a half, which a run that never starts does not report as a failure |
 | One Cloud Sync task, `PULL` and `SYNC` | The dataset mirrors `offsite`, so the copy shrinks when a TTL or retention prunes a prefix, and a restore finds each writer under its own directory |
-| Periodic ZFS snapshots of the dataset | What `SYNC` deleted, and whatever a broken cluster wrote, is still in an older snapshot. Keep them longer than the cluster's retention, so a bad backup noticed late still has a good one behind it |
+| Periodic ZFS snapshots of the dataset | What `SYNC` deleted, and whatever a broken cluster wrote, is still in an older snapshot. Keep them longer than the cluster's retention, so a bad backup noticed late has a good one behind it |
 | Scheduled after the nightly backups | A Kopia repository pulled while it is being written is inconsistent |
-| Encrypted dataset | Velero's resource backups are plain JSON with every Secret in them |
+| Encrypted dataset | Velero's resource backups are plain JSON with every Secret in them, and the [database backups](../platform/cloudnative-pg.md#backups) are unencrypted too |
 
 A removed writer's prefix stays in `offsite` until it is deleted by hand.
 Which users the bucket policy grants:
