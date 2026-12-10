@@ -2916,12 +2916,12 @@ database, <a href="../../architecture/decisions/#cloudnativepg-for-every-databas
 </thead>
 <tbody>
 <tr>
-<td>Primary election and failover between instances</td>
+<td>Primary election and failover</td>
 <td>A single pod that takes the database down with it</td>
 </tr>
 <tr>
 <td><code>-rw</code> and <code>-ro</code> Services that follow the primary</td>
-<td>Hardcoding a pod name and being wrong after a restart</td>
+<td>A hardcoded pod name, wrong after a restart</td>
 </tr>
 <tr>
 <td>Rolling minor-version upgrades, replicas first</td>
@@ -2929,18 +2929,18 @@ database, <a href="../../architecture/decisions/#cloudnativepg-for-every-databas
 </tr>
 <tr>
 <td>A metrics exporter per instance and an upstream Grafana dashboard</td>
-<td>No visibility until something is already wrong</td>
+<td>No visibility until something is wrong</td>
 </tr>
 </tbody>
 </table>
-<p>Major-version upgrades are declarative too, but offline: ArgoCD reports
-Degraded while one runs and the workload is down for its duration. Read
+<p>Major-version upgrades are declarative but offline: ArgoCD reports
+Degraded and the workload is down while one runs. Read
 <a href="https://cloudnative-pg.io/documentation/current/postgres_upgrades/">the upstream guide</a>
 before merging one.</p>
 <p>Databases claim <code>rook-ceph-block</code>, so Ceph's replicas already sit under
 every database and a single-instance <code>Cluster</code> is a defensible default: the
-data survives a node loss even when the process does not. Where a workload
-cannot tolerate the restart, more <code>instances</code> are the change, as
+data survives a node loss even when the process does not. A workload that
+cannot tolerate the restart gets more <code>instances</code>, as
 <a href="../authentik/#database">Authentik</a> and the workloads repository's
 <code>advent-wollbi</code> and <code>shot-bridge</code> show.</p>
 <p>The operator and the backup plugin each run several replicas, spread per
@@ -2954,7 +2954,7 @@ PodDisruptionBudget.</p>
 runs beside the operator and injects a sidecar into every instance that names
 an <code>ObjectStore</code>. The sidecar archives each WAL segment as PostgreSQL closes
 it and takes the base backups a <code>ScheduledBackup</code> asks for, so a database
-restores to any second inside the retention window, not just to last night.</p>
+restores to any second inside the retention window.</p>
 <table>
 <thead>
 <tr>
@@ -2965,11 +2965,11 @@ restores to any second inside the retention window, not just to last night.</p>
 <tbody>
 <tr>
 <td>The plugin, not <code>spec.backup.barmanObjectStore</code></td>
-<td>The in-tree field is deprecated upstream and is removed in a later release</td>
+<td>The in-tree field is deprecated upstream and due for removal</td>
 </tr>
 <tr>
 <td>One <a href="../rook-ceph/#backup-writers">backup writer</a> per database, in its own namespace</td>
-<td>Its keys exist only there and reach only its prefix of <code>offsite</code>, so a compromised workload can read or delete its own backups and nobody else's</td>
+<td>Its keys exist only there and reach only its prefix of <code>offsite</code></td>
 </tr>
 <tr>
 <td><code>https://s3.infra.k8s.wlkr.ch</code>, not the plain RGW Service</td>
@@ -2981,7 +2981,11 @@ restores to any second inside the retention window, not just to last night.</p>
 </tr>
 <tr>
 <td><code>retentionPolicy</code> equal to <code>schedules.ttl</code> in <code>payload/platform/velero/application.yaml</code></td>
-<td>One window to reason about: what Velero can no longer restore, the WAL archive cannot either. Change the two together: each <code>backup.yaml</code> restates the value</td>
+<td>One window: what Velero can no longer restore, the WAL archive cannot either. Change the two together: each <code>backup.yaml</code> restates the value</td>
+</tr>
+<tr>
+<td>No <code>encryption</code> on the store</td>
+<td>The plugin offers server-side encryption only, which RGW undoes for every key allowed to read: a backup is as readable as its database to its writer and <code>offsite-reader</code>. Those keys and the <a href="../../operations/backups/#off-cluster-copy">encrypted dataset</a> are the control</td>
 </tr>
 <tr>
 <td>No opting out by omission</td>
@@ -2989,11 +2993,10 @@ restores to any second inside the retention window, not just to last night.</p>
 </tr>
 </tbody>
 </table>
-<p><code>ObjectStore</code> is a namespaced resource with no cluster-scoped counterpart, so
-the per-database part is a short, identical stanza (below); everything else
-is shared: the plugin, and the <code>cnpg-backups</code> policy in
-<code>payload/platform/security/network-policies/cluster-wide.yaml</code> that lets any
-CloudNativePG pod reach the object store.</p>
+<p><code>ObjectStore</code> has no cluster-scoped counterpart, so each database carries a
+short, identical stanza (below); the plugin and the <code>cnpg-backups</code> policy in
+<code>payload/platform/security/network-policies/cluster-wide.yaml</code>, which lets any
+CloudNativePG pod reach the object store, are shared.</p>
 <h2 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">&para;</a></h2>
 <h3 id="the-contract">The contract<a class="headerlink" href="#the-contract" title="Permanent link">&para;</a></h3>
 <p><strong>Every workload that needs PostgreSQL gets a CloudNativePG <code>Cluster</code>. No
@@ -3010,7 +3013,7 @@ registry terms keep changing. The rule for the
    <code>host</code>, <code>port</code>, <code>dbname</code> and a ready-made <code>uri</code> to <code>&lt;cluster-name&gt;-app</code>;
    charts take those through an <code>existingSecret</code> block, and applications
    without one read <code>uri</code> as an environment variable. Nothing goes into Git
-   or OpenBao — nothing outside the cluster ever needs this secret.</li>
+   or OpenBao: nothing outside the cluster needs this secret.</li>
 <li>Put the <code>Cluster</code> in the workload's namespace, not <code>cnpg-system</code>, so the
    namespace's <code>CiliumNetworkPolicy</code> governs port 5432 and deleting the
    namespace takes the database with it.</li>
