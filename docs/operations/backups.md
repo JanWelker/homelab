@@ -198,7 +198,7 @@ pushing, so nothing in the cluster holds a credential that could reach the NAS.
 | One Cloud Sync task, `PULL` and `SYNC` | The dataset mirrors `offsite`, so the copy shrinks when a TTL or retention prunes a prefix, and a restore finds each writer under its own directory |
 | Periodic ZFS snapshots of the dataset | What `SYNC` deleted, and whatever a broken cluster wrote, is still in an older snapshot. Keep them longer than the cluster's retention, so a bad backup noticed late still has a good one behind it |
 | Scheduled after the nightly backups | A Kopia repository pulled while it is being written is inconsistent |
-| Encrypted dataset | Velero's resource backups are plain JSON with every Secret in them |
+| Encrypted dataset | Velero's resource backups are plain JSON with every Secret in them, and the database backups are as readable as the databases; see [CloudNativePG](../platform/cloudnative-pg.md#backups) for why they are not encrypted in the bucket. The dataset's key and the `offsite-reader` keys are the controls |
 
 A removed writer's prefix stays in `offsite` until it is deleted by hand.
 Which users the bucket policy grants:
