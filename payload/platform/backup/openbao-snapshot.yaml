@@ -89,8 +89,8 @@ spec:
                 - |
                   set -eu
                   S3="$S3_ENDPOINT"
-                  DEST="s3://offsite/backup.openbao"
-                  # RGW needs path-style addressing; no env var exists for it
+                  DEST="s3://backup-openbao"
+                  # Path-style addressing works whatever name the NAS is reached by; no env var exists for it
                   mkdir -p "$HOME/.aws"
                   printf '[default]\ns3 =\n    addressing_style = path\n' > "$HOME/.aws/config"
 
@@ -106,8 +106,8 @@ spec:
                         echo "pruning $key"
                         aws --endpoint-url "$S3" s3 rm "${DEST}/${key}"
                       done
-              # The backup.openbao user may write only its own prefix;
-              # docs/platform/rook-ceph.md#backup-writers
+              # Straight to the NAS, with a key that reaches this bucket only;
+              # docs/operations/backups.md#off-cluster-copy
               env:
                 # Not on EC2: without this aws-cli asks 169.254.169.254 for a
                 # region, and the policy drops the attempt
@@ -118,18 +118,15 @@ spec:
                 - name: AWS_ACCESS_KEY_ID
                   valueFrom:
                     secretKeyRef:
-                      name: rook-ceph-object-user-object-store-backup.openbao
-                      key: AccessKey
+                      name: nas-openbao
+                      key: access-key-id
                 - name: AWS_SECRET_ACCESS_KEY
                   valueFrom:
                     secretKeyRef:
-                      name: rook-ceph-object-user-object-store-backup.openbao
-                      key: SecretKey
+                      name: nas-openbao
+                      key: secret-access-key
                 - name: S3_ENDPOINT
-                  valueFrom:
-                    secretKeyRef:
-                      name: rook-ceph-object-user-object-store-backup.openbao
-                      key: Endpoint
+                  value: https://bsnas1.somuch.cloud:9000
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
