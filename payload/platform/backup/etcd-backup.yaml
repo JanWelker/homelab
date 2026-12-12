@@ -23,7 +23,7 @@ spec:
           automountServiceAccountToken: false
           # etcd listens on 127.0.0.1 of the control-plane node
           hostNetwork: true
-          # Otherwise the node's resolv.conf cannot resolve the RGW Service
+          # The cluster's resolver, like every other pod
           dnsPolicy: ClusterFirstWithHostNet
           nodeSelector:
             node-role.kubernetes.io/control-plane: ""
@@ -127,8 +127,8 @@ spec:
                 - |
                   set -eu
                   S3="$S3_ENDPOINT"
-                  DEST="s3://offsite/backup.etcd"
-                  # RGW needs path-style addressing; no env var exists for it
+                  DEST="s3://backup-etcd"
+                  # Path-style addressing works whatever name the NAS is reached by; no env var exists for it
                   mkdir -p /root/.aws
                   printf '[default]\ns3 =\n    addressing_style = path\n' > /root/.aws/config
 
@@ -144,8 +144,8 @@ spec:
                         echo "pruning $key"
                         aws --endpoint-url "$S3" s3 rm "${DEST}/${key}"
                       done
-              # The backup.etcd user may write only its own prefix;
-              # docs/platform/rook-ceph.md#backup-writers
+              # Straight to the NAS, with a key that reaches this bucket only;
+              # docs/operations/backups.md#off-cluster-copy
               env:
                 # Not on EC2: without this aws-cli asks 169.254.169.254 for a
                 # region, and the policy drops the attempt
@@ -154,18 +154,15 @@ spec:
                 - name: AWS_ACCESS_KEY_ID
                   valueFrom:
                     secretKeyRef:
-                      name: rook-ceph-object-user-object-store-backup.etcd
-                      key: AccessKey
+                      name: nas-etcd
+                      key: access-key-id
                 - name: AWS_SECRET_ACCESS_KEY
                   valueFrom:
                     secretKeyRef:
-                      name: rook-ceph-object-user-object-store-backup.etcd
-                      key: SecretKey
+                      name: nas-etcd
+                      key: secret-access-key
                 - name: S3_ENDPOINT
-                  valueFrom:
-                    secretKeyRef:
-                      name: rook-ceph-object-user-object-store-backup.etcd
-                      key: Endpoint
+                  value: https://bsnas1.somuch.cloud:9000
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
