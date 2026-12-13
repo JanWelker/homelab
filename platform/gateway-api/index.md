@@ -41,7 +41,7 @@ The CRDs arrive twice from one tag: `make install-cilium` applies the release bu
 
 ### SSH listener
 
-The in-cluster Claude Code agents are reached over SSH tunnelled in TLS on port 443, the only port the router forwards to `apps-gateway`. Each agent's chart ships a `TLSRoute` for `<session>.ssh.wlkr.ch` pointing at its SSH Service.
+The in-cluster Claude Code agents are reached over SSH in TLS on port 443, the only port the router forwards to `apps-gateway`. Each chart ships a `TLSRoute` for `<session>.ssh.wlkr.ch` pointing at its SSH Service.
 
 | Setting | Why |
 | --- | --- |
@@ -88,7 +88,7 @@ A platform route uses `infra-gateway` and always carries the security headers as
 | Name | Only from |
 | --- | --- |
 | `*.infra.k8s.wlkr.ch`, wildcards | The namespaces `infra-gateway` admits; a new platform UI extends both lists |
-| `<session>.ssh.wlkr.ch` | `claude-<session>` |
+| `<session>.ssh.wlkr.ch`, listed workers | `claude-<session>` |
 | `auth.k8s.wlkr.ch`, `vault.infra.k8s.wlkr.ch`, `advent.wollbi.ch`, `fest.wollbi.ch` | `authentik`, `openbao`, `advent-wollbi`, `fest-wollbi`; a new name extends `owners` |
 | No hostname | `kube-system` |
 
