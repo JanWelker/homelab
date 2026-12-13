@@ -110,6 +110,9 @@ spec:
       kind: Service
     - group: ""
       kind: ServiceAccount
+    # The activator that wakes a session's workers on connect
+    - group: apps
+      kind: Deployment
     - group: apps
       kind: StatefulSet
     - group: cert-manager.io

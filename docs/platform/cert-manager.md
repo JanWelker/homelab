@@ -77,7 +77,7 @@ List one `hostedzone/<zone-id>` ARN per zone a Certificate names.
 ### Issuer scope
 
 `certificate-issuer-scope` lets only `kube-system`, and `claude-<session>` for
-`<session>.ssh.wlkr.ch`, use a ClusterIssuer, which signs any name in the zones; see
+`<session>.ssh.wlkr.ch` and workers, use a ClusterIssuer, which signs any zone name; see
 [policies](security-policies.md#admission-policies).
 
 ### Pods from the controllers
