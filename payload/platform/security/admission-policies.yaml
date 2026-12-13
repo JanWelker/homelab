@@ -595,6 +595,10 @@ spec:
          'vault.infra.k8s.wlkr.ch': 'openbao',
          'advent.wollbi.ch': 'advent-wollbi',
          'fest.wollbi.ch': 'fest-wollbi'}
+    # The worker hosts a session claims next to its own; see docs/platform/gateway-api.md#route-hostnames
+    - name: workers
+      expression: >-
+        {'claude-homelab': ['magni', 'modi', 'thrud']}
   validations:
     - expression: >-
         object.metadata.namespace in variables.platform ||
@@ -606,8 +610,12 @@ spec:
     - expression: >-
         variables.hosts.all(h, !h.endsWith('.ssh.wlkr.ch') ||
           (object.metadata.namespace.startsWith('claude-') &&
-           h == object.metadata.namespace.substring(7) + '.ssh.wlkr.ch'))
-      message: Only claude-<session> may claim <session>.ssh.wlkr.ch.
+           (h == object.metadata.namespace.substring(7) + '.ssh.wlkr.ch' ||
+            (object.metadata.namespace in variables.workers &&
+             variables.workers[object.metadata.namespace].exists(w, h == w + '.ssh.wlkr.ch')))))
+      message: >-
+        Only claude-<session> may claim <session>.ssh.wlkr.ch and the worker
+        hosts listed for it.
       reason: Forbidden
     - expression: >-
         variables.hosts.all(h, !(h in variables.owners) ||
@@ -678,14 +686,20 @@ spec:
       expression: >-
         (has(object.spec.dnsNames) ? object.spec.dnsNames : []) +
         (has(object.spec.commonName) ? [object.spec.commonName] : [])
+    # The worker hosts a session claims next to its own; see docs/platform/cert-manager.md#issuer-scope
+    - name: workers
+      expression: >-
+        {'claude-homelab': ['magni', 'modi', 'thrud']}
   validations:
     - expression: >-
         object.metadata.namespace == 'kube-system' ||
         (object.metadata.namespace.startsWith('claude-') &&
-         variables.names.all(n, n == object.metadata.namespace.substring(7) + '.ssh.wlkr.ch'))
+         variables.names.all(n, n == object.metadata.namespace.substring(7) + '.ssh.wlkr.ch' ||
+           (object.metadata.namespace in variables.workers &&
+            variables.workers[object.metadata.namespace].exists(w, n == w + '.ssh.wlkr.ch'))))
       message: >-
         A ClusterIssuer certificate comes from kube-system, or from claude-<session>
-        for <session>.ssh.wlkr.ch.
+        for <session>.ssh.wlkr.ch and the worker hosts listed for it.
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1
