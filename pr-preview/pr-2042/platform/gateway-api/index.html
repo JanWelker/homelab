@@ -2924,8 +2924,8 @@ bundle <code>standard-install.yaml</code> before ArgoCD exists, and the
 that bundle is generated from. The Makefile reads the tag out of the
 Application, so the two cannot drift apart.</p>
 <h3 id="ssh-listener">SSH listener<a class="headerlink" href="#ssh-listener" title="Permanent link">&para;</a></h3>
-<p>The in-cluster Claude Code agents are reached over SSH tunnelled in TLS on
-port 443, the only port the router forwards to <code>apps-gateway</code>. Each agent's
+<p>The in-cluster Claude Code agents are reached over SSH in TLS on
+port 443, the only port the router forwards to <code>apps-gateway</code>. Each
 chart ships a <code>TLSRoute</code> for <code>&lt;session&gt;.ssh.wlkr.ch</code> pointing at its SSH
 Service.</p>
 <table>
@@ -3006,12 +3006,8 @@ name:</p>
 <td>The namespaces <code>infra-gateway</code> admits; a new platform UI extends both lists</td>
 </tr>
 <tr>
-<td><code>&lt;session&gt;.ssh.wlkr.ch</code></td>
+<td><code>&lt;session&gt;.ssh.wlkr.ch</code>, listed workers</td>
 <td><code>claude-&lt;session&gt;</code></td>
-</tr>
-<tr>
-<td><code>&lt;worker&gt;.ssh.wlkr.ch</code></td>
-<td>The <code>claude-&lt;session&gt;</code> whose entry in <code>workers</code> lists the worker; a session named like a worker would claim the same name</td>
 </tr>
 <tr>
 <td><code>auth.k8s.wlkr.ch</code>, <code>vault.infra.k8s.wlkr.ch</code>, <code>advent.wollbi.ch</code>, <code>fest.wollbi.ch</code></td>
