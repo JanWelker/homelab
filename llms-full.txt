@@ -2953,9 +2953,9 @@ Alerts over logs live in `logging/loki-rules.yaml`, a ConfigMap labelled `loki_r
 | Source namespace | Destination | Why it cannot be switched off |
 | --- | --- | --- |
 | `authentik` | `*.gravatar.com` | Avatars are a database setting no blueprint reaches; see [Authentik](<https://homelab.wlkr.ch/platform/authentik/index.md#chart-values>) |
-| `dependency-track` | `repo.packagist.org`, `packages.atlassian.com` | Built-in metadata repositories are database rows and the policy leaves these two out. Turning them off under **Administration → Repositories** ends the lookups too |
+| `dependency-track` | `repo.packagist.org`, `packages.atlassian.com` | Built-in metadata repositories are database rows; disabling these two under **Administration → Repositories** works too |
 
-A drop belongs here only when no config switch exists; telemetry with a switch is turned off instead.
+Telemetry with a config switch is turned off instead of listed here.
 
 To confirm the ruler loaded a rule:
 
@@ -2964,9 +2964,11 @@ kubectl -n logging port-forward svc/loki 3100:3100
 curl -s localhost:3100/loki/api/v1/rules
 ```
 
+The homelab session's `claude-reader` needs no port-forward: it may `GET` `/loki/api/v1/*` and the ruler's `/prometheus/api/v1/rules` and `alerts`.
+
 ### Dashboards
 
-`grafana-dashboards.yaml` carries three dashboards from the Alloy mixin (`operations/alloy-mixin/rendered/dashboards/`), unmodified; the chart renders none and Renovate does not see the copy, so re-copy them when Alloy moves a minor version. The mixin's other dashboards cover features this Alloy does not use. The Loki datasource in `grafana-datasource.yaml` declares its namespace as `monitoring`, the only namespace the Grafana sidecar watches for `grafana_datasource` ConfigMaps.
+`grafana-dashboards.yaml` carries three dashboards from the Alloy mixin (`operations/alloy-mixin/rendered/dashboards/`), unmodified; the chart renders none and Renovate does not see the copy, so re-copy them when Alloy moves a minor version; the mixin's others cover features unused here. The Loki datasource in `grafana-datasource.yaml` declares its namespace as `monitoring`, the only namespace the Grafana sidecar watches for `grafana_datasource` ConfigMaps.
 
 ## Usage
 

@@ -3163,21 +3163,22 @@ the mixin Grafana maintains, not rules written here.</p>
 <tr>
 <td><code>dependency-track</code></td>
 <td><code>repo.packagist.org</code>, <code>packages.atlassian.com</code></td>
-<td>Built-in metadata repositories are database rows and the policy leaves these two out. Turning them off under <strong>Administration → Repositories</strong> ends the lookups too</td>
+<td>Built-in metadata repositories are database rows; disabling these two under <strong>Administration → Repositories</strong> works too</td>
 </tr>
 </tbody>
 </table>
-<p>A drop belongs here only when no config switch exists; telemetry with a switch is turned off instead.</p>
+<p>Telemetry with a config switch is turned off instead of listed here.</p>
 <p>To confirm the ruler loaded a rule:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>logging<span class="w"> </span>port-forward<span class="w"> </span>svc/loki<span class="w"> </span><span class="m">3100</span>:3100
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>curl<span class="w"> </span>-s<span class="w"> </span>localhost:3100/loki/api/v1/rules
 </span></code></pre></div>
+<p>The homelab session's <code>claude-reader</code> needs no port-forward: it may <code>GET</code>
+<code>/loki/api/v1/*</code> and the ruler's <code>/prometheus/api/v1/rules</code> and <code>alerts</code>.</p>
 <h3 id="dashboards">Dashboards<a class="headerlink" href="#dashboards" title="Permanent link">&para;</a></h3>
 <p><code>grafana-dashboards.yaml</code> carries three dashboards from the Alloy mixin
 (<code>operations/alloy-mixin/rendered/dashboards/</code>), unmodified; the chart renders
 none and Renovate does not see the copy, so re-copy them when Alloy moves a
-minor version. The mixin's other dashboards cover features this Alloy does not
-use. The Loki datasource in <code>grafana-datasource.yaml</code> declares its namespace
+minor version; the mixin's others cover features unused here. The Loki datasource in <code>grafana-datasource.yaml</code> declares its namespace
 as <code>monitoring</code>, the only namespace the Grafana sidecar watches for
 <code>grafana_datasource</code> ConfigMaps.</p>
 <h2 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">&para;</a></h2>
