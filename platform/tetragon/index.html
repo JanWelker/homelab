@@ -2923,13 +2923,13 @@ taint hook of <code>kernel-module-load</code> record the host too. Every hook ca
 <tr>
 <td><code>kernel-module-load</code></td>
 <td><code>security_kernel_module_request</code>, <code>security_kernel_read_file</code>, <code>add_taint</code></td>
-<td>A module requested by name or read from a container, minus the <code>net-pf-2-proto-262</code> and <code>net-pf-10-proto-262</code> requests Go binaries and haproxy make when they probe MPTCP at start; the alert leaves out <code>rook-ceph</code>, whose CSI plugin loads <code>rbd</code>. The third hook fires on the unsigned-module taint, host included, because <code>module_sig_check</code> returns success for an unsigned module when Flatcar does not enforce signatures (<code>CONFIG_MODULE_SIG</code> without <code>_FORCE</code>)</td>
+<td>A module requested by name or read from a container, minus the <code>net-pf-2-proto-262</code> and <code>net-pf-10-proto-262</code> MPTCP probes of Go binaries and haproxy; the alert leaves out <code>rook-ceph</code>, whose CSI plugin loads <code>rbd</code>, and the sessions' <code>rex</code> asking the autoloader. The third hook fires on the unsigned-module taint, host included, as <code>module_sig_check</code> accepts an unsigned module when Flatcar does not enforce signatures (<code>CONFIG_MODULE_SIG</code> without <code>_FORCE</code>)</td>
 <td>Yes: <code>TetragonKernelModuleLoaded</code>; <code>TetragonUnsignedKernelModule</code> from Loki</td>
 </tr>
 <tr>
 <td><code>dns-outside-cluster</code></td>
 <td><code>ip_output</code></td>
-<td>A port 53 packet from a container to anything but the kube-dns ClusterIP, a hard-coded resolver, a tunnel or exfiltration. The hook sees TCP and UDP alike, so musl's unconnected sends count too; the alert skips data-less TCP, which a timer sends under any process, <code>kube-system</code>, where CoreDNS forwards upstream, and <code>cert-manager</code>, whose DNS-01 propagation check asks the zone's authoritative servers</td>
+<td>A port 53 packet from a container to anything but the kube-dns ClusterIP: a hard-coded resolver, tunnel or exfiltration. The hook sees TCP and UDP, so musl's unconnected sends count; the alert skips pod and service addresses, CoreDNS's own, data-less TCP, which a timer sends under any process, <code>kube-system</code>, where CoreDNS forwards upstream, and <code>cert-manager</code>, whose DNS-01 check asks authoritative servers</td>
 <td>Yes: <code>TetragonDnsOutsideCluster</code> from Loki</td>
 </tr>
 <tr>
