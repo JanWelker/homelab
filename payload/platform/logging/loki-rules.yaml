@@ -305,9 +305,11 @@ data:
                            pod="process_kprobe.process.pod.name",
                            binary="process_kprobe.process.binary",
                            proto="process_kprobe.args[0].skb_arg.protocol",
-                           len="process_kprobe.args[0].skb_arg.len"
+                           len="process_kprobe.args[0].skb_arg.len",
+                           daddr="process_kprobe.args[0].skb_arg.daddr"
                     | policy="dns-outside-cluster"
                     | namespace!~"kube-system|cert-manager"
+                    | daddr !~ `10[.](244|9[6-9]|10[0-9]|11[01])[.].*`
                     | proto="IPPROTO_UDP" or len > 64
                   [10m]
                 )
@@ -319,7 +321,9 @@ data:
                 {{ $labels.binary }} in {{ $labels.namespace }}/{{ $labels.pod }} sent DNS past CoreDNS
               description: >-
                 A query on port 53 to something other than the cluster
-                resolver or a pod-range address. CoreDNS forwards upstream
+                resolver or a pod or service address: the hook sees CoreDNS
+                pods behind the ClusterIP, and packets forwarded in softirq
+                under whatever process is on the CPU. CoreDNS forwards upstream
                 from kube-system, and cert-manager asks the zone's
                 authoritative servers whether a DNS-01 record has
                 propagated; both are left out. Anything else has a resolver
