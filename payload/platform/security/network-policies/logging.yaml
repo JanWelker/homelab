@@ -9,9 +9,11 @@ spec:
     Default-deny ingress for the logging stack. Alloy pushes to Loki, and
     Loki dials its own ClusterIP for the compactor and memberlist, all
     within the namespace. From outside it, Prometheus scrapes Loki and
-    every Alloy, and Grafana queries Loki. Loki's scrape and query share
-    one port, so the L7 rule is what tells them apart: Prometheus gets
-    GET /metrics, Grafana the query API.
+    every Alloy, Grafana queries Loki, and the homelab agent session's
+    reader reads it the way it reads Prometheus. Loki's scrape and query
+    share one port, so the L7 rule is what tells them apart: Prometheus gets
+    GET /metrics, Grafana the query API, the session the query API and the
+    ruler's rules and firing alerts, read-only like Grafana.
   endpointSelector: {}
   ingress:
     - fromEndpoints:
@@ -45,6 +47,20 @@ spec:
             http:
               - method: GET
                 path: /loki/api/v1/.*
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: claude-homelab
+            k8s:io.cilium.k8s.policy.serviceaccount: claude-reader
+      toPorts:
+        - ports:
+            - port: "3100"
+              protocol: TCP
+          rules:
+            http:
+              - method: GET
+                path: /loki/api/v1/.*
+              - method: GET
+                path: /prometheus/api/v1/(rules|alerts)(\?.*)?$
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
