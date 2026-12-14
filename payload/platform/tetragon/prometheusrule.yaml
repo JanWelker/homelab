@@ -163,6 +163,8 @@ spec:
               unless
                 tetragon_policy_events_total{policy="kernel-module-load", namespace!="rook-ceph"} offset 10m
             ) > 0
+            unless on (namespace, pod, binary, hook)
+              last_over_time(tetragon_policy_events_total{policy="kernel-module-load", hook="kprobe:security_kernel_module_request", namespace=~"claude-.+", binary=~"/home/agent/[.]local/share/mooring/fetch/rex/[^/]+/rex"}[10m])
           keep_firing_for: 15m
           labels:
             severity: warning
@@ -172,7 +174,8 @@ spec:
             description: >-
               {{ $labels.hook }}: a container loaded a kernel module or asked
               the autoloader for one. Rook's CSI plugin loads rbd after a
-              node boot and is left out; nothing else here should. Loki:
+              node boot and is left out, as are the autoloader requests of
+              rex, the sessions' terminal; nothing else here should. Loki:
               {container="export-stdout"} | json |
               process_kprobe_policy_name="kernel-module-load".
         - alert: TetragonLibraryFromWritablePath
