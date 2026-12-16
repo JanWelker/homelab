@@ -655,12 +655,12 @@ systemd:
         ExecStartPost=/usr/bin/rm -f /opt/kubeadm-config.yaml
         {% else %}
         EnvironmentFile=/opt/bootstrap-k8s.env
-        ExecStart=/usr/bin/kubeadm join {{ control_plane_endpoint }} --token ${KUBEADM_TOKEN} --discovery-token-unsafe-skip-ca-verification --control-plane --certificate-key ${KUBEADM_CERTIFICATE_KEY} --patches /etc/kubernetes/patches --ignore-preflight-errors=DirAvailable--etc-kubernetes-manifests
+        ExecStart=/usr/bin/kubeadm join {{ control_plane_endpoint }} --token ${KUBEADM_TOKEN} {{ join_trust.stdout }} --control-plane --certificate-key ${KUBEADM_CERTIFICATE_KEY} --patches /etc/kubernetes/patches --ignore-preflight-errors=DirAvailable--etc-kubernetes-manifests
         ExecStartPost=/usr/bin/rm -f /opt/bootstrap-k8s.env /opt/kubeadm-config.yaml
         {% endif %}
         {% else %}
         EnvironmentFile=/opt/bootstrap-k8s.env
-        ExecStart=/usr/bin/kubeadm join {{ control_plane_endpoint }} --token ${KUBEADM_TOKEN} --discovery-token-unsafe-skip-ca-verification
+        ExecStart=/usr/bin/kubeadm join {{ control_plane_endpoint }} --token ${KUBEADM_TOKEN} {{ join_trust.stdout }}
         ExecStartPost=/usr/bin/rm -f /opt/bootstrap-k8s.env /opt/kubeadm-config.yaml
         {% endif %}
 

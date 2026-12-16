@@ -26,6 +26,18 @@
         reprovision: true
         minor: true
   tasks:
+    - name: Select the discovery flag before rendering any join credentials
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - "{{ playbook_dir }}/../../scripts/join-trust.py"
+          - "{{ output_dir }}/kubeconfig"
+          - "{{ control_plane_vip }}"
+      register: join_trust
+      changed_when: false
+      check_mode: false
+      run_once: true # noqa: run-once
+
     - name: Check the endpoint name against a running cluster
       ansible.builtin.import_tasks: tasks/check_endpoint_host.yaml
       when: control_plane_endpoint_host != control_plane_vip
