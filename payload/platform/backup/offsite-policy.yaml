@@ -1,7 +1,7 @@
 ---
 # Writes the offsite bucket's policy from the object store users that exist:
-# each <namespace>.<purpose> user may write offsite/<user>/ and nothing else.
-# See docs/platform/rook-ceph.md#backup-writers
+# each <namespace>.<purpose> writer may write offsite/<user>/, and
+# offsite-replica may list/read the bucket. See docs/platform/rook-ceph.md
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -108,26 +108,36 @@ spec:
                   # Every user RGW has created once (status.info outlives a
                   # later failed reconcile) and that the admission policy's
                   # naming rule ties to its namespace
-                  writers="$(api "$API/apis/ceph.rook.io/v1/cephobjectstoreusers" | jq -c '
+                  users="$(api "$API/apis/ceph.rook.io/v1/cephobjectstoreusers")"
+                  writers="$(jq -c '
                     [.items[]
                      | select(.spec.store == "object-store" and .status.info.secretName != null)
                      | .metadata.namespace as $ns | .metadata.name
                      | select(startswith($ns + "."))]
-                    | sort')"
+                    | sort' <<<"$users")"
+                  readers="$(jq -c '
+                    [.items[]
+                     | select(.spec.store == "object-store" and .status.info.secretName != null)
+                     | select(.metadata.namespace == "rook-ceph" and .metadata.name == "offsite-replica" and .spec.opMask == ["read"])
+                     | .metadata.name]
+                    | sort' <<<"$users")"
 
                   # Listing is unconditional: the S3 clients check that the
                   # bucket exists before they touch their prefix
-                  policy="$(jq -cSn --argjson w "$writers" --arg b "$BUCKET_NAME" '
+                  policy="$(jq -cSn --argjson w "$writers" --argjson r "$readers" --arg b "$BUCKET_NAME" '
                     def arn: "arn:aws:iam:::user/" + .;
                     {Version: "2012-10-17", Statement: (
-                      [{Effect: "Allow", Principal: {AWS: ["offsite-reader" | arn]},
+                      [{Effect: "Allow", Principal: {AWS: (["offsite-reader"] + $r | map(arn))},
                         Action: ["s3:GetObject"], Resource: ["arn:aws:s3:::\($b)/*"]}]
+                      + ($r | map({Effect: "Allow", Principal: {AWS: [arn]},
+                                   Action: ["s3:ListBucket", "s3:GetBucketLocation"],
+                                   Resource: ["arn:aws:s3:::\($b)"]}))
                       + if ($w | length) == 0 then [] else
                           [{Effect: "Allow", Principal: {AWS: ($w | map(arn))},
                             Action: ["s3:ListBucket", "s3:GetBucketLocation", "s3:ListBucketMultipartUploads"],
-                            Resource: ["arn:aws:s3:::\($b)"]}]
-                          + ($w | map({Effect: "Allow", Principal: {AWS: [arn]},
-                                       Action: ["s3:*"], Resource: ["arn:aws:s3:::\($b)/\(.)/*"]}))
+                           Resource: ["arn:aws:s3:::\($b)"]}]
+                         + ($w | map({Effect: "Allow", Principal: {AWS: [arn]},
+                                      Action: ["s3:*"], Resource: ["arn:aws:s3:::\($b)/\(.)/*"]}))
                         end)}')"
 
                   current="$(api "$CLAIM" | jq -cS '.spec.additionalConfig.bucketPolicy // "{}" | fromjson')"

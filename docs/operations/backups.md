@@ -38,7 +38,7 @@ flowchart LR
         pull["Cloud Sync<br/>PULL, SYNC"] --> dataset[("encrypted<br/>dataset")]
         dataset --> snaps["periodic<br/>ZFS snapshots"]
     end
-    offsite -->|"offsite-reader keys"| pull
+    offsite -->|"offsite-replica keys"| pull
 ```
 
 | Step | Scheduled in | When |
@@ -186,19 +186,19 @@ hold the unseal keys and is useless without them — see
 
 ## Off-cluster copy
 
-TrueNAS pulls the [`offsite` bucket](#backup-chain) rather than the cluster
-pushing, so nothing in the cluster holds a credential for the NAS.
+TrueNAS pulls [`offsite`](#backup-chain); the cluster holds no NAS credentials.
 
 | Property | Why |
 | --- | --- |
 | One S3 user per backup | Each writes only `offsite/<user>/`, so a compromised workload reaches only its own. A new database's user comes with its `backup.yaml`; see [Backup writers](../platform/rook-ceph.md#backup-writers) |
 | Nothing is left out by default | [Admission](../platform/security-policies.md#admission-policies) refuses a database without WAL archiving, an object store outside its `offsite` prefix and any new bucket claim, unless it carries `homelab.wlkr.ch/backup-exempt` with the reason. Velero takes every namespace its schedule does not exclude, and `CNPGBackupStale` fires for a database whose base backup never comes |
-| Credentials | The [`offsite-reader`](../platform/rook-ceph.md#off-cluster-reader) S3 user owns `offsite` and reads every object in it; TrueNAS uses its keys. As the owner it can also delete, so the only copy that outlives those keys is the NAS's snapshots |
+| Credentials | [`offsite-reader`](../platform/rook-ceph.md#off-cluster-reader) owns the bucket. Use `offsite-replica` for read-only replication |
 | `BackupCronJobStale` in `payload/platform/backup/prometheusrule.yaml` | Fires when any CronJob in `backup` has not succeeded for a day and a half, which a run that never starts does not report as a failure |
-| One Cloud Sync task, `PULL` and `SYNC` | The dataset mirrors `offsite`, so the copy shrinks when a TTL or retention prunes a prefix, and a restore finds each writer under its own directory |
-| Periodic ZFS snapshots of the dataset | What `SYNC` deleted, and whatever a broken cluster wrote, is still in an older snapshot. Keep them longer than the cluster's retention, so a bad backup noticed late has a good one behind it |
+| One Cloud Sync task, `PULL` and `SYNC` | The dataset mirrors `offsite`, so pruning shrinks the copy and restores find each writer under its own directory |
+| Cutover check | Before changing the NAS credential, run one explicit `s3://offsite` pull; the UI lists owned buckets only |
+| Periodic ZFS snapshots of the dataset | What `SYNC` deleted, and whatever a broken cluster wrote, stays in an older snapshot. Keep them longer than retention |
 | Scheduled after the nightly backups | A Kopia repository pulled while it is being written is inconsistent |
-| Encrypted dataset | Velero's resource backups are plain JSON with every Secret in them, and the [database backups](../platform/cloudnative-pg.md#backups) are unencrypted too |
+| Recovery drill | Velero resources and [database backups](../platform/cloudnative-pg.md#backups) contain plaintext. Encrypt the dataset with independent keys; test an isolated restore from an immutable off-site copy |
 
 A removed writer's prefix stays in `offsite` until it is deleted by hand.
 Which users the bucket policy grants:
@@ -210,13 +210,13 @@ kubectl -n backup get cronjob offsite-policy    # LAST SCHEDULE within minutes
 
 ### Setting up the TrueNAS pull
 
-1. Read the reader's keys from the `offsite-bucket` claim's Secret:
-   `AWS_ACCESS_KEY_ID` is the **Access Key ID**, `AWS_SECRET_ACCESS_KEY` the
-   **Secret Access Key**.
+1. Read the replica's keys from `rook-ceph-object-user-object-store-offsite-replica` in `rook-ceph`:
+   the Secret holds `AccessKey` and `SecretKey`, which map to TrueNAS's
+   fields. Keep the owner keys for recovery.
 
     ```bash
-    kubectl -n backup get secret offsite-bucket -o jsonpath='{.data.AWS_ACCESS_KEY_ID}' | base64 -d; echo
-    kubectl -n backup get secret offsite-bucket -o jsonpath='{.data.AWS_SECRET_ACCESS_KEY}' | base64 -d; echo
+    kubectl -n rook-ceph get secret rook-ceph-object-user-object-store-offsite-replica -o jsonpath='{.data.AccessKey}' | base64 -d; echo
+    kubectl -n rook-ceph get secret rook-ceph-object-user-object-store-offsite-replica -o jsonpath='{.data.SecretKey}' | base64 -d; echo
     ```
 
 2. Under **Credentials → Backup Credentials → Cloud Credentials**, add an

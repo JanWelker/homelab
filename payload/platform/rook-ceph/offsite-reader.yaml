@@ -1,6 +1,6 @@
 ---
-# Owns the offsite bucket every backup writes into, and TrueNAS pulls it with
-# this user's keys. See docs/platform/rook-ceph.md#off-cluster-reader
+# Owns the offsite bucket and remains the recovery identity after NAS cutover.
+# See docs/platform/rook-ceph.md#off-cluster-reader
 apiVersion: ceph.rook.io/v1
 kind: CephObjectStoreUser
 metadata:

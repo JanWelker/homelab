@@ -1,0 +1,12 @@
+---
+# Read/list-only credential for TrueNAS replication. See
+# docs/platform/rook-ceph.md#off-cluster-reader
+apiVersion: ceph.rook.io/v1
+kind: CephObjectStoreUser
+metadata:
+  name: offsite-replica
+  namespace: rook-ceph
+spec:
+  store: object-store
+  displayName: Off-cluster backup replica
+  opMask: [read]
