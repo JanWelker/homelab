@@ -113,7 +113,7 @@ def test_default_globs_are_the_applicationset_generator_paths():
     globs = render.default_globs()
     assert 'payload/platform/*/application.yaml' in globs
     assert 'payload/argocd/application.yaml' in globs
-    assert all(render.ROOT.glob(g) for g in globs)
+    assert all(any(render.ROOT.glob(g)) for g in globs)
 
 
 def test_generated_application_copies_the_file():
