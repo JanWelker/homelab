@@ -26,7 +26,7 @@ The parts of `payload/argocd/values.yaml` that are not self-explanatory:
 
 | Setting | Why |
 | --- | --- |
-| `redis-ha.image.tag`, `redis-ha.haproxy.image.tag` | Both run ahead of the chart, whose exact patch tags stop being rebuilt once the next one lands and so miss base-image security fixes. Renovate carries them forward; each bare `tag:` must be listed under the `pinDigests: false` rule in `renovate.json` |
+| `redis-ha.image.tag`, `redis-ha.haproxy.image.tag` | Ahead of the chart for base fixes. Pin HAProxy by digest so every replica and scanner uses the same reference; see [manager rules](../development/maintenance.md#manager-rules) |
 | Memory limits, no CPU limits | A CPU limit throttles even on an idle node; memory is not compressible. Sizing is in [Platform](index.md) |
 | `metrics.enabled` | Creates the `<component>-metrics` Services whose names are the `job` label the vendored dashboard filters on. The ServiceMonitors render only once the Prometheus operator CRDs exist, so `make install-argo` still works first |
 | `configs.params` `server.insecure: true` | TLS terminates at the Gateway. The chart reads this parameter, not `extraArgs`, to point its route at the plaintext port |

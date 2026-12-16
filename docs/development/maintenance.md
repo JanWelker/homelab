@@ -120,9 +120,8 @@ The rules, each in `renovate.json`:
     unwritable pin fails the whole shared pin branch (`Error updating branch:
     update failure` on the Dependency Dashboard, the only symptom, since
     version bumps keep working).
-- **A bare Helm `tag:` value goes in the `pinDigests: false` rule.** A tag like
-    `3.4.4-alpine` has no position for a digest; leave one out and the same
-    banner comes back.
+- **Bare Helm `tag:` values require `pinDigests: false`.** Where the chart
+    accepts `tag@digest`, use the HAProxy `# renovate-digest:` manager instead.
 - **A two-part version needs a `versioningTemplate`.** The default
     `semver-coerced` rejects `6.03`, so the dependency is extracted and then
     dropped before lookup; `syslinux` and the Inter font pin carry a `regex:`

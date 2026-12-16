@@ -221,7 +221,6 @@
         "docker"
       ],
       "matchPackageNames": [
-        "ecr-public.aws.com/docker/library/haproxy",
         "ecr-public.aws.com/docker/library/redis",
         "aquasec/trivy"
       ],
@@ -399,6 +398,17 @@
       "matchStrings": [
         "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)\\s+packageName=(?<packageName>\\S+)\\s+versioning=(?<versioning>\\S+)[^\\n]*\\n\\s*\\w+=\"(?<currentValue>[^\"]+)\""
       ]
+    },
+    {
+      "description": "Track both parts of tag@digest overrides in charts which prepend the registry and repository.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^payload/argocd/values\\.yaml$/"],
+      "matchStrings": [
+        "# renovate-digest: (?<depName>\\S+)\\n\\s*tag: (?<currentValue>[\\w.-]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker",
+      "autoReplaceStringTemplate": "# renovate-digest: {{{depName}}}\n      tag: {{{newValue}}}@{{{newDigest}}}"
     },
     {
       "description": "Track versions annotated with a `# renovate:` comment. Needed for image tags written inline in a Helm `valuesObject:`, which the helm-values manager only reads from real values files, and for the tools a workflow downloads by version.",
