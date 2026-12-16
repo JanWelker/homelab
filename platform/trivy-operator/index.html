@@ -3037,9 +3037,8 @@ times. Check the scanner version and collector runs before refreshing:
 in-place updates do not reset object age.</p>
 <p><code>TrivyContainerNotScanned</code>:</p>
 <ul>
-<li><strong>Namespace, container and runtime digest</strong>, including init containers.
-  Check registry index versus platform digest before treating a mismatch
-  as a missing scan.</li>
+<li><strong>Namespace, container and digest</strong>, including init containers. Prefer
+  immutable pins: containerd can report equivalent indexes. Tags require runtime IDs.</li>
 <li><strong>Restricted to <code>Running</code> pods</strong>, or every completed Job counts as unscanned.</li>
 <li><strong>A <code>for</code> of several sweeps</strong>, so TTL churn does not page.</li>
 </ul>
@@ -3107,7 +3106,7 @@ Job daily and the workload sharing its image is scanned. CronJobs stay.</p>
 </span><span id="__span-1-19"><a id="__codelineno-1-19" name="__codelineno-1-19" href="#__codelineno-1-19"></a><span class="s1">        | select(.totalFail &gt; 0))'</span>
 </span></code></pre></div>
 <h2 id="health-check">Health check<a class="headerlink" href="#health-check" title="Permanent link">&para;</a></h2>
-<p>Compare running pod images with reported digests; investigate any differences:</p>
+<p>Compare running image IDs with reports; check index aliases against pins:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>comm<span class="w"> </span>-23<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span>&lt;<span class="o">(</span>kubectl<span class="w"> </span>get<span class="w"> </span>pods<span class="w"> </span>-A<span class="w"> </span>--field-selector<span class="w"> </span>status.phase<span class="o">=</span>Running<span class="w"> </span>-o<span class="w"> </span>json<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">      </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span>-r<span class="w"> </span><span class="s1">'.items[] | .metadata.namespace as $ns | (.status.containerStatuses[],.status.initContainerStatuses[]?) | [$ns,.name,(.imageID|split("@")|last)]|@tsv'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>sort<span class="w"> </span>-u<span class="o">)</span><span class="w"> </span><span class="se">\</span>
