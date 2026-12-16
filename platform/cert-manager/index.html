@@ -2889,13 +2889,13 @@ issuers do not set <code>hostedZoneID</code>. It lives in AWS, so a change is ap
 </span></code></pre></div>
 <p>List one <code>hostedzone/&lt;zone-id&gt;</code> ARN per zone a Certificate names.</p>
 <h3 id="issuer-scope">Issuer scope<a class="headerlink" href="#issuer-scope" title="Permanent link">&para;</a></h3>
-<p><code>certificate-issuer-scope</code> lets only <code>kube-system</code>, and <code>claude-&lt;session&gt;</code> for
-<code>&lt;session&gt;.ssh.wlkr.ch</code> and workers, use a ClusterIssuer, which signs any zone name; see
-<a href="../security-policies/#admission-policies">policies</a>.</p>
+<p>Only Gateway and session names may use ClusterIssuers. Only cert-manager may
+create or change request, order and challenge specs before automatic
+approval; see <a href="../security-policies/#admission-policies">policies</a>.</p>
 <h3 id="pods-from-the-controllers">Pods from the controllers<a class="headerlink" href="#pods-from-the-controllers" title="Permanent link">&para;</a></h3>
-<p><code>controller-pod-limits</code> refuses pods from the cert-manager controller, which
-solves DNS-01 only, and host access for CloudNativePG's. Confining those to
-namespaces holding a <code>Cluster</code> is not expressible in a policy.</p>
+<p><code>controller-pod-limits</code> refuses cert-manager pods, which solve DNS-01 only,
+and CloudNativePG host access. Confining those to namespaces holding a
+<code>Cluster</code> is not expressible in a policy.</p>
 <h2 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">&para;</a></h2>
 <p>Once OpenBao and ESO are up, <code>make bao-secrets</code> prompts for the credentials, or by hand:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>bao<span class="w"> </span>kv<span class="w"> </span>put<span class="w"> </span>kv/cert-manager/route53<span class="w"> </span><span class="se">\</span>

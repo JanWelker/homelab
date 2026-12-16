@@ -22,13 +22,13 @@ Linux jobs of a private repository run here instead of on GitHub's hosted runner
 | `githubConfigUrl` on the repository, not the organisation | No other repository in the organisation can schedule code onto the cluster |
 | `githubConfigSecret: github-app` | A GitHub App rather than a PAT: no expiry and a token scoped to the installed repository — see [GitHub App](<#github-app>) |
 | `controllerServiceAccount` spelled out | The chart finds the controller with Helm `lookup`, which Argo CD does not run |
-| `minRunners` and `maxRunners` | No idle pods between pushes; the ceiling lets several pull requests run their parallel Linux jobs at once without queueing, while the requests stay a fraction of the workers' memory |
+| `minRunners` and `maxRunners` | Scale to zero between pushes and bound concurrent builds |
 | `containerMode: kubernetes-novolume` | A job with `services:` or `container:` gets its own pod, started by the container hook through the API server. No privileged Docker daemon and no PVC per job. Where that pod runs, and with which token: [Job pods](<#job-pods>) |
 | `ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER: "false"` | A job without `container:` runs in the runner pod itself, as on a hosted runner |
 | `arc-runners` and `arc-jobs` enforce `baseline` | The runner image uses `sudo`, and a service container such as PostgreSQL starts as root; neither passes `restricted` |
 | `arc-jobs` is exempt from the user-namespace kill | buildah builds the images as root without `CAP_SYS_ADMIN`, which `baseline` forbids, so it re-executes itself in a user namespace; [Tetragon](<https://homelab.wlkr.ch/platform/tetragon/index.md#enforcement>) records those instead of killing them, and its [alerts](<https://homelab.wlkr.ch/platform/tetragon/index.md#policies>) leave out buildah's and `go`'s expected events |
 | The runner image as a full reference with a digest | Renovate tracks it; the chart passes the same image to the hook for the job pod's init container |
-| `resources` | Unmeasured; the request fits a test suite beside a database, the limit stops a runaway build before it starves the node |
+| `resources`, `job-budget.yaml` | Runner requests and separate job defaults and quotas bound memory, scratch requests and orphaned objects |
 | A second scale set, `homelab-wait`, for `ci-ok` alone | The wait holds its runner until every other check finishes; on the shared set, `maxRunners` open pull requests fill it with waits and their checks never start. It builds nothing: no container mode, a small request |
 
 ### Job pods

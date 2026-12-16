@@ -1122,10 +1122,10 @@ Provisioning is the least protected phase: it runs before any of the cluster's o
 
 | Property | Detail |
 | --- | --- |
-| Ignition configs travel over plain HTTP | The boot server gives `ignition-<host>.json` only to that host's `ansible_host`, and the installer config pins its sha512. A LAN host that forges the address or sits in between still reads it |
+| Ignition travels over HTTP | Isolate provisioning: per-address restrictions and the installer's hash authenticate neither the first download nor the LAN |
 | Those configs embed join credentials | The bootstrap `token`, and on control-plane nodes the `certificateKey`, together enough to join a new control-plane node. Only the init host has them in its kubeadm config; the others get a `0600` environment file that `bootstrap-k8s.service` names by variable. The service deletes both files once the node has joined, so neither `systemctl show` nor the disk keeps them |
 | The control-plane configs embed the etcd encryption key | `/etc/kubernetes/enc/encryption-config.yaml` is inlined with the key that encrypts every Secret at rest. It has no TTL: whoever fetched a control-plane config can read Secrets out of any etcd backup for the life of the cluster |
-| Nodes join with `--discovery-token-unsafe-skip-ca-verification` | A joining node does not verify the API server's CA |
+| Join trust | `make config` pins the CA public key from `output/kubeconfig`. Only a missing file selects unpinned discovery; preserve it after bootstrap |
 | Sysext updates set `Verify=false` | On first boot Ignition checks each image against the sha256 the boot server was given, so a substituted image fails. Later sysupdate downloads travel over HTTPS with signature verification off; the transfer config naming their source is inlined from Git, not fetched |
 | The PXE kernel, initrd and bootloader are signature-checked | `make download` takes their sums only from a clearsigned file that `gpgv` verifies against a pinned key fingerprint: Flatcar's image signing key for `.DIGESTS.asc`, kernel.org's autosigner for syslinux's `sha256sums.asc` |
 | The OS image is signature-checked | `flatcar-install` is given `-b`/`-V`, so the node downloads the image and its detached signature and checks both against Flatcar's key before writing anything |
@@ -1404,7 +1404,7 @@ The parts of `payload/argocd/values.yaml` that are not self-explanatory:
 
 | Setting | Why |
 | --- | --- |
-| `redis-ha.image.tag`, `redis-ha.haproxy.image.tag` | Both run ahead of the chart, whose exact patch tags stop being rebuilt once the next one lands and so miss base-image security fixes. Renovate carries them forward; each bare `tag:` must be listed under the `pinDigests: false` rule in `renovate.json` |
+| `redis-ha.image.tag`, `redis-ha.haproxy.image.tag` | Ahead of the chart for base fixes. Pin HAProxy by digest so every replica and scanner uses the same reference; see [manager rules](<https://homelab.wlkr.ch/development/maintenance/index.md#manager-rules>) |
 | Memory limits, no CPU limits | A CPU limit throttles even on an idle node; memory is not compressible. Sizing is in [Platform](<https://homelab.wlkr.ch/platform/index.md>) |
 | `metrics.enabled` | Creates the `<component>-metrics` Services whose names are the `job` label the vendored dashboard filters on. The ServiceMonitors render only once the Prometheus operator CRDs exist, so `make install-argo` still works first |
 | `configs.params` `server.insecure: true` | TLS terminates at the Gateway. The chart reads this parameter, not `extraArgs`, to point its route at the plaintext port |
@@ -1848,11 +1848,11 @@ List one `hostedzone/<zone-id>` ARN per zone a Certificate names.
 
 ### Issuer scope
 
-`certificate-issuer-scope` lets only `kube-system`, and `claude-<session>` for `<session>.ssh.wlkr.ch` and workers, use a ClusterIssuer, which signs any zone name; see [policies](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>).
+Only Gateway and session names may use ClusterIssuers. Only cert-manager may create or change request, order and challenge specs before automatic approval; see [policies](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>).
 
 ### Pods from the controllers
 
-`controller-pod-limits` refuses pods from the cert-manager controller, which solves DNS-01 only, and host access for CloudNativePG's. Confining those to namespaces holding a `Cluster` is not expressible in a policy.
+`controller-pod-limits` refuses cert-manager pods, which solve DNS-01 only, and CloudNativePG host access. Confining those to namespaces holding a `Cluster` is not expressible in a policy.
 
 ## Usage
 
@@ -2586,7 +2586,7 @@ A platform route uses `infra-gateway` and always carries the security headers as
 
 | Name | Only from |
 | --- | --- |
-| `*.infra.k8s.wlkr.ch`, wildcards | The namespaces `infra-gateway` admits; a new platform UI extends both lists |
+| Infrastructure names | Explicit owners on `infra-gateway` only; no wildcard routes |
 | `<session>.ssh.wlkr.ch`, listed workers | `claude-<session>` |
 | `auth.k8s.wlkr.ch`, `vault.infra.k8s.wlkr.ch`, `advent.wollbi.ch`, `fest.wollbi.ch` | `authentik`, `openbao`, `advent-wollbi`, `fest-wollbi`; a new name extends `owners` |
 | No hostname | `kube-system` |
@@ -2640,13 +2640,13 @@ Linux jobs of a private repository run here instead of on GitHub's hosted runner
 | `githubConfigUrl` on the repository, not the organisation | No other repository in the organisation can schedule code onto the cluster |
 | `githubConfigSecret: github-app` | A GitHub App rather than a PAT: no expiry and a token scoped to the installed repository — see [GitHub App](<#github-app>) |
 | `controllerServiceAccount` spelled out | The chart finds the controller with Helm `lookup`, which Argo CD does not run |
-| `minRunners` and `maxRunners` | No idle pods between pushes; the ceiling lets several pull requests run their parallel Linux jobs at once without queueing, while the requests stay a fraction of the workers' memory |
+| `minRunners` and `maxRunners` | Scale to zero between pushes and bound concurrent builds |
 | `containerMode: kubernetes-novolume` | A job with `services:` or `container:` gets its own pod, started by the container hook through the API server. No privileged Docker daemon and no PVC per job. Where that pod runs, and with which token: [Job pods](<#job-pods>) |
 | `ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER: "false"` | A job without `container:` runs in the runner pod itself, as on a hosted runner |
 | `arc-runners` and `arc-jobs` enforce `baseline` | The runner image uses `sudo`, and a service container such as PostgreSQL starts as root; neither passes `restricted` |
 | `arc-jobs` is exempt from the user-namespace kill | buildah builds the images as root without `CAP_SYS_ADMIN`, which `baseline` forbids, so it re-executes itself in a user namespace; [Tetragon](<https://homelab.wlkr.ch/platform/tetragon/index.md#enforcement>) records those instead of killing them, and its [alerts](<https://homelab.wlkr.ch/platform/tetragon/index.md#policies>) leave out buildah's and `go`'s expected events |
 | The runner image as a full reference with a digest | Renovate tracks it; the chart passes the same image to the hook for the job pod's init container |
-| `resources` | Unmeasured; the request fits a test suite beside a database, the limit stops a runaway build before it starves the node |
+| `resources`, `job-budget.yaml` | Runner requests and separate job defaults and quotas bound memory, scratch requests and orphaned objects |
 | A second scale set, `homelab-wait`, for `ci-ok` alone | The wait holds its runner until every other check finishes; on the shared set, `maxRunners` open pull requests fill it with waits and their checks never start. It builds nothing: no container mode, a small request |
 
 ### Job pods
@@ -3111,7 +3111,7 @@ Another provider is `smtp_smarthost` in the template and the three values.
 
 ### Scrape targets
 
-Every `ServiceMonitor` and `PodMonitor` in every namespace, through the five `*SelectorNilUsesHelmValues: false` settings: the chart treats an empty selector as unset and renders `release: kube-prometheus-stack` in its place, which limits Prometheus to its own targets. `ScrapeConfig` and `Probe` load from `monitoring` only, as a workload could aim them anywhere Prometheus reaches. `enforcedNamespaceLabel` stays off: several monitors rely on `honorLabels`.
+`*SelectorNilUsesHelmValues: false` discovers monitors across namespaces. Workloads target their own namespace without credential-bearing scrape classes or filesystem access. Only `monitoring` supplies `ScrapeConfig` and `Probe`. Keep `honorLabels` for the two-namespace Secret collector feeding `CiliumGatewayCertificatesMissing`; the general collector cannot list Secrets. CoreDNS and etcd use `plain-http`.
 
 `PrometheusRule`s load only from the namespaces the `apps` project cannot deploy to, matched on the `kubernetes.io/metadata.name` label the API server sets. [Kured](<https://homelab.wlkr.ch/platform/kured/index.md#configuration>) gates reboots on alert names, so a workload's rule named `CephHealthError` would otherwise stop OS updates cluster-wide. A new platform namespace's rules load only once it is listed in `ruleNamespaceSelector`.
 
@@ -3308,7 +3308,7 @@ One KV v2 engine at `kv/`; every leaf is `<workload>/<purpose>`, where a workloa
 | `arc-runners/github-app` | `app-id`, `installation-id`, `private-key` | The GitHub App the Actions runners register with — [GitHub runners](<https://homelab.wlkr.ch/platform/github-runners/index.md#github-app>); empty until the app is created |
 | `claude-<session>/github` | `token` | One agent session's GitHub PAT, for any session name: `make claude-session-pat SESSION=<session>` stores it, adding `DELETE=1` removes the path. Not part of `make bao-secrets`; write it before the session's first sync. Empty until typed in |
 | `velero/repository` (generated) | `password` | Velero, as the kopia password of every backup repository — [Repository password](<https://homelab.wlkr.ch/platform/velero/index.md#repository-password>); changing it orphans every volume backup |
-| `<app>/oidc`, `<app>/config` (generated) | The workload's OIDC client id or secret, beside its own keys | The workload, and Authentik's blueprint through `secrets-<app>.yaml` in `payload/platform/authentik/`; the workload's `PushSecret` writes it |
+| `<app>/oidc` | Only the client ID or secret shared with Authentik | Listed explicitly in `scripts/bao-policies.sh`; publish before granting access with `make bao-policies` |
 | `dependency-track/sbom-upload` | `api-key` | The SBOM upload job, [Dependency-Track](<https://homelab-apps.wlkr.ch/dependency-track/#secrets>); written even when empty, so the job fails on its own rather than stalling the sync |
 
 The two `route53` leaves are separate IAM users on purpose: cert-manager's [policy](<https://homelab.wlkr.ch/platform/cert-manager/index.md#configuration>) allows only `_acme-challenge` TXT records, while a stolen external-dns key can repoint hostnames.
@@ -3350,7 +3350,7 @@ ESO authenticates with a short-lived ServiceAccount JWT, which OpenBao validates
 
 | Store | Who may use it | Logs in as | Reaches |
 | --- | --- | --- | --- |
-| `openbao` | The platform namespaces | `external-secrets-vault` in `external-secrets` | The platform's own prefixes and every `kv/<app>/oidc` and `kv/<app>/config`; writes only `authentik/`, `monitoring/` and `velero/`, where its `PushSecret`s are |
+| `openbao` | Platform namespaces | `external-secrets-vault` in `external-secrets` | Platform prefixes and named OIDC paths only; writes to `authentik/`, `monitoring/` and `velero/` |
 | `openbao-apps` | The workload and agent-session namespaces the store lists | `external-secrets-vault` in the `ExternalSecret`'s own namespace | `kv/<namespace>/`, with create, read and update |
 
 | Setting | Why |
@@ -3918,18 +3918,19 @@ Trivy reports a bad image after it is running; `admission-policies.yaml` refuses
 | `image-registry-allowed` | `Deny` | The registries the cluster pulls from; a reference with no registry counts as `docker.io` |
 | `claude-writer-pod-limits` | `Deny` | Host access and borrowed ServiceAccounts from the agent writer, see [Agent RBAC](<#agent-rbac>) |
 | `namespace-privileged-allowed` | `Deny` | A Namespace may carry `enforce: privileged` only if it is in the policy's list, the `privileged` rows above. The `apps` project creates its own Namespaces and their labels, so without it a workload could opt out of Pod Security |
-| `authentik-foreign-objects` | `Deny` | In `authentik`, an object an Argo CD Application applied must come from `authentik` or `security`: blueprints run with full Authentik rights, and Argo CD cannot deny a project one namespace's kinds. Objects without a tracking annotation are not matched |
-| `namespace-name-guard` | `Deny` | A platform namespace, `kube-*`, `velero` or `claude-<session>` may be applied only by a platform Application: `apps` creates Namespaces, so a workload could otherwise relabel a platform one or take a name [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md#kubernetes-auth>) reaches by prefix |
+| `authentik-foreign-objects` | `Deny` | Only `authentik` and `security` may apply tracked objects there. The `apps` project excludes `authentik` and allowlists workload kinds |
+| `namespace-name-guard` | `Deny` | Reserve platform namespaces, `kube-*`, `velero` and `claude-<session>` for platform Applications to prevent relabelling and [prefix collisions](<https://homelab.wlkr.ch/platform/openbao/index.md#kubernetes-auth>) |
 | `priority-class-scope` | `Deny` | Outside the platform namespaces a pod takes `batch` or no [priority class](<https://homelab.wlkr.ch/platform/index.md#priority-classes>), so a workload cannot have the platform evicted first |
 | `obc-bucket-owner` | `Deny` | Only `backup/offsite-bucket` may set `bucketOwner` on an `ObjectBucketClaim`, and only to `offsite-reader`. Rook hands a claim the keys of the user it names, so any other claim could take over any S3 user, Rook's internal ones included — see [Off-cluster reader](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#off-cluster-reader>) |
 | `object-store-user-scope` | `Deny` | Outside `rook-ceph`, a `CephObjectStoreUser` is named `<namespace>.<purpose>` and carries no admin `capabilities`. Its name is its S3 user ID, so a free choice would hand one namespace another's keys — see [Backup writers](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#backup-writers>) |
 | `cnpg-cluster-backed-up` | `Deny` | A CloudNativePG `Cluster` names the Barman Cloud plugin as its WAL archiver |
 | `cnpg-objectstore-offsite` | `Deny` | A Barman Cloud `ObjectStore` writes to `s3://offsite/<namespace>.<purpose>/`, the prefix TrueNAS pulls |
 | `obc-backup-exempt` | `Deny` | A new `ObjectBucketClaim` says why it needs no backup; nothing copies a bucket off the cluster |
-| `object-store-quota` | `Audit` and `Warn` | A new object store user or `ObjectBucketClaim` sets a size limit, see [Quotas](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#quotas>) |
-| `certificate-issuer-scope` | `Deny` | Who may use a ClusterIssuer, see [Issuer scope](<https://homelab.wlkr.ch/platform/cert-manager/index.md#issuer-scope>) |
+| `object-store-quota`, `object-bucket-quota` | `Audit`, `Warn` | Validate positive [quotas](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#quotas>) on create and update |
+| `certificate-request-scope` | `Deny` | cert-manager creates `CertificateRequest`, `Order` and `Challenge` itself; the approver would otherwise accept built-ins first |
+| `certificate-issuer-scope` | `Deny` | Which namespaces and certificate names may use the existing issuers, see [Issuer scope](<https://homelab.wlkr.ch/platform/cert-manager/index.md#issuer-scope>) |
 | `controller-pod-limits` | `Deny` | No pods from the cert-manager controller, no host access for CloudNativePG's, see [Pods from the controllers](<https://homelab.wlkr.ch/platform/cert-manager/index.md#pods-from-the-controllers>) |
-| `route-hostnames-reserved` | `Deny` | Who may claim the platform, `ssh` and wollbi names on a route, see [Route hostnames](<https://homelab.wlkr.ch/platform/gateway-api/index.md#route-hostnames>) |
+| `route-hostnames-reserved` | `Deny` | Which namespaces may claim platform, `ssh` and wollbi names, and their listener, see [Route hostnames](<https://homelab.wlkr.ch/platform/gateway-api/index.md#route-hostnames>) |
 | `gateway-namespace-scope` | `Deny` | Only `kube-system` holds Gateways: external-dns publishes a route at its [Gateway's](<https://homelab.wlkr.ch/platform/gateway-api/index.md>) target |
 | `selinuxd-memory-request` | Mutate | Lowers `selinuxd`'s fixed memory request, see [Security Profiles Operator](<https://homelab.wlkr.ch/platform/security-profiles-operator/index.md#configuration>) |
 
@@ -4085,7 +4086,7 @@ Work down until the node answers. An agent that cannot reach the API server hear
 
 # Security Profiles Operator
 
-The [Security Profiles Operator](<https://github.com/kubernetes-sigs/security-profiles-operator>) (SPO) turns a `SelinuxProfile` object into a policy module on every node: a `spod` DaemonSet runs `selinuxd` beside the host's policy store, and a pod then uses `<profile>.process` as its `seLinuxOptions.type`. It carries the modules the nodes need to move from permissive to enforcing; their denials are in [Node hardening](<https://homelab.wlkr.ch/architecture/security/index.md#node-hardening>). It also installs a [seccomp profile](<#seccomp>); AppArmor and the log enricher are off.
+The [Security Profiles Operator](<https://github.com/kubernetes-sigs/security-profiles-operator>) installs SELinux modules and [seccomp profiles](<#seccomp>) on each node via `spod`.
 
 ## At a glance
 
@@ -4121,6 +4122,8 @@ Flatcar's `/var/lib/selinux` is a symlink into the read-only `/usr`, where `seli
 `selinuxd-templates.yaml` replaces the image's template set, which does not load on Flatcar: it names two Fedora attributes Flatcar lacks and a `proc_type` rule Flatcar's `neverallow` rules forbid. `base_container.cil` is generated from a node's own `container` module by the skill's `gen_base_template.py`, because Flatcar grants most of `container_t`'s rights to the type itself: a profile's type starts with all of them and adds its own. `flatcar_runtime.cil` lets the container runtime, which runs as `kernel_t` here, start an `spc_t` container that sets `no_new_privs`. The daemon reads the files once, so a change takes a new ConfigMap name. To test one, run the `el10` image's `semodule -n -i` against a copy of a node's `/var/lib/selinux` and `/etc/selinux`: `-n` builds without loading.
 
 ## Usage
+
+After reviewing denials and checking every profile is installed, trial one worker with `uv run ansible-playbook -i ansible/inventory.yaml ansible/playbooks/selinux-canary.yaml --limit <worker>`. Watch SSH, Cilium, CSI, pods and AVCs. Confirm automatic rollback after ten minutes with `getenforce`; `sudo setenforce 0` rolls back immediately.
 
 A profile is one entry in `profiles.yaml`, written from the denials Loki holds by the `selinux-denials` skill, which also says when `spc_t` or a host-path label needs no profile.
 
@@ -4333,21 +4336,11 @@ The rules in `prometheusrule.yaml`. Reports expire and are rebuilt every `scanne
 
 The two "new" rules also require the operator to have been reporting at that offset, so a fresh cluster does not page on every existing finding.
 
-`TrivyContainerNotScanned` compares every running container against the containers that have a `VulnerabilityReport` and names the difference:
+`TrivyNodeAssessmentStale` compares node inventory with report creation times. Check the scanner version and collector runs before refreshing: in-place updates do not reset object age.
 
-```promql
-count by (namespace, container) (
-  kube_pod_container_info
-  * on (namespace, pod) group_left ()
-  (max by (namespace, pod) (kube_pod_status_phase{phase="Running"} == 1))
-)
-unless on (namespace, container)
-count by (namespace, container) (
-  label_replace(trivy_image_info, "container", "$1", "container_name", "(.+)")
-)
-```
+`TrivyContainerNotScanned`:
 
-- **Keyed on `(namespace, container)`, not the digest**: containerd's platform digest and the registry's tag digest differ permanently for mirrored images.
+- **Namespace, container and runtime digest**, including init containers. Check registry index versus platform digest before treating a mismatch as a missing scan.
 - **Restricted to `Running` pods**, or every completed Job counts as unscanned.
 - **A `for` of several sweeps**, so TTL churn does not page.
 
@@ -4397,14 +4390,14 @@ kubectl get clustercompliancereports k8s-cis-1.23 -o json \
 
 ## Health check
 
-Reconcile running containers against scanned ones, keyed on `(namespace, container)` like the alert; the output is every running container with no `VulnerabilityReport`, and healthy is an empty output:
+Compare running pod images with reported digests; investigate any differences:
 
 ```bash
 comm -23 \
   <(kubectl get pods -A --field-selector status.phase=Running -o json \
-      | jq -r '.items[] | .metadata.namespace as $ns | .spec.containers[] | "\($ns) \(.name)"' | sort -u) \
+      | jq -r '.items[] | .metadata.namespace as $ns | (.status.containerStatuses[],.status.initContainerStatuses[]?) | [$ns,.name,(.imageID|split("@")|last)]|@tsv' | sort -u) \
   <(kubectl get vulnerabilityreports -A -o json \
-      | jq -r '.items[] | "\(.metadata.namespace) \(.metadata.labels["trivy-operator.container.name"])"' | sort -u)
+      | jq -r '.items[] | [.metadata.namespace,.metadata.labels["trivy-operator.container.name"],.report.artifact.digest]|@tsv' | sort -u)
 ```
 
 > [!CAUTION]
@@ -6272,7 +6265,7 @@ The rules, each in `renovate.json`:
 - **`pre-commit` must be enabled explicitly** (`"pre-commit": {"enabled": true}`); Renovate ships that manager disabled, and a `packageRules` entry for it does nothing on its own.
 - **The `helm-values` manager reads only real values files.** An image tag inline in an Application's `helm.valuesObject:` is invisible to it; put a `# renovate: datasource=... depName=...` comment on the line above so the annotation manager picks it up, or move the values into a `values.yaml`.
 - **A custom manager that pins a full image reference needs `autoReplaceStringTemplate`.** Without it the pin cannot be written, and one unwritable pin fails the whole shared pin branch (`Error updating branch:     update failure` on the Dependency Dashboard, the only symptom, since version bumps keep working).
-- **A bare Helm `tag:` value goes in the `pinDigests: false` rule.** A tag like `3.4.4-alpine` has no position for a digest; leave one out and the same banner comes back.
+- **Bare Helm `tag:` values require `pinDigests: false`.** Where the chart accepts `tag@digest`, use the HAProxy `# renovate-digest:` manager instead.
 - **A two-part version needs a `versioningTemplate`.** The default `semver-coerced` rejects `6.03`, so the dependency is extracted and then dropped before lookup; `syslinux` and the Inter font pin carry a `regex:` versioning.
 - **Match the registry's spelling, not the GitHub org's.** The diff-preview image is `dagandersen/argocd-diff-preview` on Docker Hub; a regex on `dag-andersen` matches nothing and reports nothing.
 - **Hold a major with a regex, not a range.** `"allowedVersions": "/^17\\./"` is matched before version parsing; a range like `<18` is graded by npm semver, where a three-part tag such as `17.11.1-trixie` parses as a prerelease and is dropped from every range that does not name one. Python is held at 3.14 this way until ansible-core supports 3.15.

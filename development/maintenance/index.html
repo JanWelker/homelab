@@ -2895,9 +2895,8 @@ checked. <code>renovate-coverage.yaml</code> catches that; locally, after
     unwritable pin fails the whole shared pin branch (<code>Error updating branch:
     update failure</code> on the Dependency Dashboard, the only symptom, since
     version bumps keep working).</li>
-<li><strong>A bare Helm <code>tag:</code> value goes in the <code>pinDigests: false</code> rule.</strong> A tag like
-    <code>3.4.4-alpine</code> has no position for a digest; leave one out and the same
-    banner comes back.</li>
+<li><strong>Bare Helm <code>tag:</code> values require <code>pinDigests: false</code>.</strong> Where the chart
+    accepts <code>tag@digest</code>, use the HAProxy <code># renovate-digest:</code> manager instead.</li>
 <li><strong>A two-part version needs a <code>versioningTemplate</code>.</strong> The default
     <code>semver-coerced</code> rejects <code>6.03</code>, so the dependency is extracted and then
     dropped before lookup; <code>syslinux</code> and the Inter font pin carry a <code>regex:</code>

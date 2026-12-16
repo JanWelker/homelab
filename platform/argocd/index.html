@@ -2904,7 +2904,7 @@ the chart values and the supporting resources around ArgoCD itself.</p>
 <tbody>
 <tr>
 <td><code>redis-ha.image.tag</code>, <code>redis-ha.haproxy.image.tag</code></td>
-<td>Both run ahead of the chart, whose exact patch tags stop being rebuilt once the next one lands and so miss base-image security fixes. Renovate carries them forward; each bare <code>tag:</code> must be listed under the <code>pinDigests: false</code> rule in <code>renovate.json</code></td>
+<td>Ahead of the chart for base fixes. Pin HAProxy by digest so every replica and scanner uses the same reference; see <a href="../../development/maintenance/#manager-rules">manager rules</a></td>
 </tr>
 <tr>
 <td>Memory limits, no CPU limits</td>
