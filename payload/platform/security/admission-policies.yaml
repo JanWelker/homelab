@@ -574,7 +574,7 @@ kind: ValidatingAdmissionPolicy
 metadata:
   name: route-hostnames-reserved
 spec:
-  failurePolicy: Ignore
+  failurePolicy: Fail
   matchConstraints:
     resourceRules:
       - apiGroups: ["gateway.networking.k8s.io"]
@@ -585,13 +585,20 @@ spec:
     - name: hosts
       expression: >-
         has(object.spec.hostnames) ? object.spec.hostnames : []
-    # The namespaces the infra-gateway listener admits, kept in step with its allowedRoutes
-    - name: platform
-      expression: >-
-        ['argocd', 'dependency-track', 'kube-system', 'monitoring', 'openbao', 'opencloud', 'rook-ceph', 'vaultwarden']
     - name: owners
       expression: >-
         {'auth.k8s.wlkr.ch': 'authentik',
+         'argo.infra.k8s.wlkr.ch': 'argocd',
+         'argo-grpc.infra.k8s.wlkr.ch': 'argocd',
+         'hubble.infra.k8s.wlkr.ch': 'kube-system',
+         'alertmanager.infra.k8s.wlkr.ch': 'monitoring',
+         'monitoring.infra.k8s.wlkr.ch': 'monitoring',
+         'prometheus.infra.k8s.wlkr.ch': 'monitoring',
+         'rook.infra.k8s.wlkr.ch': 'rook-ceph',
+         's3.infra.k8s.wlkr.ch': 'rook-ceph',
+         'sbom.infra.k8s.wlkr.ch': 'dependency-track',
+         'cloud.infra.k8s.wlkr.ch': 'opencloud',
+         'vaultwarden.infra.k8s.wlkr.ch': 'vaultwarden',
          'vault.infra.k8s.wlkr.ch': 'openbao',
          'advent.wollbi.ch': 'advent-wollbi',
          'fest.wollbi.ch': 'fest-wollbi'}
@@ -601,11 +608,25 @@ spec:
         {'claude-homelab': ['magni', 'modi', 'thrud']}
   validations:
     - expression: >-
-        object.metadata.namespace in variables.platform ||
-        variables.hosts.all(h, !h.endsWith('.infra.k8s.wlkr.ch') && !h.startsWith('*'))
-      message: >-
-        Only the platform namespaces may claim a *.infra.k8s.wlkr.ch name or a
-        wildcard hostname.
+        variables.hosts.all(h, !h.startsWith('*') &&
+          (!h.endsWith('.infra.k8s.wlkr.ch') || h in variables.owners))
+      message: Use explicit names and register infrastructure names with their namespace.
+      reason: Forbidden
+    - expression: >-
+        size(variables.hosts) == 0 ||
+        (has(object.spec.parentRefs) && size(object.spec.parentRefs) > 0 &&
+         object.spec.parentRefs.all(p,
+           (!has(p.group) || p.group == 'gateway.networking.k8s.io') &&
+           (!has(p.kind) || p.kind == 'Gateway') &&
+           (has(p.namespace) ? p.namespace : object.metadata.namespace) == 'kube-system' &&
+           has(p.sectionName) &&
+           variables.hosts.all(h,
+             h.endsWith('.infra.k8s.wlkr.ch') ? p.name == 'infra-gateway' && p.sectionName == 'https' :
+             p.name == 'apps-gateway' &&
+             (h.endsWith('.ssh.wlkr.ch') ? p.sectionName == 'ssh' :
+              h.endsWith('.wollbi.ch') ? p.sectionName == 'https-wollbi' :
+              h.endsWith('.k8s.wlkr.ch') && p.sectionName == 'https'))))
+      message: Every parent must select the Gateway listener for the route's domain.
       reason: Forbidden
     - expression: >-
         variables.hosts.all(h, !h.endsWith('.ssh.wlkr.ch') ||
@@ -636,6 +657,37 @@ metadata:
   name: route-hostnames-reserved
 spec:
   policyName: route-hostnames-reserved
+  validationActions: ["Deny"]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: certificate-request-scope
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["cert-manager.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["certificaterequests"]
+      - apiGroups: ["acme.cert-manager.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["orders", "challenges"]
+  validations:
+    - expression: >-
+        request.userInfo.username == 'system:serviceaccount:cert-manager:cert-manager' ||
+        (request.operation == 'UPDATE' && object.spec == oldObject.spec)
+      message: Only cert-manager may create or change an issuance request, order or challenge.
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: certificate-request-scope
+spec:
+  policyName: certificate-request-scope
   validationActions: ["Deny"]
 ---
 # The cluster owns the Gateways; see docs/platform/security-policies.md#admission-policies
@@ -670,7 +722,7 @@ kind: ValidatingAdmissionPolicy
 metadata:
   name: certificate-issuer-scope
 spec:
-  failurePolicy: Ignore
+  failurePolicy: Fail
   matchConstraints:
     resourceRules:
       - apiGroups: ["cert-manager.io"]
@@ -692,11 +744,17 @@ spec:
         {'claude-homelab': ['magni', 'modi', 'thrud']}
   validations:
     - expression: >-
-        object.metadata.namespace == 'kube-system' ||
+        object.spec.issuerRef.name in ['letsencrypt-prod', 'letsencrypt-staging'] &&
+        (!has(object.spec.issuerRef.group) || object.spec.issuerRef.group == 'cert-manager.io') &&
+        has(object.spec.dnsNames) && size(object.spec.dnsNames) > 0 &&
+        !has(object.spec.ipAddresses) && !has(object.spec.uris) && !has(object.spec.emailAddresses) &&
+        ((object.metadata.namespace == 'kube-system' &&
+          variables.names.all(n, n in ['*.k8s.wlkr.ch', 'k8s.wlkr.ch',
+            '*.infra.k8s.wlkr.ch', 'infra.k8s.wlkr.ch', '*.wollbi.ch', 'wollbi.ch'])) ||
         (object.metadata.namespace.startsWith('claude-') &&
          variables.names.all(n, n == object.metadata.namespace.substring(7) + '.ssh.wlkr.ch' ||
            (object.metadata.namespace in variables.workers &&
-            variables.workers[object.metadata.namespace].exists(w, n == w + '.ssh.wlkr.ch'))))
+            variables.workers[object.metadata.namespace].exists(w, n == w + '.ssh.wlkr.ch')))))
       message: >-
         A ClusterIssuer certificate comes from kube-system, or from claude-<session>
         for <session>.ssh.wlkr.ch and the worker hosts listed for it.
