@@ -42,6 +42,7 @@ metadata:
     argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
 spec:
   fsGroupPolicy: File
+  snapshotPolicy: volumeSnapshot
   nodePlugin:
     updateStrategy:
       type: RollingUpdate
