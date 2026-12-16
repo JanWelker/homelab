@@ -69,21 +69,16 @@ can do nothing.
 
 ### Agent account
 
-The `claude` account is the in-cluster Claude Code agents' API identity. It
-may read everything `role:readonly` reads, `argocd app get --refresh`
-included, and nothing else: the sessions investigate and open pull requests,
-and every Application syncs itself. It has `apiKey` only, so it cannot log
-in. A session with `argocd.enabled` reads its own copy at
-`kv/claude-<session>/argocd`; only `homelab` has one.
+The `claude` account grants `role:readonly`, including `argocd app get
+--refresh`, and has `apiKey` only. Give each client a distinct token ID.
+For a local MCP client, generate an expiring token in the web UI and store
+it in the local credential manager. Never reuse a cluster session's token.
 
-The token has no expiry, so nothing breaks unattended and a leak lasts
-until rotation. To rotate:
+The `homelab` session's unattended token has no expiry. To rotate:
 
-1. Generate the token, logged in through Authentik:
-
-    ```bash
-    argocd account generate-token --account claude
-    ```
+1. Sign in through Authentik as an Argo CD administrator. In
+   [Settings → Accounts → claude](https://argo.infra.k8s.wlkr.ch/settings/accounts/claude),
+   enter a new ID and select **Generate New**.
 
 2. Store it with `make bao-secrets`, at `kv/claude-homelab/argocd`
    (`token`).
@@ -92,12 +87,8 @@ until rotation. To rotate:
    `ExternalSecret` in `claude-homelab`; the wrapper reads the mounted file on
    every call, so no pod restarts.
 
-4. Revoke the previous token; `argocd account get --account claude` lists the
-   IDs with their expiry (a token showing none predates this policy):
-
-    ```bash
-    argocd account delete-token --account claude <id>
-    ```
+4. Verify the session can read Applications, then revoke only its previous
+   token ID on the same account page.
 
 The agents reach Argo CD on 443 through the CLI host from
 [CLI access](#cli-access), which resolves to `infra-gateway`'s own address.
@@ -122,12 +113,14 @@ backend, which the plain `http` port is not. The chart therefore adds an `h2c`
 port (`http2`, 81) and a `GRPCRoute` on `argo-grpc.infra.k8s.wlkr.ch`, a
 hostname of its own so the browser route stays as it is.
 
-The Gateway offers no ALPN, and gRPC clients refuse TLS without it, so the CLI
-needs ALPN enforcement off:
+Authentik registers the web callback only. `argocd login --sso` requests a
+localhost callback and fails with **Redirect URI Error**. For CLI reads use
+an [agent token](#agent-account) supplied as `ARGOCD_AUTH_TOKEN` by a credential
+manager. The Gateway offers no ALPN:
 
 ```bash
 export GRPC_ENFORCE_ALPN_ENABLED=false
-argocd login argo-grpc.infra.k8s.wlkr.ch --sso --grpc-web
+argocd app list --server argo-grpc.infra.k8s.wlkr.ch --grpc-web
 ```
 
 ## Health check

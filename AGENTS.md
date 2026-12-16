@@ -3,6 +3,13 @@
 Bare-metal Kubernetes on Flatcar Container Linux. Ansible and a PXE boot server
 bring the nodes up; ArgoCD owns everything after that.
 
+Work from the repository root. For an operational task, read the matching
+`.agents/skills/<name>/SKILL.md` and its linked runbook. The skills are
+ordinary Markdown; no plugin, MCP server or personal skill library is required.
+Use the configured read-only context for diagnosis. If access is missing,
+report the check the operator needs to run. Never switch to admin, read
+`output/credentials/` or include secret values in output.
+
 ## Deployment model
 
 `payload/` is the cluster and ArgoCD syncs all of it; nothing is applied by
@@ -20,21 +27,18 @@ hand after bootstrap. Read `docs/architecture/gitops.md` before touching
   Removing a workload takes three, the cascade first, or deleting its
   directory orphans everything
   ([Removing an application](https://homelab-apps.wlkr.ch/conventions/#removing-an-application)).
-- Each version is pinned once, in the owning `application.yaml`; the
-  `Makefile` reads it from there
-  ([Version pins](docs/architecture/gitops.md#version-pins)). Renovate's
-  grouping is in `docs/development/maintenance.md`.
+- Renovate moves version pins. Don't bump them by hand or repeat them in
+  prose. The `Makefile` reads chart versions from the owning `application.yaml`
+  ([Version pins](docs/architecture/gitops.md#version-pins)).
 - Long explanations belong in `docs/`, not in YAML comments. Changes land
   through PRs off `main`.
 
 ## Reading the docs
 
-`docs/` is the reference for this repository; read it before asking. The
-applications repository's docs are one fetch away at
-<https://homelab-apps.wlkr.ch/llms.txt> (page index) or
-<https://homelab-apps.wlkr.ch/llms-full.txt> (every page). This site publishes
-the same two at <https://homelab.wlkr.ch/llms.txt> and
-<https://homelab.wlkr.ch/llms-full.txt>.
+Read `docs/` first. For workload changes, use the `homelab-apps` checkout
+(`HOMELAB_APPS`, default `../homelab-apps`) and its `AGENTS.md`. Without
+a checkout, start at <https://homelab-apps.wlkr.ch/llms.txt> and fetch the
+relevant pages. Each site also publishes `/llms-full.txt`.
 
 ## Writing docs
 
@@ -60,8 +64,8 @@ same length or shorter (`wc -w docs/*.md docs/*/*.md`, dated logs excluded).
   Usage, Health check, Pitfalls, and Recovery only where a real runbook exists.
 - **Dated logs are their own page**, like `docs/operations/triage-2026-09-20.md`.
   The reference page keeps the method and links the log.
-- The build validates links and anchors. Grep for `#anchor` before renaming a
-  heading.
+- Register new pages in `zensical.toml` under `nav` and `plugins.llmstxt.sections`
+  (globs count). Search both repositories for `#anchor` before renaming a heading.
 - **A gap found is a gap closed now.** Whenever a question is answered from
   the manifests, the Ansible inventory, a chart's values or the live cluster
   because the docs did not have it, write it into the page where a reader
@@ -77,18 +81,9 @@ regenerated identically.
 
 ## Checks before pushing
 
-```bash
-uv run yamllint --strict -f github .
-uv run zensical build --clean --strict        # docs site
-markdownlint-cli2 '**/*.md' '!**/.venv' '!.agent'
-uv run ruff check . && uv run ruff format --check .   # python only
-uv run scripts/render-charts.py --out output/rendered   # payload only
-uv run pytest -q                              # python, payload conventions
-uv run --no-project scripts/renovate-coverage.py   # pins; after npm ci --prefix .github/tools
-cd ansible && uv run ansible-lint             # ansible only
-uv run scripts/server-dry-run.py output/rendered        # payload only, kind
-make ignition-check                           # ansible only, not in pre-commit
-shellcheck -x --severity=warning scripts/*.sh scripts/lib/*.sh   # shell only
-actionlint && uvx zizmor .github/workflows   # workflows only
-uv run scripts/docs-length.py origin/main        # docs only: no page grows
-```
+Run the applicable [checks](docs/development/contributing.md#checks) after
+`uv sync`. For docs, include `uv run scripts/docs-length.py origin/main`.
+For `payload/`, render before testing conventions; the server dry run needs
+a disposable `kind-*` context. For pins, check
+[Renovate coverage](docs/development/maintenance.md#manager-rules).
+Report any check you couldn't run.

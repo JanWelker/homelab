@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 """Group the SELinux denials Loki holds into candidate rules.
 
-    cd .claude/skills/selinux-denials
-    uv run python selinux_denials.py rules --since 7d
-    uv run python selinux_denials.py rules --since 7d --comm tetragon
-    uv run python selinux_denials.py paths --since 24h --comm ceph-exporter
-    uv run python selinux_denials.py te --since 7d --comm tetragon --module tetragon_local
+    uv run python .agents/skills/selinux-denials/selinux_denials.py rules --since 7d
+    uv run python .agents/skills/selinux-denials/selinux_denials.py paths --comm ceph-exporter
+    uv run python .agents/skills/selinux-denials/selinux_denials.py te --comm tetragon
 
-Loki is read through the API server's service proxy, so the current kubeconfig
-is all it needs. Nothing here writes to a node, the repository or the cluster:
+Reading Loki requires permission to use the API server's service proxy.
+Nothing here writes to a node, the repository or the cluster:
 `te` prints a type-enforcement module to review, not a policy to load.
 """
 
@@ -79,7 +77,7 @@ def grouped(args):
 def cmd_rules(args):
     rules = grouped(args)
     if not rules:
-        sys.exit('No denials in that window. Is the audit filter open? See SKILL.md, step 1.')
+        sys.exit('No denials in that window. Check log coverage; see SKILL.md.')
     total = sum(r['count'] for r in rules.values())
     print(f'# {total} denial lines, {len(rules)} distinct rules, last {args.since}')
     print('# Counts are log lines: permissive mode logs a denial once per AVC cache entry.')

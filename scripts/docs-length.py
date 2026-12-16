@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fail when an edit makes an existing docs page longer.
 
-CLAUDE.md: "an edit to an existing page leaves it the same length or shorter".
+AGENTS.md: "an edit to an existing page leaves it the same length or shorter".
 Counts the words of every page under docs/ the way `wc -w` does, on the merge
 base with <base> and on <head>, and reports each page that grew.
 
@@ -96,7 +96,7 @@ def main(argv=None):
     if growth and not args.allow_growth:
         print(
             'An edit to an existing page leaves it the same length or shorter '
-            '(CLAUDE.md, Writing docs). A new component may grow the docs: '
+            '(AGENTS.md, Writing docs). A new component may grow the docs: '
             'label the pull request docs-growth.',
             file=sys.stderr,
         )

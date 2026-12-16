@@ -44,8 +44,8 @@ strict = true
 
 [tool.ruff]
 line-length = 100
-# The skill helper was never linted; the project code is boot_server/, scripts/ and tests/.
-extend-exclude = [".claude"]
+# Local worktrees have their own checks.
+extend-exclude = [".claude/worktrees"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "PL", "SIM", "RUF"]

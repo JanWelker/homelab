@@ -5,7 +5,8 @@ Dump every module of a node, each line prefixed with its module name:
 
     ssh <node> 'sudo sh -c "cd /var/lib/selinux/mcs/active/modules/400 && for m in *; do
       (bzcat \$m/cil 2>/dev/null || cat \$m/cil) | sed \"s|^|\$m: |\"; done"' > modules.cil
-    uv run python gen_base_template.py modules.cil > base_container.cil
+    uv run python .agents/skills/selinux-denials/gen_base_template.py modules.cil \
+      > base_container.cil
 
 A type that inherits the `container` block then gets every rule Flatcar grants
 container_t: on Flatcar most of them sit on the type itself, not on the

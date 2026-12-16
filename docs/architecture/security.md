@@ -58,8 +58,8 @@ new ones. Each node's SSH host key is generated there too, installed by Ignition
 ## Node hardening
 
 `ansible/templates/kubeadm.yaml.j2` and `ansible/templates/butane_node_config.yaml.j2`
-carry the settings below. They land at provisioning time and change only on
-`make reinstall`.
+carry the settings below. Apply changes through
+[reprovisioning](../operations/nodes.md#reprovisioning-a-node).
 
 | Setting | Why |
 | --- | --- |
