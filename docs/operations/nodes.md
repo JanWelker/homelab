@@ -4,8 +4,7 @@ description: "Rebooting, adding, replacing and rebuilding nodes, in the order th
 
 # Node Lifecycle
 
-Everything you do to one machine, and the cluster's way back after a power
-loss.
+Routine maintenance, node replacement and recovery from power loss.
 
 !!! danger "Two of these destroy data and two do not"
     [Rebooting](#rebooting-a-node) and [adding](#adding-a-node) are safe and routine. [Replacing](#replacing-a-failed-node) destroys one node's OSD. [Rebuilding](#rebuilding-or-repartitioning-a-node) destroys the disk it runs against, and doing it to every node in turn destroys every replica of everything.
@@ -163,43 +162,42 @@ The nodes boot network-first, so the PXE menus decide every boot.
 
 ## Configuration drift
 
-Ignition runs once, so a template change reaches a running node only through a
-[reprovision](#reprovisioning-a-node), never a hand edit. `make node-drift`
-compares the checksum each node config writes to `/etc/node-config.sha256`
-with a fresh render.
+`make node-drift LIMIT=<node>` reports the Ignition checksum, pending or failed
+kubeadm reconciliation, and live kubelet `configz` separately. It needs
+`nodes/proxy` access; an unavailable result does not confirm convergence.
+[`kubelet.yaml.j2`](https://github.com/JanWelker/homelab/blob/main/ansible/templates/kubelet.yaml.j2)
+owns the shared settings as a kubelet drop-in, preserving kubeadm's base
+config, node-local arguments and identity. Set explicit values for changed
+fields: removing an override can reveal an older value in the base config.
 
 ## Reprovisioning a node
 
-`flatcar-reset` deletes the root filesystem except the state listed in
-`ansible/playbooks/vars/reprovision.yaml`, and Ignition writes the rest from
-the node's `-reprovision` config, which leaves out the disks and the bootstrap
-files: the node keeps its OSD and rejoins as itself, without the boot server —
-see [Design Decisions](../architecture/decisions.md#flatcar-reset-not-in-place-sync).
-On a control plane, `kubeadm-reconcile.service` then re-renders the API
-server, controller manager and scheduler from the template at the version the
-node runs, and the first control plane uploads the `kubeadm-config` that
-`kubeadm upgrade` reads; etcd's manifest is kept as it is.
+`flatcar-reset` keeps the state in `ansible/playbooks/vars/reprovision.yaml`;
+Ignition writes the rest without reinstalling. Workers and control planes
+load the new kubelet drop-in at boot. `kubeadm-reconcile.service` renders
+control-plane manifests at their retained version, keeps etcd's manifest,
+and uploads `kubeadm-config` on the first control plane.
 
-1. Stage it; the playbook refuses a minor the API server does not run, and a
-   keep list that misses the node's etcd, kubelet or kubeadm state.
-   `flatcar-reset --preview-keep` and `--backup` print and copy nothing on
-   these nodes, since they cannot unmount `/etc`.
+1. Stage one node after the [rollout health checks](../platform/index.md).
 
     ```bash
     make reprovision LIMIT=<node>
     ```
 
-2. Let [Kured](#rebooting-a-node) reboot it, one node at a time. It must come
-   back `Ready` and `current` in `make node-drift`; stop otherwise.
+2. After [Kured](#rebooting-a-node), require `Ready`, both drift checks
+   `current` and reconciliation `clear`. Revert the template and repeat
+   to roll back a setting. For failed reconciliation, inspect the journal,
+   resolve the cause, then retry `sudo systemctl restart kubeadm-reconcile`
+   or reprovision with the corrected template. Upgrades wait for it to clear.
+
+The [disposable-node drill](https://github.com/JanWelker/homelab/issues/1879)
+covers an API server flag and `podPidsLimit`: change, repeat and revert them at
+the same version; check manifests, `kubeadm-config`, etcd membership and `configz`.
 
 ## Rebuilding or repartitioning a node
 
-The disk layout is applied by Ignition at install only;
-[reprovisioning](#reprovisioning-a-node) leaves it alone. `rook-osd` is the last partition and deliberately raw:
-move its start by a sector, which any insert or resize above it does, and every
-OSD on that node is gone. Only the last partition can grow without a reinstall,
-and `rook-osd` cannot shrink in place because Ceph has already written across
-the space.
+Ignition partitions disks at install only. Moving the start of `rook-osd`,
+the last partition, destroys its OSD; only that partition can grow in place.
 
 !!! danger "The backups are inside the thing being wiped"
     Every backup CronJob and Velero write to the Ceph object store this destroys — see [Backups & Recovery](backups.md#what-is-not-covered). Copy anything you intend to restore from **off-cluster** first.

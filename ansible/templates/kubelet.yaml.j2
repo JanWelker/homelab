@@ -1,0 +1,29 @@
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+cgroupDriver: systemd
+serverTLSBootstrap: true
+protectKernelDefaults: true
+seccompDefault: true
+podPidsLimit: 4096
+tlsCipherSuites:
+  - TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+  - TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+  - TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+  - TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+  - TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305
+  - TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305
+tlsMinVersion: VersionTLS12
+# Use the canonical duration spelling returned by kubelet configz.
+shutdownGracePeriod: 1m0s
+shutdownGracePeriodCriticalPods: 20s
+systemReserved:
+  memory: 512Mi
+kubeReserved:
+  memory: 256Mi
+# A partial map zeroes the signals it leaves out.
+evictionHard:
+  memory.available: 256Mi
+  nodefs.available: "10%"
+  nodefs.inodesFree: "5%"
+  imagefs.available: "15%"
+  imagefs.inodesFree: "5%"
