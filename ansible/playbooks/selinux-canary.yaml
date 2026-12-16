@@ -1,0 +1,36 @@
+---
+# Flatcar has no Python. Arm a local fallback before changing the runtime mode.
+- name: Trial SELinux enforcement on one worker
+  hosts: workers
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Require a single explicit worker and never a control plane
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+          - ansible_limit | default('') == inventory_hostname
+          - inventory_hostname not in groups['control_plane']
+        fail_msg: Specify exactly one worker with --limit <worker>.
+        quiet: true
+
+    - name: Verify the worker is permissive and the policy store is ready
+      ansible.builtin.raw: |
+        set -eu
+        test "$(getenforce)" = Permissive
+        systemctl is-active --quiet selinux-policy-store.service
+        systemctl is-active --quiet kubelet.service
+        command -v setenforce
+      changed_when: false
+      check_mode: false
+
+    - name: Schedule rollback on the worker and start a bounded trial
+      ansible.builtin.raw: |
+        set -eu
+        sudo systemd-run --unit=selinux-canary-rollback --on-active=10min \
+          --timer-property=AccuracySec=1s "$(command -v setenforce)" 0
+        systemctl is-active --quiet selinux-canary-rollback.timer
+        sudo setenforce 1
+        test "$(getenforce)" = Enforcing
+      changed_when: true
+      when: not ansible_check_mode

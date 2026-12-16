@@ -5,12 +5,7 @@ description: "The Kubernetes Security Profiles Operator: SELinux policy modules 
 # Security Profiles Operator
 
 The [Security Profiles Operator](https://github.com/kubernetes-sigs/security-profiles-operator)
-(SPO) turns a `SelinuxProfile` object into a policy module on every node: a
-`spod` DaemonSet runs `selinuxd` beside the host's policy store, and a pod then
-uses `<profile>.process` as its `seLinuxOptions.type`. It carries the modules
-the nodes need to move from permissive to enforcing; their denials are in
-[Node hardening](../architecture/security.md#node-hardening). It also
-installs a [seccomp profile](#seccomp); AppArmor and the log enricher are off.
+installs SELinux modules and [seccomp profiles](#seccomp) on each node via `spod`.
 
 ## At a glance
 
@@ -62,6 +57,11 @@ the files once, so a change takes a new ConfigMap name. To test one, run the
 and `/etc/selinux`: `-n` builds without loading.
 
 ## Usage
+
+After reviewing denials and checking every profile is installed, trial one
+worker with `uv run ansible-playbook -i ansible/inventory.yaml ansible/playbooks/selinux-canary.yaml --limit <worker>`.
+Watch SSH, Cilium, CSI, pods and AVCs. Confirm automatic rollback after ten
+minutes with `getenforce`; `sudo setenforce 0` rolls back immediately.
 
 A profile is one entry in `profiles.yaml`, written from the denials Loki holds
 by the `selinux-denials` skill, which also says when `spc_t` or a host-path
