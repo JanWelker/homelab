@@ -58,7 +58,7 @@ spec:
           # instead of one shell script, in order: status, defrag, status.
           initContainers:
             - name: status-before
-              image: registry.k8s.io/etcd:3.7.4-0@sha256:47d217be8ec4ca943954b5f4bf8029ee9bc0ffb05fbe2a44d579a1f640e03ed4
+              image: registry.k8s.io/etcd:3.7.5-0@sha256:330f243d2836a7d6af3d0468c64d308b7db17cc932e0836fabb0f2e28518c58b
               command: [etcdctl, endpoint, status, --cluster, -w, table]
               resources:
                 requests:
@@ -95,7 +95,7 @@ spec:
             # --cluster walks the member list, so every member is
             # defragmented one after another from this one pod
             - name: defrag
-              image: registry.k8s.io/etcd:3.7.4-0@sha256:47d217be8ec4ca943954b5f4bf8029ee9bc0ffb05fbe2a44d579a1f640e03ed4
+              image: registry.k8s.io/etcd:3.7.5-0@sha256:330f243d2836a7d6af3d0468c64d308b7db17cc932e0836fabb0f2e28518c58b
               command: [etcdctl, defrag, --cluster, --command-timeout=60s]
               resources:
                 requests:
@@ -131,7 +131,7 @@ spec:
                   readOnly: true
           containers:
             - name: status-after
-              image: registry.k8s.io/etcd:3.7.4-0@sha256:47d217be8ec4ca943954b5f4bf8029ee9bc0ffb05fbe2a44d579a1f640e03ed4
+              image: registry.k8s.io/etcd:3.7.5-0@sha256:330f243d2836a7d6af3d0468c64d308b7db17cc932e0836fabb0f2e28518c58b
               command: [etcdctl, endpoint, status, --cluster, -w, table]
               env:
                 - name: ETCDCTL_API
