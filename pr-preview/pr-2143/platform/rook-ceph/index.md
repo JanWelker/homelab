@@ -77,8 +77,8 @@ The ceph-csi-operator deploys RBD once an `OperatorConfig` and `Driver` exist; o
 | `csi-driver.yaml` in `rook-ceph`, with `SkipDryRunOnMissingResource` | The CRs need the ceph-csi-operator's CRDs, which arrive with the operator chart |
 | `OperatorConfig` pointing at the chart's image-set `ConfigMap` | A chart bump moves every sidecar and the cephcsi image together |
 | Driver name `rook-ceph.rbd.csi.ceph.com` | Derived from the namespace and must match the StorageClasses' `provisioner`. RBD is the only driver; CephFS is not enabled |
-| More than one controller plugin replica, `RollingUpdate` without surge, a PodDisruptionBudget | A drain of the provisioner's node otherwise stalls every provision, attach, resize and snapshot until the pod reschedules. The operator already keeps the replicas on distinct nodes with required anti-affinity and runs every sidecar with leader election, so the `Driver` CR carries no spread constraint, and no field for one |
-| `csi-rbac.yaml` | The ceph-csi-operator creates no ServiceAccounts, and `CSI_SERVICE_ACCOUNT_PREFIX` fixes their names. Without them the Deployment and DaemonSet create no pods |
+| Multiple controller replicas, `RollingUpdate` without surge, PodDisruptionBudget | Keep provisioning, attachment, resizing and snapshots available during drains. The operator enforces anti-affinity and sidecar leader election |
+| `csi-rbac.yaml` | Supplies the ServiceAccounts required by `CSI_SERVICE_ACCOUNT_PREFIX`; the operator creates none |
 | `$patch: delete` in `rook-ceph-operator/kustomization.yaml` | Removes the chart's allow-all policy. The controller plugin's is generated at runtime; the operator only skips it with host networking, which bypasses pod policy. See [\#1849](<https://github.com/JanWelker/homelab/issues/1849>). |
 
 > [!WARNING]

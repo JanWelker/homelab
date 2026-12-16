@@ -3367,12 +3367,12 @@ nodeplugin grants cut below.</p>
 <td>Derived from the namespace and must match the StorageClasses' <code>provisioner</code>. RBD is the only driver; CephFS is not enabled</td>
 </tr>
 <tr>
-<td>More than one controller plugin replica, <code>RollingUpdate</code> without surge, a PodDisruptionBudget</td>
-<td>A drain of the provisioner's node otherwise stalls every provision, attach, resize and snapshot until the pod reschedules. The operator already keeps the replicas on distinct nodes with required anti-affinity and runs every sidecar with leader election, so the <code>Driver</code> CR carries no spread constraint, and no field for one</td>
+<td>Multiple controller replicas, <code>RollingUpdate</code> without surge, PodDisruptionBudget</td>
+<td>Keep provisioning, attachment, resizing and snapshots available during drains. The operator enforces anti-affinity and sidecar leader election</td>
 </tr>
 <tr>
 <td><code>csi-rbac.yaml</code></td>
-<td>The ceph-csi-operator creates no ServiceAccounts, and <code>CSI_SERVICE_ACCOUNT_PREFIX</code> fixes their names. Without them the Deployment and DaemonSet create no pods</td>
+<td>Supplies the ServiceAccounts required by <code>CSI_SERVICE_ACCOUNT_PREFIX</code>; the operator creates none</td>
 </tr>
 <tr>
 <td><code>$patch: delete</code> in <code>rook-ceph-operator/kustomization.yaml</code></td>
