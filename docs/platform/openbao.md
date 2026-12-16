@@ -97,7 +97,7 @@ a `bao kv put` replaces the whole path.
 | `arc-runners/github-app` | `app-id`, `installation-id`, `private-key` | The GitHub App the Actions runners register with — [GitHub runners](github-runners.md#github-app); empty until the app is created |
 | `claude-<session>/github` | `token` | One agent session's GitHub PAT, for any session name: `make claude-session-pat SESSION=<session>` stores it, adding `DELETE=1` removes the path. Not part of `make bao-secrets`; write it before the session's first sync. Empty until typed in |
 | `velero/repository` (generated) | `password` | Velero, as the kopia password of every backup repository — [Repository password](velero.md#repository-password); changing it orphans every volume backup |
-| `<app>/oidc`, `<app>/config` (generated) | The workload's OIDC client id or secret, beside its own keys | The workload, and Authentik's blueprint through `secrets-<app>.yaml` in `payload/platform/authentik/`; the workload's `PushSecret` writes it |
+| `<app>/oidc` | Only the client ID or secret shared with Authentik | Listed explicitly in `scripts/bao-policies.sh`; publish before granting access with `make bao-policies` |
 | `dependency-track/sbom-upload` | `api-key` | The SBOM upload job, [Dependency-Track](https://homelab-apps.wlkr.ch/dependency-track/#secrets); written even when empty, so the job fails on its own rather than stalling the sync |
 
 The two `route53` leaves are separate IAM users on purpose: cert-manager's
@@ -159,7 +159,7 @@ namespace can reach follows from the store it is allowed to use:
 
 | Store | Who may use it | Logs in as | Reaches |
 | --- | --- | --- | --- |
-| `openbao` | The platform namespaces | `external-secrets-vault` in `external-secrets` | The platform's own prefixes and every `kv/<app>/oidc` and `kv/<app>/config`; writes only `authentik/`, `monitoring/` and `velero/`, where its `PushSecret`s are |
+| `openbao` | Platform namespaces | `external-secrets-vault` in `external-secrets` | Platform prefixes and named OIDC paths only; writes to `authentik/`, `monitoring/` and `velero/` |
 | `openbao-apps` | The workload and agent-session namespaces the store lists | `external-secrets-vault` in the `ExternalSecret`'s own namespace | `kv/<namespace>/`, with create, read and update |
 
 | Setting | Why |

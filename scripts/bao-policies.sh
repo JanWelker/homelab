@@ -34,8 +34,8 @@ accessor="$(bao auth list -format=json \
 namespace="{{identity.entity.aliases.${accessor}.metadata.service_account_namespace}}"
 
 # The paths the platform namespaces read, and no others: the agent sessions'
-# tokens stay out of reach. Authentik also reads each workload's OIDC pair, at
-# kv/<app>/oidc or kv/<app>/config. Writes only where a platform PushSecret
+# tokens stay out of reach. Authentik reads only named workload OIDC paths.
+# Writes only where a platform PushSecret
 # writes generated values; ESO itself refuses to touch a path it did not
 # create, and no delete is granted, so nothing it pushes can remove a secret.
 bao_in policy write external-secrets - <<'POLICY' >/dev/null
@@ -63,17 +63,17 @@ path "kv/data/external-dns/*" {
 path "kv/metadata/external-dns/*" {
   capabilities = ["read", "list"]
 }
-path "kv/data/+/oidc" {
+path "kv/data/advent-wollbi/oidc" {
   capabilities = ["read"]
 }
-path "kv/metadata/+/oidc" {
-  capabilities = ["read", "list"]
-}
-path "kv/data/+/config" {
+path "kv/data/fest-wollbi/oidc" {
   capabilities = ["read"]
 }
-path "kv/metadata/+/config" {
-  capabilities = ["read", "list"]
+path "kv/data/dependency-track/oidc" {
+  capabilities = ["read"]
+}
+path "kv/data/vaultwarden/oidc" {
+  capabilities = ["read"]
 }
 path "kv/data/authentik/*" {
   capabilities = ["create", "read", "update"]
