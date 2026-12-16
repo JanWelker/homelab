@@ -166,10 +166,9 @@ def test_platform_application_retirement_is_explicit():
     apps = {app['metadata']['name']: app for _, app in render.applications(render.default_globs())}
     assert CRITICAL_OWNERS <= apps.keys(), 'review retirement before dropping a critical identity'
     for name in CRITICAL_OWNERS:
-        assert not any(
-            finalizer.startswith('resources-finalizer.argocd.argoproj.io')
-            for finalizer in apps[name]['metadata'].get('finalizers', [])
-        ), name
+        finalizers = apps[name]['metadata'].get('finalizers') or []
+        keys = {finalizer.partition('/')[0] for finalizer in finalizers}
+        assert 'resources-finalizer.argocd.argoproj.io' not in keys, name
 
 
 def test_every_application_has_the_same_sync_policy():
