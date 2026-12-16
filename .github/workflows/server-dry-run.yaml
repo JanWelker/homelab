@@ -39,6 +39,8 @@ jobs:
             scripts/render-charts.py
             scripts/server-dry-run.py
             tests/test_conventions.py
+            tests/test_prometheus_rules.py
+            tests/prometheus/**
             .github/workflows/server-dry-run.yaml
             .github/actions/changed/**
 
@@ -87,6 +89,17 @@ jobs:
         run: uv run --locked pytest -q tests/test_conventions.py
         env:
           RENDERED_DIR: ${{ runner.temp }}/rendered
+
+      - name: Prometheus rule tests
+        if: steps.paths.outputs.match == 'true'
+        run: |
+          # Use the promtool that ships with the rendered Prometheus version.
+          image=$(sed -n 's|^  image: \(quay.io/prometheus/prometheus:[^ ]*\)$|\1|p' "$RUNNER_TEMP/rendered/kube-prometheus-stack.yaml")
+          id=$(docker create "$image")
+          trap 'docker rm "$id" >/dev/null' EXIT
+          docker cp "$id:/bin/promtool" "$RUNNER_TEMP/bin/promtool"
+          "$RUNNER_TEMP/bin/promtool" --version
+          PATH="$RUNNER_TEMP/bin:$PATH" uv run --locked pytest -q tests/test_prometheus_rules.py
 
       # Both report, whichever fails first.
       - name: Dry run
