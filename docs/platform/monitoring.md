@@ -50,7 +50,7 @@ login and recipient are addresses that do not belong in Git.
 | `smtp_smarthost` on the implicit-TLS port | Alertmanager selects TLS from the port; `smtp_require_tls` stays on so a move to the STARTTLS port cannot fall to plaintext |
 | `smtp_from` equals the login | mailbox.org refuses a sender the login does not own |
 | Grouping by `namespace`, with `group_interval` and `repeat_interval` in hours and a shorter pair for `critical`; resolved notifications sent | mailbox.org caps what an account may send, and a namespace's alerts usually share a cause |
-| `Watchdog` routed to `null` | It fires continuously as proof the pipeline is alive; mailed, it would be filtered |
+| `Watchdog` defaults to `null` | Opt into the [delivery heartbeat](../operations/independent-monitoring.md#alertmanager-delivery-heartbeat) |
 | `VeleroBackupInProgress` routed to `null` | It fires for every nightly backup as [Kured's gate](kured.md#configuration), not as a problem |
 | `KubeJobFailed` disabled in the chart (`defaultRules.disabled`) and redefined in `job-rules.yaml`, bound to Jobs started in the last day | The chart's rule fires as long as a failed Job object exists, so one old failure reads as an outage for weeks. Failed Jobs carry no failure time, so the bound counts from the start |
 | Inhibit rules repeated from the chart defaults, plus `PrometheusScrapeOutage` over `TargetDown` and `OpenBaoNoActiveNode` | A supplied config replaces the whole document; the two only report a missing metric |

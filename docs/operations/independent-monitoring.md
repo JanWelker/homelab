@@ -71,10 +71,9 @@ Nothing starts until an operator configures it.
    the independent channel. Set the success keyword to
    `Homelab Watchdog heartbeat` and ignore unmatched mail. Keep its ping
    address private.
-2. Once the receiver is ready, add `watchdog_to` to the existing
-   `kv/monitoring/smtp` entry, preserving the mail settings. In
-   `payload/platform/monitoring/alertmanager-config.yaml` add this ESO
-   `spec.data` item through Git:
+2. Add the check's address as `watchdog_to` in `kv/monitoring/smtp`, preserving
+   the existing fields. Then add this `spec.data` item through Git in
+   `payload/platform/monitoring/alertmanager-config.yaml`:
 
     ```yaml
     - secretKey: watchdog_to
@@ -83,32 +82,10 @@ Nothing starts until an operator configures it.
         property: watchdog_to
     ```
 
-3. In the same change, replace the `Watchdog`-to-`null` child under
-   `route.routes` with this route and add the receiver under `receivers` in
-   the `alertmanager.yaml` template. Keep the regular mail routes unchanged.
-
-    ```yaml
-    # route.routes item
-    - receiver: watchdog-heartbeat
-      matchers:
-        - alertname = "Watchdog"
-      group_by: ["alertname"]
-      group_interval: 5m
-      repeat_interval: 30m
-
-    # receivers item
-    - name: watchdog-heartbeat
-      email_configs:
-        - to: {{ .watchdog_to | toJson }}
-          send_resolved: false
-          headers:
-            Subject: "Homelab Watchdog heartbeat"
-          html: "Watchdog firing."
-    ```
-
-    The continuously firing Prometheus rule now mails through the existing
-    Alertmanager SMTP relay. Only receipt at the external check resets its
-    deadline. Periodic mail goes to the check, not an operator's inbox.
+    The template routes `Watchdog` to `null` until a recipient is mapped.
+    Once enabled, the existing SMTP relay mails the check; only receipt
+    resets the deadline. To disable, remove the mapping and wait for ESO to
+    refresh before deleting the OpenBao property.
 
 ## Failure drill
 
@@ -118,11 +95,10 @@ Nothing starts until an operator configures it.
    running. Confirm that check goes down and the independent channel gets
    one notification. Restore the URL and confirm one recovery. Repeat with
    a stale timestamp in a test copy of `verified-at`.
-3. In an approved test window, temporarily revert the `Watchdog` route to
-   `null` through Git. Confirm no heartbeat mail arrives and that expiry
-   triggers an independent down notification. Restore the route and confirm
-   a new receipt and recovery. Do not simulate expiry by pausing the
-   receiver; it must remain active.
+3. In an approved test window, remove the `watchdog_to` mapping through Git.
+   Confirm heartbeat mail stops and expiry triggers an independent down
+   notification. Restore the mapping and confirm a new receipt and recovery.
+   Keep the receiver active during the drill.
 
 | Check | Detection with these settings |
 | --- | --- |
