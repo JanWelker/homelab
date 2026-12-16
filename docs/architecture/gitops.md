@@ -37,7 +37,7 @@ including ArgoCD's own supporting resources:
 | `argocd-projects` | the `apps`, `sessions`, `infra` and `system` AppProjects, and a locked `default` so an Application naming no project can do nothing |
 | `argocd-config` | the `ExternalSecret` for ArgoCD's OIDC client, and its Grafana dashboard; the routes are the chart's, in `payload/argocd/values.yaml` |
 
-Bootstrap seeds [AppProjects](../../payload/platform/argocd-projects/projects.yaml)
+Bootstrap seeds [AppProjects](https://github.com/JanWelker/homelab/blob/main/payload/platform/argocd-projects/projects.yaml)
 before `argocd` references `system`; `argocd-projects` adopts them. Repair
 a broken project with `kubectl apply`.
 
@@ -90,7 +90,7 @@ kubectl -n argocd get applications \
 
 ## Bootstrap convergence
 
-Both bootstrap Helm targets seed the [PriorityClasses](../../payload/platform/security/priority-classes.yaml)
+Both bootstrap Helm targets seed the [PriorityClasses](https://github.com/JanWelker/homelab/blob/main/payload/platform/security/priority-classes.yaml)
 before pod admission; `security` adopts the same definitions. The ApplicationSet
 then generates Applications concurrently. Missing kinds retry; resources
 that apply wait for readiness. See [Rollout order](../platform/index.md#rollout-order).

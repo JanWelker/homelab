@@ -12,6 +12,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 
 import pytest
@@ -128,6 +129,7 @@ def containers(spec):
 # --- Applications -----------------------------------------------------------
 
 
+@pytest.mark.skipif(not shutil.which('make'), reason='make is available in the server dry-run job')
 @pytest.mark.parametrize(
     ('target', 'helm_releases'),
     [
