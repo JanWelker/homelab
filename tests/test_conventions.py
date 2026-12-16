@@ -130,34 +130,6 @@ def test_every_application_has_the_same_sync_policy():
 # --- Rendered objects -------------------------------------------------------
 
 
-@pytest.mark.parametrize('name', ['cilium', 'cilium-envoy'], ids=['agent', 'envoy'])
-def test_cilium_daemonset_updates_one_node_at_a_time(rendered, name):
-    strategies = [
-        obj['spec']['updateStrategy']
-        for app, obj in objects(rendered, 'DaemonSet')
-        if app == 'cilium'
-        and obj['metadata'].get('namespace') == 'kube-system'
-        and obj['metadata']['name'] == name
-    ]
-    assert len(strategies) == 1, f'expected exactly one rendered kube-system/{name} DaemonSet'
-    strategy = strategies[0]
-    rolling = strategy.get('rollingUpdate', {})
-    assert strategy['type'] == 'RollingUpdate', name
-    assert rolling.get('maxUnavailable') == 1, f'{name}: {strategy}'
-    assert rolling.get('maxSurge', 0) == 0, f'{name}: {strategy}'
-
-
-def test_hubble_redacts_url_queries_before_export(rendered):
-    configs = [
-        obj['data']
-        for app, obj in objects(rendered, 'ConfigMap')
-        if app == 'cilium' and obj['metadata']['name'] == 'cilium-config'
-    ]
-    assert len(configs) == 1, 'expected exactly one rendered cilium-config'
-    assert configs[0].get('hubble-redact-enabled') == 'true'
-    assert configs[0].get('hubble-redact-http-urlquery') == 'true'
-
-
 def cpu_limits(value, path=''):
     """Every path in an object where a `limits` mapping names cpu."""
     if isinstance(value, dict):
@@ -333,3 +305,31 @@ def test_network_policy_files_hold_their_own_namespace():
         f'one file per namespace, see {DOCS}/platform/security-policies/#network-policies: '
         f'{violations}'
     )
+
+
+@pytest.mark.parametrize('name', ['cilium', 'cilium-envoy'], ids=['agent', 'envoy'])
+def test_cilium_daemonset_updates_one_node_at_a_time(rendered, name):
+    strategies = [
+        obj['spec']['updateStrategy']
+        for app, obj in objects(rendered, 'DaemonSet')
+        if app == 'cilium'
+        and obj['metadata'].get('namespace') == 'kube-system'
+        and obj['metadata']['name'] == name
+    ]
+    assert len(strategies) == 1, f'expected exactly one rendered kube-system/{name} DaemonSet'
+    strategy = strategies[0]
+    rolling = strategy.get('rollingUpdate', {})
+    assert strategy['type'] == 'RollingUpdate', name
+    assert rolling.get('maxUnavailable') == 1, f'{name}: {strategy}'
+    assert rolling.get('maxSurge', 0) == 0, f'{name}: {strategy}'
+
+
+def test_hubble_redacts_url_queries_before_export(rendered):
+    configs = [
+        obj['data']
+        for app, obj in objects(rendered, 'ConfigMap')
+        if app == 'cilium' and obj['metadata']['name'] == 'cilium-config'
+    ]
+    assert len(configs) == 1, 'expected exactly one rendered cilium-config'
+    assert configs[0].get('hubble-redact-enabled') == 'true'
+    assert configs[0].get('hubble-redact-http-urlquery') == 'true'
