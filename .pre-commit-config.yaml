@@ -3,7 +3,7 @@ minimum_pre_commit_version: "4.4.0"
 repos:
   # Local hooks run through uv so they use the versions in uv.lock and the
   # project's dependencies: the same tool, at the same version, as the
-  # commands in CLAUDE.md and the CI workflows.
+  # commands in docs/development/contributing.md and the CI workflows.
   - repo: local
     hooks:
       - id: ansible-lint
@@ -17,13 +17,13 @@ repos:
         name: Ruff check
         entry: uv run ruff check
         language: unsupported
-        files: ^(boot_server|scripts|tests)/.*\.py$
+        files: ^(boot_server|scripts|tests|\.agents/skills)/.*\.py$
 
       - id: ruff-format
         name: Ruff format
         entry: uv run ruff format --check
         language: unsupported
-        files: ^(boot_server|scripts|tests)/.*\.py$
+        files: ^(boot_server|scripts|tests|\.agents/skills)/.*\.py$
 
       - id: pytest
         name: Pytest
@@ -57,7 +57,7 @@ repos:
     hooks:
       - id: markdownlint-cli2
         files: \.md$
-        exclude: ^(\.venv|\.agent)/
+        exclude: ^\.venv/
 
   # The Lint Shell and Actions workflow runs the same checks over every pull
   # request. The shellcheck hook uses the binary on PATH: the official hook
