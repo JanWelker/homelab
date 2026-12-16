@@ -1,0 +1,46 @@
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: monitoring-scrape-boundaries
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["monitoring.coreos.com"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["servicemonitors", "podmonitors"]
+  matchConditions:
+    - name: workload-monitors
+      expression: >-
+        !(request.namespace in ['monitoring', 'kube-system', 'logging', 'rook-ceph']) &&
+        !has(object.metadata.deletionTimestamp)
+  validations:
+    - expression: >-
+        !has(object.spec.namespaceSelector) ||
+        (
+          !(has(object.spec.namespaceSelector.any) && object.spec.namespaceSelector.any) &&
+          (!has(object.spec.namespaceSelector.matchNames) ||
+           object.spec.namespaceSelector.matchNames.all(n, n == object.metadata.namespace))
+        )
+      message: Workload monitors may only scrape their own namespace.
+      reason: Forbidden
+    - expression: >-
+        (object.kind == 'ServiceMonitor' ? object.spec.endpoints : object.spec.podMetricsEndpoints)
+          .all(e, !has(e.proxyUrl) && !has(e.relabelings) &&
+            (!has(e.followRedirects) || !e.followRedirects))
+      message: Workload monitors may not override scrape destinations.
+      reason: Forbidden
+    - expression: >-
+        !has(object.spec.scrapeClass) || object.spec.scrapeClass == 'plain-http'
+      message: Workload monitors may not use the control-plane scrape class.
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: monitoring-scrape-boundaries
+spec:
+  policyName: monitoring-scrape-boundaries
+  validationActions: ["Deny"]

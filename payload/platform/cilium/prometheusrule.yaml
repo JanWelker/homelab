@@ -15,6 +15,7 @@ spec:
           expr: |
             (count(kube_secret_info{namespace="cilium-secrets"}) or vector(0))
               < count(kube_secret_info{namespace="kube-system", secret=~".+-gateway-tls"})
+            or absent(kube_secret_info{namespace="kube-system", secret=~".+-gateway-tls"})
           for: 15m
           labels:
             severity: critical
@@ -24,7 +25,7 @@ spec:
             description: >-
               cilium-operator copies every Gateway certificate into
               cilium-secrets, and the agents hand them to Envoy from there.
-              Fewer copies than kube-system/*-gateway-tls Secrets means an
+              Check the scoped Secret collector first. Fewer copies than Gateway Secrets means an
               Envoy that restarts, or any node but the one still holding the
               old copies, resets the TLS handshake: clients see "connection
               lost" depending on which node the router hashes them to. The
