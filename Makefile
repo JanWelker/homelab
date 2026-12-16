@@ -1,4 +1,4 @@
-.PHONY: help setup artifacts download config ignition-check serve clean clean-artifacts kubeconfig check-context untaint taint fonts fonts-check mermaid mermaid-check bootstrap install-cilium install-argo bootstrap-apps storage-check reinstall reinstall-cancel reprovision node-drift reboot-all kube-stage kube-upgrade kube-activate kube-certs uptime os-release bao-init bao-unseal bao-policies bao-secrets bao-rotate-root claude-session-pat
+.PHONY: help setup artifacts download config ignition-check serve clean clean-artifacts kubeconfig check-context untaint taint fonts fonts-check mermaid mermaid-check bootstrap install-cilium install-argo bootstrap-apps storage-check reinstall reinstall-cancel reprovision node-drift reboot-all kube-upgrade kube-certs uptime os-release bao-init bao-unseal bao-policies bao-secrets bao-rotate-root claude-session-pat
 
 # Every target that touches the cluster reads the kubeconfig make kubeconfig
 # wrote, so a bootstrap never lands in whatever ~/.kube/config points at.
@@ -231,17 +231,20 @@ reboot-all: ## Ask Kured to reboot nodes one at a time (LIMIT=)
 	fi
 	@$(NODES) -a 'sudo touch /run/reboot-required && echo sentinel set' | $(ONELINE)
 
+.PHONY: kube-stage kube-activate
+require_one_node = $(if $(strip $(LIMIT)),,$(error $@ requires LIMIT=<one node> for a minor upgrade))
+
 kube-stage: ## Render minor activation configs and verify the staged artifacts (LIMIT=)
 	uv run ansible-playbook -i ansible/inventory.yaml ansible/playbooks/config.yaml --skip-tags renew_join_credentials
 	uv run ansible-playbook -i ansible/inventory.yaml ansible/playbooks/kube-stage.yaml $(if $(LIMIT),--limit "$(LIMIT)")
 
 kube-upgrade: ## Upgrade Kubernetes after a patch reboot, or use staged kubeadm (ALLOW_MINOR=1 LIMIT=)
-	$(if $(filter 1 true,$(ALLOW_MINOR)),$(call require,LIMIT),@:)
+	$(if $(filter 1 true,$(ALLOW_MINOR)),$(require_one_node))
 	uv run ansible-playbook -i ansible/inventory.yaml \
 	  ansible/playbooks/$(if $(filter 1 true,$(ALLOW_MINOR)),kube-minor,kube-upgrade).yaml $(if $(LIMIT),--limit "$(LIMIT)")
 
 kube-activate: ## Activate one node's staged minor after all API servers are upgraded (LIMIT=)
-	$(call require,LIMIT)
+	$(require_one_node)
 	uv run ansible-playbook -i ansible/inventory.yaml ansible/playbooks/reprovision.yaml --limit "$(LIMIT)" -e activate_minor=true
 
 # Once a year when no kube-upgrade ran; see
