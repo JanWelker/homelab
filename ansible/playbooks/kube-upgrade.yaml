@@ -1,6 +1,6 @@
 ---
-# Moves the control plane to the Kubernetes version its nodes booted. sysupdate
-# or a minor reprovision swaps the kubelet and kubeadm binaries at a reboot;
+# Moves the control plane to the patch version its nodes booted. sysupdate
+# swaps the kubelet and kubeadm binaries at a reboot;
 # the static pods keep the old images until kubeadm upgrades them. See
 # docs/operations/upgrades.md#patch-releases and
 # docs/operations/upgrades.md#upgrading-a-minor-version-deliberately
@@ -16,8 +16,6 @@
   hosts: control_plane
   gather_facts: false
   any_errors_fatal: true
-  vars:
-    allow_minor: false
   tasks:
     - name: Read the kubeadm version the sysext merged at boot
       ansible.builtin.raw: kubeadm version -o short
@@ -37,19 +35,15 @@
         versions: "{{ ansible_play_hosts | map('extract', hostvars, ['kubeadm_version', 'stdout']) | map('trim') | unique }}"
         target: "{{ versions | first }}"
         stored: "{{ stored_version.stdout | trim }}"
-        next_minor: "{{ stored.split('.')[0] }}.{{ stored.split('.')[1] | int + 1 }}"
       ansible.builtin.assert:
         that:
           - versions | length == 1
-          - >-
-            target.split('.')[:2] == stored.split('.')[:2]
-            or (allow_minor | bool and target.split('.')[:2] | join('.') == next_minor)
+          - target.split('.')[:2] == stored.split('.')[:2]
           - target[1:] is version(stored[1:], '>=')
         fail_msg: >-
           The control planes run kubeadm {{ versions | join(', ') }} against a
           cluster stored at {{ stored }}. Each must have rebooted onto the same
-          patch of that minor, or with ALLOW_MINOR=1 the next minor, first; see
-          docs/operations/upgrades.md.
+          patch of that minor first; see docs/operations/upgrades.md.
         quiet: true
       run_once: true # noqa: run-once
 

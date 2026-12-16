@@ -5,17 +5,17 @@
 - name: Stage a flatcar-reset reprovision
   hosts: k8s_nodes
   gather_facts: false
+  any_errors_fatal: true
   vars_files:
     - vars/reprovision.yaml
   vars:
     output_dir: "{{ playbook_dir }}/../../output"
-    allow_minor: false
-    # ALLOW_MINOR=1 writes the inventory's sysext, so the old one is not kept.
+    activate_minor: false
     ignition_file: >-
-      {{ output_dir }}/reprovision/ignition-{{ inventory_hostname }}-reprovision{{ '-minor' if allow_minor | bool else '' }}.json
-    keep_paths: "{{ reprovision_keep_paths | difference(reprovision_minor_drop if allow_minor | bool else []) }}"
-    must_keep: "{{ reprovision_must_keep | difference(reprovision_minor_drop if allow_minor | bool else []) }}"
-    keep_args: "{{ keep_paths | map('quote') | join(' ') }}"
+      {{ output_dir }}/reprovision/ignition-{{ inventory_hostname }}-reprovision{{ '-minor' if activate_minor | bool else '' }}.json
+    target_minor: "{{ kubernetes_version.split('.')[:2] | join('.') }}"
+    previous_minor: "{{ kubernetes_version.split('.')[0] ~ '.' ~ (kubernetes_version.split('.')[1] | int - 1) }}"
+    keep_args: "{{ reprovision_keep_paths | map('quote') | join(' ') }}"
   tasks:
     - name: Require the rendered reprovision config
       ansible.builtin.stat:
@@ -29,30 +29,48 @@
         fail_msg: "{{ ignition_file }} is missing; run make config first."
         quiet: true
 
-    # The rendered sysupdate config names the inventory's minor. A node handed
-    # the next minor fetches a kubelet the API server may refuse.
-    - name: Read the API server version
-      ansible.builtin.raw: sudo kubectl --kubeconfig /etc/kubernetes/admin.conf version -o json
-      register: kubectl_version
-      changed_when: false
-      delegate_to: "{{ groups['control_plane'][0] }}"
-      run_once: true # noqa: run-once
+    - name: Require one node for minor activation
+      ansible.builtin.assert:
+        that: ansible_play_hosts_all | length == 1
+        fail_msg: "Activate each node separately with make kube-activate LIMIT=<node>."
+      when: activate_minor | bool
 
-    - name: Refuse a minor the cluster does not run yet
+    - name: Require an activation config for the staged release without a sysext download
       vars:
-        server: "{{ (kubectl_version.stdout | from_json).serverVersion.gitVersion }}"
+        storage: "{{ (lookup('file', ignition_file) | from_json).storage }}"
+        links: >-
+          {{ storage.links | selectattr('path', 'equalto', '/etc/extensions/kubernetes.raw') |
+             selectattr('overwrite', 'defined') | selectattr('overwrite', 'equalto', true) | map(attribute='target') | list }}
+        image: "/opt/extensions/kubernetes/kubernetes-{{ kubernetes_version }}-x86-64.raw"
+      ansible.builtin.assert:
+        that:
+          - links == [image]
+          - storage.files | selectattr('path', 'match', '^/opt/extensions/kubernetes/') | list | length == 0
+        fail_msg: "The activation config is stale; run make kube-stage with the target inventory."
+        quiet: true
+      when: activate_minor | bool
+
+    - name: Check live API server versions before changing the sysupdate pin
+      ansible.builtin.import_tasks: tasks/check_api_servers.yaml
+
+    - name: Check the active kubelet version
+      ansible.builtin.raw: /usr/bin/kubelet --version
+      register: active_kubelet
+      changed_when: false
+
+    - name: Refuse ordinary reprovision across minors or activation before all servers are upgraded
+      vars:
+        kubelet_minor: "{{ (active_kubelet.stdout | trim).split(' ')[-1].split('.')[:2] | join('.') }}"
+        same_minor: "{{ '^' ~ (target_minor | regex_escape) ~ '\\.[0-9]+$' }}"
       ansible.builtin.assert:
         that: >-
-          kubernetes_version.split('.')[:2] == server.split('.')[:2]
-          or (allow_minor | bool and kubernetes_version.split('.')[0] == server.split('.')[0]
-              and kubernetes_version.split('.')[1] | int == server.split('.')[1] | int + 1)
+          (activate_minor | bool and kubelet_minor == previous_minor and api_versions | unique == [kubernetes_version])
+          or (not activate_minor | bool and kubelet_minor == target_minor
+              and api_versions | reject('match', same_minor) | list | length == 0)
         fail_msg: >-
-          ansible/inventory.yaml names {{ kubernetes_version }}, the cluster runs
-          {{ server }}. A minor upgrade moves one minor and reprovisions node by
-          node with ALLOW_MINOR=1; see
-          docs/operations/upgrades.md#upgrading-a-minor-version-deliberately
+          Inventory={{ kubernetes_version }}, API servers={{ api_versions }}, {{ active_kubelet.stdout | trim }}.
+          See docs/operations/upgrades.md#upgrading-a-minor-version-deliberately.
         quiet: true
-      run_once: true # noqa: run-once
 
     # A control plane must read what every other one writes, and the others
     # what it will write; see docs/operations/encryption-key-rotation.md
@@ -87,18 +105,24 @@
       run_once: true # noqa: run-once
       when: groups['control_plane'] | intersect(ansible_play_hosts_all) | length > 0
 
-    # The reprovision config links no sysext: the node keeps the one it runs.
-    - name: Check the sysext the node runs is on its disk
+    - name: Check the current sysext is still on disk
       ansible.builtin.raw: test -e "$(readlink -f /etc/extensions/kubernetes.raw)"
       changed_when: false
-      when: not allow_minor | bool
+
+    - name: Verify the staged artifacts and place the image on disk before reset
+      ansible.builtin.raw: |
+        sudo /bin/bash -s -- prepare-activation {{ kubernetes_version | quote }} {{ kubernetes_sha256 | quote }} <<'KUBERNETES_ACTIVATE'
+        {{ lookup('file', '../files/kubernetes-minor.sh') }}
+        KUBERNETES_ACTIVATE
+      changed_when: true
+      when: activate_minor | bool
 
     # The same match flatcar-reset's initrd step makes, each entry also keeping
     # what is below it. Its own --preview-keep cannot unmount /etc on these
     # nodes and prints nothing.
     - name: Check the keep list covers the node's cluster state
       ansible.builtin.raw: >-
-        for p in {{ must_keep | map('quote') | join(' ') }}; do
+        for p in {{ reprovision_must_keep | map('quote') | join(' ') }}; do
         sudo test -e "$p" || continue; kept=;
         for e in {{ keep_args }}; do
         printf '%s\n' "$p" | grep -qxE -e "$e" -e "$e/.*" && kept=1;
@@ -140,6 +164,9 @@
         - name: Stage the reset under the lifecycle lock and request a reboot
           vars:
             stage: >-
+              for pending in /opt/homelab-kubernetes/*/upgrade-pending; do
+              if test -e "$pending"; then echo "Finish the interrupted kubeadm upgrade: $pending" >&2; exit 1; fi;
+              done;
               touch /run/homelab-reprovision-pending;
               flatcar-reset --ignition-file {{ (directory ~ '/node.ign') | quote }}
               --keep-machine-id --keep-paths {{ keep_args }};
