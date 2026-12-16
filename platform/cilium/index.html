@@ -2864,7 +2864,7 @@ to what; <a href="../../architecture/decisions/#cilium-as-cni-replacing-kube-pro
 </tr>
 <tr>
 <td><code>hubble.redact</code></td>
-<td>Every header except <code>User-Agent</code> and <code>Content-Type</code>, and the password of a basic-auth URL, is replaced before a flow leaves the agent, for the export file and Relay alike. L7 rules proxy requests that carry credentials: <code>X-Vault-Token</code>, bearer tokens, signed S3 requests, cookies. The method, path and query survive</td>
+<td>Before export or Relay, remove URL queries and passwords and redact headers except <code>User-Agent</code> and <code>Content-Type</code>. Signed URLs and callbacks carry credentials outside headers. The method and path remain; redaction affects telemetry, not policy matching</td>
 </tr>
 <tr>
 <td><code>hostFirewall.enabled: true</code></td>
