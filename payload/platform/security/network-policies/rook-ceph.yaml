@@ -102,6 +102,9 @@ spec:
         - matchExpressions:
             - key: cnpg.io/cluster
               operator: Exists
+            # Omitting the namespace selector limits this to rook-ceph.
+            - key: io.kubernetes.pod.namespace
+              operator: Exists
       toPorts:
         - ports:
             - port: "8443"
