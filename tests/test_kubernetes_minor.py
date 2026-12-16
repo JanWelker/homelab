@@ -139,6 +139,8 @@ def synthetic_cluster(tmp_path, monkeypatch):
         f"""#!/usr/bin/env python3
 import json
 import os
+import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -169,7 +171,12 @@ elif 'bash -s -- upgrade' in command:
 elif 'prepare-activation' in command:
     print('Fixture reached verified activation staging')
     sys.exit(78)
-elif not any(word in command for word in ('flock -n', 'upgrade-pending', 'readlink -f')):
+elif 'flock -n' in command:
+    script = shlex.split(command)[-1]
+    subprocess.run(['/bin/sh', '-n', '-c', script], check=True)
+    if 'for pending' in script:
+        (directory / 'checked-patch-guard').touch()
+elif not any(word in command for word in ('upgrade-pending', 'readlink -f')):
     sys.exit('Unexpected fixture command: ' + command)
 """,
     )
@@ -228,3 +235,9 @@ def test_mixed_api_versions_gate_order_and_activation(synthetic_cluster):
         result.stdout + result.stderr
     )
     assert (cluster / 'called').read_text().splitlines() == ['cp1', 'cp2', 'cp3', 'worker']
+
+
+def test_patch_upgrade_guard_is_valid_shell(synthetic_cluster):
+    run, cluster = synthetic_cluster
+    result = run('kube-upgrade.yaml', 'cp1')
+    assert (cluster / 'checked-patch-guard').exists(), result.stdout + result.stderr
