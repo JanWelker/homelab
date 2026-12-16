@@ -1,3 +1,5 @@
+"""Exercise the Kured maintenance query, recording rules and local query adapter."""
+
 import importlib.util
 import json
 import shutil
