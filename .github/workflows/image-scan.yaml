@@ -30,7 +30,7 @@ jobs:
 
       - name: Changed paths
         id: paths
-        uses: ./head/.github/actions/changed  # zizmor: ignore[self-repository] actionlint rejects $/
+        uses: ./base/.github/actions/changed  # zizmor: ignore[self-repository] actionlint rejects $/
         with:
           working-directory: head
           paths: |
@@ -53,4 +53,4 @@ jobs:
 
       - name: Scan changed images
         if: steps.paths.outputs.match == 'true'
-        run: uv run --locked --no-dev --project head python head/scripts/image-scan-diff.py base head
+        run: uv run --locked --no-dev --project base python base/scripts/image-scan-diff.py base head
