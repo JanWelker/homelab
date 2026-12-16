@@ -81,3 +81,34 @@ spec:
               reporting a failure, which CNPGWALArchivingFailing would catch.
               Two is the most seen in normal operation. Each segment is 16 MiB
               of the instance's volume until it is archived.
+        - alert: CNPGWALArchiveLowHeadroom
+          expr: |
+            (
+              (
+                max by (namespace, pod, persistentvolumeclaim) (
+                  kube_pod_spec_volumes_persistentvolumeclaims_info{volume="pg-wal"}
+                )
+                or on (namespace, pod)
+                max by (namespace, pod, persistentvolumeclaim) (
+                  kube_pod_spec_volumes_persistentvolumeclaims_info{volume="pgdata"}
+                )
+              )
+              * on (namespace, persistentvolumeclaim) group_left ()
+              (
+                min by (namespace, persistentvolumeclaim) (kubelet_volume_stats_available_bytes)
+                / max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_capacity_bytes)
+                < 0.15
+              )
+            )
+            and on (namespace, pod)
+            (cnpg_collector_pg_wal_archive_status{value="ready"} > 0)
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: >-
+              WAL is queueing with less than 15% volume free on {{ $labels.namespace }}/{{ $labels.pod }}
+            description: >-
+              PVC {{ $labels.persistentvolumeclaim }} stores unarchived WAL
+              and has little free space. Restore archiving or increase its
+              capacity before PostgreSQL stops accepting writes.
