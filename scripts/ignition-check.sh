@@ -56,14 +56,45 @@ ssh-keygen -q -t ed25519 -N "" -C ignition-check -f "$work/home/.ssh/id_ed25519"
 sysext="kubernetes-$kubernetes_version-x86-64.raw"
 touch "$work/join/http/$sysext" "$work/init/http/$sysext"
 
+# Model an existing cluster without reading any saved kubeconfig or credentials.
+vip=$(awk -F'"' '/^ *control_plane_vip:/{print $2; exit}' "$inventory")
+openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=ignition-check \
+  -keyout "$work/ca.key" -out "$work/ca.crt" 2>/dev/null
+pin=$(openssl pkey -in "$work/ca.key" -pubout -outform DER | shasum -a 256 | cut -d' ' -f1)
+cat > "$work/join/kubeconfig" <<EOF
+clusters:
+  - cluster:
+      server: https://$vip:6443
+      certificate-authority-data: $(openssl base64 -A -in "$work/ca.crt")
+EOF
+
+# A replacement gets a new MAC menu, without inheriting an obsolete arm.
+pxe="$work/join/tftp/pxelinux.cfg"
+mkdir -p "$pxe"
+obsolete="$pxe/01-02-00-00-00-00-00"
+printf 'DEFAULT install\n' > "$obsolete"
+printf 'DEFAULT localboot\n' > "$pxe/default"
+
 playbook() {
   (cd "$repo" && PATH="$work/bin:$PATH" uv run env HOME="$work/home" \
     ansible-playbook -i ansible/inventory.yaml ansible/playbooks/config.yaml \
     --skip-tags renew_join_credentials "$@")
 }
 
-echo "== Rendering every host, as make config does"
-playbook -e "output_dir=$work/join"
+echo "== Rendering every host for an existing cluster"
+playbook -e "output_dir=$work/join" -e bootstrap_cluster=false
+test ! -e "$obsolete"
+grep -qx 'DEFAULT localboot' "$pxe/default"
+if grep -l '^DEFAULT install$' "$pxe"/01-*; then
+  echo "ERROR: a generated PXE menu inherited an obsolete arm" >&2
+  exit 1
+fi
+
+echo "== Existing-cluster Ignition joins pin the generated CA"
+for config in "$work"/join/http/ignition-*.json; do
+  case "$config" in *-install.json) continue ;; esac
+  grep -q -- "--discovery-token-ca-cert-hash=sha256:$pin" "$config"
+done
 
 # The first control plane renders differently while bootstrap_cluster is true:
 # it runs kubeadm init. Same credentials, so known_hosts still resolves.

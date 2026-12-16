@@ -5,7 +5,8 @@
   gather_facts: false
   vars:
     output_dir: "{{ playbook_dir }}/../../output"
-    pxe_menu: "{{ output_dir }}/tftp/pxelinux.cfg/01-{{ mac_address | replace(':', '-') }}"
+    pxe_dir: "{{ output_dir }}/tftp/pxelinux.cfg"
+    pxe_menu: "{{ pxe_dir }}/01-{{ mac_address | replace(':', '-') }}"
     # One Ignition config per environment. The node config goes first: the
     # installer config pins its sha512. The reprovision one is for flatcar-reset
     # and never served; see docs/operations/nodes.md#reprovisioning-a-node
@@ -102,7 +103,7 @@
         - "{{ output_dir }}"
         - "{{ output_dir }}/http"
         - "{{ output_dir }}/tftp"
-        - "{{ output_dir }}/tftp/pxelinux.cfg"
+        - "{{ pxe_dir }}"
         - "{{ output_dir }}/router"
 
     # The router side of payload/platform/cilium/bgp.yaml, ready to paste after a firmware reset.
@@ -224,7 +225,7 @@
         loop_var: config
         label: "{{ inventory_hostname }}{{ config.suffix }}"
 
-    # Keeps the DEFAULT install that make reinstall armed.
+    # Keep an existing default only for the same host on this MAC.
     - name: Check for an existing PXE menu
       ansible.builtin.stat:
         path: "{{ pxe_menu }}"
@@ -232,14 +233,38 @@
 
     - name: Keep the existing PXE default
       ansible.builtin.set_fact:
-        pxe_default: "{{ lookup('file', pxe_menu) | regex_search('(?m)^DEFAULT (\\S+)$', '\\1') | default(['localboot'], true) | first }}"
-      when: pxe_default is not defined and pxe_menu_stat.stat.exists
+        pxe_default: "{{ existing_menu | regex_search('(?m)^DEFAULT (\\S+)$', '\\1') | default(['localboot'], true) | first }}"
+      vars:
+        existing_menu: "{{ lookup('file', pxe_menu) }}"
+      when:
+        - pxe_default is not defined
+        - pxe_menu_stat.stat.exists
+        - existing_menu is search('/ignition-' ~ (inventory_hostname | regex_escape) ~ '-install\.json(?:\s|$)')
 
     - name: Generate PXE Config
       ansible.builtin.template:
         src: "{{ playbook_dir }}/../templates/pxe_config.j2" # noqa: no-relative-paths
         dest: "{{ pxe_menu }}"
         mode: "0755"
+
+    - name: Find generated MAC menus
+      ansible.builtin.find:
+        paths: "{{ pxe_dir }}"
+        patterns: '01-[0-9a-fA-F]{2}(?:-[0-9a-fA-F]{2}){5}'
+        use_regex: true
+      register: mac_menus
+      run_once: true # noqa: run-once
+
+    - name: Remove obsolete MAC menus
+      ansible.builtin.file:
+        path: "{{ pxe_dir }}/{{ item }}"
+        state: absent
+      vars:
+        inventory_menus: >-
+          {{ groups['k8s_nodes'] | map('extract', hostvars, 'mac_address')
+             | map('replace', ':', '-') | map('regex_replace', '^', '01-') | list }}
+      loop: "{{ mac_menus.files | map(attribute='path') | map('basename') | difference(inventory_menus) | sort }}"
+      run_once: true # noqa: run-once
 
 # The provisioning token expires 24h after kubeadm init, and the uploaded
 # control-plane certificates after 2h. Re-create both with the values baked
