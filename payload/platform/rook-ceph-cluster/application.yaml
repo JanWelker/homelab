@@ -249,3 +249,6 @@ spec:
     syncOptions:
       - CreateNamespace=true
       - ServerSideApply=true
+      # The chart cannot annotate the pool and object store individually.
+      - Prune=confirm
+      - Delete=false

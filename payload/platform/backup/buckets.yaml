@@ -8,6 +8,7 @@ metadata:
   name: offsite-bucket
   namespace: backup
   annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
     homelab.wlkr.ch/backup-exempt: "It is the backup TrueNAS pulls"
 spec:
   bucketName: offsite

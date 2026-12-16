@@ -17,7 +17,7 @@ is enforced now; [Rollout](#rollout) is how new network policies get there.
 | Depends on | [Cilium](cilium.md) to enforce the network policies |
 | If it is down | Nothing at the time; the labels and policies stay applied and only stop being corrected |
 | Health check | See [Health check](#health-check) |
-| Pruning | Enabled, except for the Namespaces: each carries `argocd.argoproj.io/sync-options: Prune=false`, because pruning a Namespace deletes everything inside it, PVCs included. |
+| Retention | Namespaces are retained on prune and Application deletion; see [GitOps Strategy](../architecture/gitops.md#retiring-platform-applications). |
 | Files | [`payload/platform/security/`](https://github.com/JanWelker/homelab/tree/main/payload/platform/security), the network policies one file per namespace under `network-policies/` — see [Components](index.md#components) |
 
 ## Configuration

@@ -7,8 +7,6 @@ metadata:
   annotations:
     argocd.argoproj.io/manifest-generate-paths: .
     link.argocd.argoproj.io/external-link: https://monitoring.infra.k8s.wlkr.ch
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
 spec:
   project: infra
   sources:
@@ -115,6 +113,8 @@ spec:
             persistence:
               enabled: true
               type: pvc
+              annotations:
+                argocd.argoproj.io/sync-options: Prune=false,Delete=false
               storageClassName: rook-ceph-block
               accessModes:
                 - ReadWriteOnce
@@ -152,6 +152,8 @@ spec:
                           value: "strict-origin-when-cross-origin"
 
           prometheus:
+            annotations:
+              argocd.argoproj.io/sync-options: Prune=false,Delete=false
             serviceAccount:
               # The control-plane monitors read the pod's projected token
               # instead; see docs/platform/monitoring.md#scrape-targets
@@ -226,6 +228,8 @@ spec:
                   memory: 8Gi
 
           alertmanager:
+            annotations:
+              argocd.argoproj.io/sync-options: Prune=false,Delete=false
             # Nothing binds Alertmanager to RBAC; the token is only exposure.
             serviceAccount:
               automountServiceAccountToken: false
