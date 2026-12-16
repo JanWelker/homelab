@@ -164,6 +164,8 @@ spec:
               # docs/platform/monitoring.md#scrape-targets
               scrapeClasses:
                 - name: plain-http
+              arbitraryFSAccessThroughSMs:
+                deny: true
               # Alert "Source" links in mails, see docs/platform/monitoring.md#alerting
               externalUrl: https://prometheus.infra.k8s.wlkr.ch
               # `{}` alone still filters by release, see docs/platform/monitoring.md
@@ -299,6 +301,10 @@ spec:
               scheme: http
               scrapeClass: plain-http
 
+          coreDns:
+            serviceMonitor:
+              scrapeClass: plain-http
+
           # No kube-proxy: Cilium replaces it.
           kubeProxy:
             enabled: false
@@ -346,6 +352,8 @@ spec:
 
           kube-state-metrics:
             priorityClassName: observability
+            collectorsExclude:
+              - secrets
             resources:
               requests:
                 cpu: 10m
@@ -443,6 +451,8 @@ spec:
         # valuesObject drops nulls; the chart's default token Secret is not created.
         parameters:
           - name: kubeEtcd.serviceMonitor.authorization
+            value: "null"
+          - name: coreDns.serviceMonitor.authorization
             value: "null"
     - repoURL: https://github.com/JanWelker/homelab.git
       targetRevision: HEAD

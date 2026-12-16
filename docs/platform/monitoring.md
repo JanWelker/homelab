@@ -79,13 +79,12 @@ Another provider is `smtp_smarthost` in the template and the three values.
 
 ### Scrape targets
 
-Every `ServiceMonitor` and `PodMonitor` in every namespace, through the five
-`*SelectorNilUsesHelmValues: false` settings: the chart treats an empty
-selector as unset and renders `release: kube-prometheus-stack` in its place,
-which limits Prometheus to its own targets. `ScrapeConfig` and `Probe` load
-from `monitoring` only, as a workload could aim them anywhere Prometheus
-reaches. `enforcedNamespaceLabel` stays off: several monitors rely on
-`honorLabels`.
+`*SelectorNilUsesHelmValues: false` discovers monitors across namespaces.
+Workloads target their own namespace without credential-bearing scrape classes
+or filesystem access. Only `monitoring` supplies `ScrapeConfig` and `Probe`.
+Keep `honorLabels` for the two-namespace Secret collector feeding
+`CiliumGatewayCertificatesMissing`; the general collector cannot list Secrets.
+CoreDNS and etcd use `plain-http`.
 
 `PrometheusRule`s load only from the namespaces the `apps` project cannot
 deploy to, matched on the `kubernetes.io/metadata.name` label the API server
