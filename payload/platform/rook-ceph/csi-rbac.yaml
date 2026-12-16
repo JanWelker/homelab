@@ -1,6 +1,6 @@
 ---
 # Vendored RBD half of ceph-csi-operator v1.1.0 deploy/multifile/csi-rbac.yaml,
-# with the node plugin's Secret and token access cut to what RBD without
+# with both plugins' Secret and token access cut to what RBD without
 # encryption reads.
 # Refresh: see docs/platform/rook-ceph.md#csi-driver
 ---
@@ -22,6 +22,15 @@ metadata:
   name: rbd-ctrlplugin-r
   namespace: rook-ceph
 rules:
+  # The storage and snapshot classes both use this local Secret.
+  - apiGroups:
+      - ''
+    resources:
+      - secrets
+    resourceNames:
+      - rook-csi-rbd-provisioner
+    verbs:
+      - get
   - apiGroups:
       - coordination.k8s.io
     resources:
@@ -116,14 +125,6 @@ kind: ClusterRole
 metadata:
   name: rook-ceph-rbd-ctrlplugin-cr
 rules:
-  - apiGroups:
-      - ''
-    resources:
-      - secrets
-    verbs:
-      - get
-      - list
-      - watch
   - apiGroups:
       - ''
     resources:
@@ -240,18 +241,6 @@ rules:
       - configmaps
     verbs:
       - get
-  - apiGroups:
-      - ''
-    resources:
-      - serviceaccounts
-    verbs:
-      - get
-  - apiGroups:
-      - ''
-    resources:
-      - serviceaccounts/token
-    verbs:
-      - create
   - apiGroups:
       - groupsnapshot.storage.k8s.io
     resources:
