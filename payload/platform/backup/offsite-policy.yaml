@@ -100,8 +100,9 @@ spec:
                   API=https://kubernetes.default.svc
                   CLAIM="$API/apis/objectbucket.io/v1alpha1/namespaces/backup/objectbucketclaims/offsite-bucket"
                   api() {
-                    curl -fsS --cacert "$SA/ca.crt" \
-                      -H "Authorization: Bearer $(cat "$SA/token")" "$@"
+                    # Read the header separately: PATCH streams its body on stdin.
+                    curl -fsS --cacert "$SA/ca.crt" -H @/dev/fd/3 "$@" \
+                      3<<<"Authorization: Bearer $(cat "$SA/token")"
                   }
 
                   # Every user RGW has created once (status.info outlives a

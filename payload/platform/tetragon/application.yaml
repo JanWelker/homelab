@@ -41,6 +41,7 @@ spec:
 
             # Secrets on a command line stay out of Loki; see docs/platform/tetragon.md#configuration
             redactionFilters: |
+              {"redact": ["(?i)authorization:\\s*bearer\\s+([^\\s\"']+)"], "redact_str": "<redacted:bearer>"}
               {"redact": ["--password(?:\\s+|=)(\\S*)"], "redact_str": "<redacted:password>"}
               {"redact": ["(?i)--private[-_]?key(?:\\s+|=)(\\S+)"], "redact_str": "<redacted:private-key>"}
               {"redact": ["(?i)[a-z][a-z0-9+.-]*://[^\\s:/@]*:([^\\s@/]+)@"], "redact_str": "<redacted:url-credential>"}
