@@ -4,11 +4,9 @@ description: "Gateway API resources: the apps and infra Gateways, HTTP to HTTPS 
 
 # Gateway API
 
-The [Kubernetes Gateway API](https://gateway-api.sigs.k8s.io/), implemented by
-Cilium for load balancing and TLS termination, is
-[used instead of Ingress](../architecture/decisions.md#gateway-api-not-ingress)
-for its split in ownership: the cluster owns the `Gateway` — addresses,
-certificates, ports — and each app its `HTTPRoute`.
+[Gateway API](https://gateway-api.sigs.k8s.io/) separates the cluster's
+`Gateway` (addresses, certificates and ports) from each app's `HTTPRoute`.
+Cilium implements it for [load balancing and TLS termination](../architecture/decisions.md#gateway-api-not-ingress).
 
 ## At a glance
 
@@ -22,11 +20,8 @@ certificates, ports — and each app its `HTTPRoute`.
 
 ## Configuration
 
-Two Gateways in `kube-system`, defined in `gateways.yaml`, each with an
-address from its own Cilium pool, announced over L2 and BGP
-([Cilium](cilium.md#configuration)). `apps-gateway` serves user-facing
-workloads under the router's public address; `infra-gateway` serves the
-platform UIs, LAN only. A route names a listener by `sectionName`:
+`gateways.yaml` defines `apps-gateway` for public workloads and `infra-gateway`
+for LAN-only platform UIs. Routes select listeners by `sectionName`:
 
 | Gateway | Listener | Hostnames | Certificate |
 | --- | --- | --- | --- |
@@ -35,57 +30,44 @@ platform UIs, LAN only. A route names a listener by `sectionName`:
 | `apps-gateway` | `ssh` | `*.ssh.wlkr.ch`, passthrough; see [SSH listener](#ssh-listener) | None here |
 | `infra-gateway` | `https` | `*.infra.k8s.wlkr.ch` | `infra-gateway-tls` |
 
-A listener pins one hostname pattern and a wildcard certificate covers one
-zone, so a new domain is three files, never a name added to an existing
-listener:
+For a new domain, add:
 
 1. A `Certificate` in `payload/platform/certificates/certificates.yaml`.
 2. An HTTPS listener in `gateways.yaml` referencing it.
 3. The zone in external-dns's `domainFilters`; see
    [external-dns](external-dns.md#configuration).
 
-The HTTPS listeners terminate TLS with cert-manager's wildcard certificates, so a new
-hostname needs no certificate of its own and nothing to renew. Each HTTPS
-listener pins its hostname pattern, so a route can only claim a name inside
-its Gateway's tree. Port 80 and `infra-gateway` admit named namespaces only; port 80 exists for
-the rule in `http-redirect.yaml`. `apps-gateway` carries the annotation that makes
-[external-dns](external-dns.md#configuration) publish the router's public
-address instead of the Gateway's LAN one; the router forwards ports 80 and
-443 to that LAN address.
+HTTPS listeners use cert-manager wildcards, so covered hosts need no individual
+certificate. Port 80 and `infra-gateway` admit named namespaces only;
+`http-redirect.yaml` owns the redirect. The `apps-gateway` annotation tells
+[external-dns](external-dns.md#configuration) to publish the router's public
+address, which forwards ports 80 and 443 to the Gateway.
 
-`payload/platform/cilium/rbac-gateway-fix.yaml` grants the operator read
-access to Ingresses and IngressClasses: its Gateway API controller lists them
-too, and the chart grants that only with the Ingress controller enabled.
-Retry removing it on a chart major.
+`payload/platform/cilium/rbac-gateway-fix.yaml` supplies Ingress and IngressClass
+read access missing with the Ingress controller disabled. Retry removing it
+on a chart major.
 
 ### Backend protocol
 
-Envoy speaks HTTP/1.1 to every backend unless the Service port says
-otherwise: Cilium's `gatewayAPI.enableAppProtocol` makes it honour
-`appProtocol: kubernetes.io/h2c` and open HTTP/2 cleartext instead. A
-`GRPCRoute` needs that, because the Gateway translates gRPC-web into native
-gRPC, which only an HTTP/2 backend answers; Argo CD's `http2` port is the one
-user, see [Argo CD → CLI access](argocd.md#cli-access).
+`gatewayAPI.enableAppProtocol` lets Envoy use h2c instead of HTTP/1.1 for
+Service ports declaring `appProtocol: kubernetes.io/h2c`. The Gateway
+translates gRPC-web to native gRPC for the [Argo CD CLI](argocd.md#cli-access)
+`GRPCRoute`.
 
-The CRDs arrive twice from one tag: `make install-cilium` applies the release
-bundle `standard-install.yaml` before ArgoCD exists, and the
-`gateway-api-crds` Application applies `config/crd/standard`, the directory
-that bundle is generated from. The Makefile reads the tag out of the
-Application, so the two cannot drift apart.
+`make install-cilium` applies `standard-install.yaml` before Argo CD starts.
+It reads the tag from `gateway-api-crds`, which applies `config/crd/standard`.
 
 ### SSH listener
 
-The in-cluster Claude Code agents are reached over SSH in TLS on
-port 443, the only port the router forwards to `apps-gateway`. Each
-chart ships a `TLSRoute` for `<session>.ssh.wlkr.ch` pointing at its SSH
-Service.
+Each agent chart ships a `TLSRoute` for `<session>.ssh.wlkr.ch`, carrying SSH
+over TLS on port 443.
 
 | Setting | Why |
 | --- | --- |
-| `mode: Passthrough` | Cilium rejects a `TLS` listener in `Terminate` mode: the listener goes `Accepted=False` with "Using TLSRoute with TLS.mode Terminate is unsupported", and no route attaches. The Gateway forwards the stream by SNI and the agent pod ends the TLS with its own certificate |
-| No `Certificate` here | A Secret cannot be referenced across namespaces, and a passthrough listener has no use for one. The chart requests one per session from `letsencrypt-prod` in the agent's namespace |
-| `allowedRoutes.kinds: TLSRoute` | The listener serves nothing else, and `HTTPRoute`s cannot attach to it by accident |
-| `TLSRoute` `v1` | Installed in the standard channel of the Gateway API CRDs; `v1alpha2` is no longer served. After the CRDs change, restart `cilium-operator` ([why](cilium.md#pitfalls)) |
+| `mode: Passthrough` | Cilium rejects `TLSRoute` with `Terminate`; passthrough forwards by SNI |
+| Certificate in the session namespace | The pod terminates TLS using its `letsencrypt-prod` certificate |
+| `allowedRoutes.kinds: TLSRoute` | Rejects accidental `HTTPRoute` attachments |
+| `TLSRoute` `v1` | Standard CRD; replaces unserved `v1alpha2`. Restart `cilium-operator` after CRD changes ([why](cilium.md#pitfalls)) |
 
 DNS needs no record by hand: [external-dns](external-dns.md#configuration)
 reads the `TLSRoute` hostnames and publishes the router's public address, as
@@ -144,8 +126,7 @@ A platform route uses `infra-gateway` and always carries the security headers as
 
 ## Health check
 
-Expect `http=1` (redirect only) on both. See
-[Gateway continuity](../operations/gateway-continuity.md) for rollout probes.
+Expect `http=1` (redirect only) on both.
 
 ```bash
 for gw in apps-gateway infra-gateway; do
@@ -153,6 +134,46 @@ for gw in apps-gateway infra-gateway; do
     -o jsonpath='{.metadata.name}: {range .status.listeners[*]}{.name}={.attachedRoutes} {end}{"\n"}'
 done
 ```
+
+### Envoy rollout checks
+
+[Cilium sends Gateway traffic to local Envoy][local-envoy]. With
+`externalTrafficPolicy: Cluster`, [BGP can keep advertising][bgp-policy];
+`Local` is [incompatible with L2 announcements][l2-policy], and its Gateway
+health-check port does not measure Envoy readiness.
+
+1. In an isolated lab matching the pinned chart and speaker topology, check
+   Service VIPs, policies, DaemonSet strategies, L2 leases and router next
+   hops. Agree the observation window, maximum loss and recovery time per
+   Gateway and path.
+2. With synchronized clocks, sample both VIPs from on-link and BGP-routed
+   clients, from baseline through recovery. Use stable, unauthenticated
+   `200` routes. The sampler preserves hostname and TLS verification while
+   bypassing DNS and proxies.
+
+    ```bash
+    python3 scripts/probe-gateway.py "$HOST" "$VIP" /healthz --seconds 120 > "$GATEWAY-$PATH_LABEL.csv"
+    ```
+
+3. Restart one lab Envoy at a time: each current L2 holder, then a BGP
+   advertising node. Confirm ingress with neighbor MACs and router flow/next-hop
+   evidence (CSV timestamps and source ports when available). If ECMP misses
+   the target, rerun with lab routing selecting it. Log restart, lease/route
+   changes and replacement readiness; restore baseline before continuing.
+4. Record failed/total probes (non-200 or curl error), longest failure window
+   and time from restart to sustained success in [#2125][rollout-issue].
+   Note whether traffic moved or the same proxy recovered. If traffic still
+   reaches unavailable Envoy, gate rollout on readiness or tested route
+   withdrawal, then repeat. Measure speaker loss separately from proxy restart.
+
+Public listener hybrid TLS remains gated on stable Cilium 1.21 and Renovate
+([#1919][hybrid-tls]).
+
+[local-envoy]: https://docs.cilium.io/en/v1.20/network/servicemesh/gateway-api/gateway-api/#externaltrafficpolicy-for-loadbalancer-or-nodeport-services
+[bgp-policy]: https://docs.cilium.io/en/v1.20/network/bgp-control-plane/bgp-control-plane-configuration/#externaltrafficpolicy-internaltrafficpolicy
+[l2-policy]: https://docs.cilium.io/en/v1.20/network/l2-announcements/#limitations
+[rollout-issue]: https://github.com/JanWelker/homelab/issues/2125
+[hybrid-tls]: https://github.com/JanWelker/homelab/issues/1919
 
 ## Pitfalls
 
