@@ -99,7 +99,7 @@ The operator chart's ceph-csi-operator subchart deploys the RBD driver only once
    ```
 2. Keep only the rbd documents (CephFS, NFS and NVMe-oF are not enabled).
 3. Re-indent the sequences for yamllint and prefix the cluster-scoped names.
-4. Cut the nodeplugin ClusterRole back: drop `secrets`, `serviceaccounts` and `serviceaccounts/token`, and keep `get` on the `rook-csi-rbd-node` and `rook-csi-rbd-provisioner` Secrets in the `rbd-nodeplugin-r` Role. Its token sits on every node; upstream's grants serve only the encryption KMS providers, which nothing here uses, and minting any ServiceAccount's token is cluster-admin.
+4. Drop `secrets`, `serviceaccounts` and `serviceaccounts/token` from both plugin ClusterRoles. Only KMS integrations need those grants. Keep named Secret reads in the namespace Roles: the provisioner for both plugins, the node key only for the node plugin.
 
 ### cephx keys stay on aes
 
