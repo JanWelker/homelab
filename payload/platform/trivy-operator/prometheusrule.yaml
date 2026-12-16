@@ -14,15 +14,15 @@ spec:
         # A rejected report leaves no object and no metric; see docs/platform/trivy-operator.md#alerting
         - alert: TrivyContainerNotScanned
           expr: |
-            count by (namespace, container) (
-              kube_pod_container_info
-              * on (namespace, pod) group_left ()
-              (max by (namespace, pod) (kube_pod_status_phase{phase="Running"} == 1))
+            count by (namespace, container, image_digest) (
+              label_replace(
+                (kube_pod_container_info or kube_pod_init_container_info)
+                and on (namespace, pod) (kube_pod_status_phase{phase="Running"} == 1),
+                "image_digest", "$1", "image_id", ".*(sha256:[a-f0-9]{64})$"
+              )
             )
-            unless on (namespace, container)
-            count by (namespace, container) (
-              label_replace(trivy_image_info, "container", "$1", "container_name", "(.+)")
-            )
+            unless on (namespace, container, image_digest)
+            label_replace(trivy_image_info{image_digest!=""}, "container", "$1", "container_name", "(.+)")
             # No reports is not the same as no metrics: a failed scrape is TargetDown.
             and on () (max(up{job="trivy-operator"}) == 1)
           # Several times a full sweep, so only a lasting gap fires.
@@ -34,13 +34,21 @@ spec:
               Container {{ $labels.namespace }}/{{ $labels.container }} has no
               vulnerability report
             description: >-
-              Trivy Operator has no VulnerabilityReport for container
-              {{ $labels.container }} in namespace {{ $labels.namespace }},
-              which is running. This is not the same as a clean image: a
-              rejected report is never created, so it looks identical to one
-              with no findings. Check the operator log for a ResourceExhausted
-              write rejection, which means the report exceeded the 2 MiB API
-              server limit.
+              No matching report for {{ $labels.image_digest }}. Check index
+              versus platform digest, tag drift, then scanner errors and report size.
+        - alert: TrivyNodeAssessmentStale
+          expr: |
+            max by (node) (kube_node_info)
+            unless on (node)
+            (time() - max by (node) (trivy_node_assessment_created_seconds) < 30 * 86400)
+          for: 2h
+          labels:
+            severity: warning
+          annotations:
+            summary: No recent node assessment object for {{ $labels.node }}
+            description: >-
+              Check node-collector and the node's ClusterInfraAssessmentReport.
+              Creation time measures object age, not an in-place rescan.
     # "New" is against two days ago, past a report rebuild; see docs/platform/trivy-operator.md#alerting
     - name: trivy-operator.findings
       rules:

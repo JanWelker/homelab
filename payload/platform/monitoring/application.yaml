@@ -368,6 +368,9 @@ spec:
             # their component. See docs/platform/monitoring.md#scrape-targets
             rbac:
               extraRules:
+                - apiGroups: ["aquasecurity.github.io"]
+                  resources: ["clusterinfraassessmentreports"]
+                  verbs: ["list", "watch"]
                 - apiGroups: ["barmancloud.cnpg.io"]
                   resources: ["objectstores"]
                   verbs: ["list", "watch"]
@@ -380,6 +383,20 @@ spec:
                 kind: CustomResourceStateMetrics
                 spec:
                   resources:
+                    - groupVersionKind:
+                        group: aquasecurity.github.io
+                        version: v1alpha1
+                        kind: ClusterInfraAssessmentReport
+                      metricNamePrefix: trivy_node_assessment
+                      labelsFromPath:
+                        node: [metadata, labels, "trivy-operator.resource.name"]
+                      metrics:
+                        - name: created_seconds
+                          help: Creation timestamp of the node assessment object
+                          each:
+                            type: Gauge
+                            gauge:
+                              path: [metadata, creationTimestamp]
                     # The Cluster's own backup fields stay empty under the plugin;
                     # see docs/platform/cloudnative-pg.md#health-check
                     - groupVersionKind:
