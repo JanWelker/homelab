@@ -17,11 +17,12 @@ spec:
     - ghcr.io/janwelker/charts
     - ghcr.io/somuch-cloud/charts
   # Every platform namespace is denied here; see docs/development/add-platform-component.md
-  # authentik is not denied here; the authentik-foreign-objects admission policy refuses this project there.
   destinations:
     - namespace: "*"
       server: https://kubernetes.default.svc
     - namespace: "!argocd"
+      server: https://kubernetes.default.svc
+    - namespace: "!authentik"
       server: https://kubernetes.default.svc
     - namespace: "!kube-system"
       server: https://kubernetes.default.svc
@@ -75,6 +76,47 @@ spec:
     # The agent sessions, which only the sessions project reaches.
     - namespace: "!claude-*"
       server: https://kubernetes.default.svc
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: ConfigMap
+    - group: ""
+      kind: PersistentVolumeClaim
+    - group: ""
+      kind: Service
+    - group: ""
+      kind: ServiceAccount
+    - group: apps
+      kind: Deployment
+    - group: batch
+      kind: CronJob
+    - group: batch
+      kind: Job
+    - group: barmancloud.cnpg.io
+      kind: ObjectStore
+    - group: ceph.rook.io
+      kind: CephObjectStoreUser
+    - group: cilium.io
+      kind: CiliumNetworkPolicy
+    - group: external-secrets.io
+      kind: ExternalSecret
+    - group: external-secrets.io
+      kind: PushSecret
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+    - group: generators.external-secrets.io
+      kind: Password
+    - group: generators.external-secrets.io
+      kind: UUID
+    - group: monitoring.coreos.com
+      kind: PodMonitor
+    - group: monitoring.coreos.com
+      kind: ServiceMonitor
+    - group: policy
+      kind: PodDisruptionBudget
+    - group: postgresql.cnpg.io
+      kind: Cluster
+    - group: postgresql.cnpg.io
+      kind: ScheduledBackup
   # What the workloads demonstrably need at cluster scope: their namespaces.
   clusterResourceWhitelist:
     - group: ""
