@@ -38,6 +38,7 @@ jobs:
             ansible/inventory.yaml
             scripts/render-charts.py
             scripts/server-dry-run.py
+            scripts/admission_contracts.py
             tests/test_conventions.py
             .github/workflows/server-dry-run.yaml
             .github/actions/changed/**
@@ -91,4 +92,4 @@ jobs:
       # Both report, whichever fails first.
       - name: Dry run
         if: steps.paths.outputs.match == 'true' && (!cancelled() && steps.render.outcome == 'success')
-        run: uv run --locked --no-dev python scripts/server-dry-run.py "$RUNNER_TEMP/rendered"
+        run: uv run --locked --no-dev python scripts/server-dry-run.py --check-contracts "$RUNNER_TEMP/rendered"
