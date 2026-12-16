@@ -73,6 +73,7 @@ pxe="$work/join/tftp/pxelinux.cfg"
 mkdir -p "$pxe"
 obsolete="$pxe/01-02-00-00-00-00-00"
 printf 'DEFAULT install\n' > "$obsolete"
+printf 'saved\n' > "$obsolete.bak"
 printf 'DEFAULT localboot\n' > "$pxe/default"
 
 playbook() {
@@ -84,6 +85,7 @@ playbook() {
 echo "== Rendering every host for an existing cluster"
 playbook -e "output_dir=$work/join" -e bootstrap_cluster=false
 test ! -e "$obsolete"
+grep -qx 'saved' "$obsolete.bak"
 grep -qx 'DEFAULT localboot' "$pxe/default"
 if grep -l '^DEFAULT install$' "$pxe"/01-*; then
   echo "ERROR: a generated PXE menu inherited an obsolete arm" >&2

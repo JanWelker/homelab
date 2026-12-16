@@ -250,7 +250,7 @@
     - name: Find generated MAC menus
       ansible.builtin.find:
         paths: "{{ pxe_dir }}"
-        patterns: '01-[0-9a-fA-F]{2}(?:-[0-9a-fA-F]{2}){5}'
+        patterns: '^01-[0-9a-fA-F]{2}(?:-[0-9a-fA-F]{2}){5}$'
         use_regex: true
       register: mac_menus
       run_once: true # noqa: run-once
