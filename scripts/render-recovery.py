@@ -232,6 +232,7 @@ def main():
         )
     except (
         KeyError,
+        OSError,
         TypeError,
         ValueError,
         subprocess.CalledProcessError,
