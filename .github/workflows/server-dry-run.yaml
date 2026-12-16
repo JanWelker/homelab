@@ -36,6 +36,10 @@ jobs:
           paths: |
             payload/**
             ansible/inventory.yaml
+            scripts/application-inventory.py
+            scripts/applicationset-inventory.go
+            tests/test_application_inventory.py
+            .github/application-retirements.yaml
             scripts/render-charts.py
             scripts/server-dry-run.py
             scripts/admission_contracts.py
@@ -65,6 +69,24 @@ jobs:
           curl -fsSL --retry 5 --retry-all-errors "https://get.helm.sh/$helm.sha256sum" | sha256sum -c
           tar -xzf "$helm" --strip-components=1 linux-amd64/helm
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Check Application inventory
+        if: steps.paths.outputs.match == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+          CHECK_APPLICATIONSET: "1"
+        run: |
+          git fetch --no-tags --depth 1 origin "$BASE_SHA"
+          git worktree add --detach "$RUNNER_TEMP/inventory-base" "$BASE_SHA"
+          git clone --depth 1 https://github.com/JanWelker/homelab-apps.git "$RUNNER_TEMP/inventory-apps"
+          uv run --locked scripts/application-inventory.py \
+            --base "$RUNNER_TEMP/inventory-base" --workloads "$RUNNER_TEMP/inventory-apps"
+          sudo apt-get update
+          mkdir "$RUNNER_TEMP/promtool" && cd "$RUNNER_TEMP/promtool"
+          apt-get download prometheus
+          dpkg-deb -x prometheus_*.deb .
+          cd "$GITHUB_WORKSPACE"
+          PATH="$RUNNER_TEMP/promtool/usr/bin:$PATH" uv run --locked pytest -q tests/test_application_inventory.py
 
       - name: Start the cluster
         if: steps.paths.outputs.match == 'true'

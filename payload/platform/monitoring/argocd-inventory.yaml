@@ -1,0 +1,162 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-expected-inventory
+  namespace: monitoring
+data:
+  sources.yaml: |
+    platform:
+      repo: https://github.com/JanWelker/homelab.git
+      paths:
+        - payload/platform/*/application.yaml
+        - payload/argocd/application.yaml
+        - payload/workloads/application.yaml
+    apps:
+      repo: https://github.com/JanWelker/homelab-apps.git
+      paths:
+        - "*/application.yaml"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: argocd-expected-inventory
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-expected-inventory
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: argocd-expected-inventory
+    spec:
+      automountServiceAccountToken: false
+      priorityClassName: observability
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: inventory
+          image: docker.io/alpine/k8s:1.37.4@sha256:cab28545efcaa712d0493994d01040683f625ee4db65aa43c37d8e666a65a887
+          command: ["python3", "-c"]
+          args:
+            - |
+              import json
+              import re
+              import subprocess
+              import threading
+              import time
+              from http.server import BaseHTTPRequestHandler, HTTPServer
+              from pathlib import Path
+
+              def run(*args, **kwargs):
+                  return subprocess.check_output(args, text=True, timeout=90, **kwargs)
+
+              def read_yaml(path):
+                  return json.loads(run("yq", "-o=json", ".", path))
+
+              def inventory(sources, cache=Path("/cache")):
+                  expected = set()
+                  for owner, source in sources.items():
+                      checkout = cache / owner
+                      if not (checkout / ".git").is_dir():
+                          run("git", "init", "--quiet", checkout)
+                      run("git", "fetch", "--quiet", "--depth=1", source["repo"], "HEAD", cwd=checkout)
+                      run("git", "checkout", "--quiet", "--detach", "FETCH_HEAD", cwd=checkout)
+                      for pattern in source["paths"]:
+                          paths = list(checkout.glob(pattern))
+                          if not paths:
+                              raise ValueError(f"{owner}: {pattern!r} matched no files")
+                          for path in paths:
+                              app = read_yaml(path)
+                              if app["kind"] != "Application":
+                                  raise ValueError(f"{path}: expected an Application")
+                              identity = tuple(app["metadata"][key] for key in ("namespace", "name"))
+                              if not all(re.fullmatch(r"[a-z0-9][a-z0-9.-]*", part) for part in identity):
+                                  raise ValueError(f"{path}: invalid Application identity")
+                              if identity in expected:
+                                  raise ValueError(f"{path}: duplicate Application {identity}")
+                              expected.add(identity)
+                  return "".join(
+                      f'argocd_expected_application{{app_namespace="{namespace}",name="{name}"}} 1\n'
+                      for namespace, name in sorted(expected)
+                  )
+
+              metrics = b"argocd_expected_inventory_timestamp_seconds 0\n"
+
+              def refresh():
+                  global metrics
+                  while True:
+                      try:
+                          snapshot = inventory(read_yaml("/config/sources.yaml"))
+                          refreshed_at = f"argocd_expected_inventory_timestamp_seconds {int(time.time())}\n"
+                          metrics = (snapshot + refreshed_at).encode()
+                      except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+                          print(f"Inventory refresh failed: {error}", flush=True)
+                      time.sleep(300)
+
+              class MetricsHandler(BaseHTTPRequestHandler):
+                  def do_GET(self):
+                      if self.path != "/metrics":
+                          self.send_error(404)
+                          return
+                      self.send_response(200)
+                      self.send_header("Content-Type", "text/plain; version=0.0.4")
+                      self.end_headers()
+                      self.wfile.write(metrics)
+
+                  def log_request(self, *args):
+                      pass
+
+              if __name__ == "__main__":
+                  threading.Thread(target=refresh, daemon=True).start()
+                  HTTPServer(("", 8080), MetricsHandler).serve_forever()
+          env:
+            - name: HOME
+              value: /cache
+            - name: GIT_TERMINAL_PROMPT
+              value: "0"
+          ports:
+            - name: metrics
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: cache
+              mountPath: /cache
+      volumes:
+        - name: config
+          configMap:
+            name: argocd-expected-inventory
+        - name: cache
+          emptyDir:
+            sizeLimit: 256Mi
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: argocd-expected-inventory
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-expected-inventory
+  podMetricsEndpoints:
+    - port: metrics
