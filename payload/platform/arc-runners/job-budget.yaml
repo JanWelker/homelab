@@ -1,0 +1,26 @@
+---
+# Allow cleanup overlap with a new wave of job pods.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: job-budget
+  namespace: arc-jobs
+spec:
+  hard:
+    pods: "20"
+    secrets: "40"
+    requests.ephemeral-storage: 120Gi
+    limits.memory: 60Gi
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: job-containers
+  namespace: arc-jobs
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        memory: 256Mi
+      default:
+        memory: 5Gi

@@ -828,26 +828,19 @@ spec:
     resourceRules:
       - apiGroups: ["ceph.rook.io"]
         apiVersions: ["v1"]
-        # Rook updates every user it reconciles, the existing ones included
-        operations: ["CREATE"]
+        operations: ["CREATE", "UPDATE"]
         resources: ["cephobjectstoreusers"]
-      - apiGroups: ["objectbucket.io"]
-        apiVersions: ["v1alpha1"]
-        operations: ["CREATE"]
-        resources: ["objectbucketclaims"]
+  matchConditions:
+    - name: not-deleting
+      expression: "!has(object.metadata.deletionTimestamp)"
   validations:
     - expression: >-
-        object.kind != 'CephObjectStoreUser' ||
         object.metadata.namespace == 'rook-ceph' ||
-        (has(object.spec.quotas) && has(object.spec.quotas.maxSize))
+        (has(object.spec.quotas) && has(object.spec.quotas.maxSize) &&
+         isQuantity(string(object.spec.quotas.maxSize)) &&
+         quantity(string(object.spec.quotas.maxSize)).isGreaterThan(quantity('0')))
       message: >-
         An object store user outside rook-ceph sets spec.quotas.maxSize.
-      reason: Invalid
-    - expression: >-
-        object.kind != 'ObjectBucketClaim' ||
-        (has(object.spec.additionalConfig) && 'maxSize' in object.spec.additionalConfig)
-      message: >-
-        An ObjectBucketClaim sets maxSize in additionalConfig.
       reason: Invalid
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -857,6 +850,37 @@ metadata:
 spec:
   policyName: object-store-quota
   # Measured, not enforced: no object in the cluster carries a quota yet.
+  validationActions: ["Audit", "Warn"]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: object-bucket-quota
+spec:
+  failurePolicy: Ignore
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["objectbucket.io"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["objectbucketclaims"]
+  matchConditions:
+    - name: not-deleting
+      expression: "!has(object.metadata.deletionTimestamp)"
+  validations:
+    - expression: >-
+        has(object.spec.additionalConfig) && 'maxSize' in object.spec.additionalConfig &&
+        isQuantity(object.spec.additionalConfig['maxSize']) &&
+        quantity(object.spec.additionalConfig['maxSize']).isGreaterThan(quantity('0'))
+      message: An ObjectBucketClaim sets a positive maxSize in additionalConfig.
+      reason: Invalid
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: object-bucket-quota
+spec:
+  policyName: object-bucket-quota
   validationActions: ["Audit", "Warn"]
 ---
 # The operator hardcodes selinuxd's memory request; see
