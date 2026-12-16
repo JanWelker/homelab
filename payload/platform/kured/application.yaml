@@ -10,52 +10,78 @@ metadata:
     - resources-finalizer.argocd.argoproj.io
 spec:
   project: infra
-  source:
-    repoURL: https://kubereboot.github.io/charts
-    chart: kured
-    targetRevision: 6.1.0
-    helm:
-      valuesObject:
-        priorityClassName: observability
-        configuration:
-          rebootSentinel: /var/run/reboot-required
-          rebootCommand: /bin/systemctl reboot
+  sources:
+    - repoURL: https://kubereboot.github.io/charts
+      chart: kured
+      targetRevision: 6.1.0
+      helm:
+        valuesObject:
+          priorityClassName: observability
+          configuration:
+            rebootSentinel: /var/run/reboot-required
+            rebootCommand: /bin/systemctl reboot
 
-          # period and drainTimeout from measured reboots; see docs/platform/kured.md
-          period: 5m
-          # No startTime/endTime on purpose: reboots may happen at any hour.
-          concurrency: 1
+            period: 5m
+            concurrency: 1
+            lockReleaseDelay: 5m
+            drainTimeout: 5m
+            drainGracePeriod: 120
+            forceReboot: false
 
-          lockTtl: 1h
-          # Holds only the next node; the uncordon is immediate. See docs/platform/kured.md
-          lockReleaseDelay: 5m
+            prometheusUrl: http://127.0.0.1:9091
+            alertFiringOnly: true
+            alertFilterMatchOnly: true
+            alertFilterRegexp: '^(KuredMaintenanceNotReady|CephHealthError|CephHealthWarning|CephOSDDown|CephOSDHostDown|CephMonDown|CephMonDownQuorumAtRisk|CephPGsInactive|CephPGsUnclean|CephPGRecoveryAtRisk|CephPGBackfillAtRisk|CephPGUnavailableBlockingIO|etcdMembersDown|etcdInsufficientMembers|etcdNoLeader|KubeNodeNotReady|KubeNodeUnreachable|KubeAPIDown|OpenBaoSealed|OpenBaoNoActiveNode|VeleroBackupInProgress)$'
 
-          drainTimeout: 5m
-          drainGracePeriod: 120
-          forceReboot: false
+            preferNoScheduleTaint: weave.works/kured-node-reboot
+            annotateNodes: true
+            logFormat: text
 
-          prometheusUrl: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
-          alertFiringOnly: true
-          # Inverts the regex: listed alerts are the only ones that block.
-          # Names must exist in a PrometheusRule; see docs/platform/kured.md
-          alertFilterMatchOnly: true
-          # yamllint disable-line rule:line-length
-          alertFilterRegexp: '^(CephHealthError|CephHealthWarning|CephOSDDown|CephOSDHostDown|CephMonDown|CephMonDownQuorumAtRisk|CephPGsInactive|CephPGsUnclean|CephPGRecoveryAtRisk|CephPGBackfillAtRisk|CephPGUnavailableBlockingIO|etcdMembersDown|etcdInsufficientMembers|etcdNoLeader|KubeNodeNotReady|KubeNodeUnreachable|KubeAPIDown|OpenBaoSealed|OpenBaoNoActiveNode|VeleroBackupInProgress)$'
+          initContainers:
+            - name: maintenance-gate
+              restartPolicy: Always
+              image: gcr.io/distroless/python3-debian13:nonroot@sha256:ea9e345788506e3b546f48ac256f461ab4c98bd08360878ae27fb1ec500304f0
+              command: ["/usr/bin/python3", "-u", "/gate/query.py"]
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 65534
+                runAsGroup: 65534
+                seccompProfile:
+                  type: RuntimeDefault
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 5m
+                  memory: 24Mi
+                limits:
+                  memory: 64Mi
+              volumeMounts:
+                - name: maintenance-gate
+                  mountPath: /gate
+                  readOnly: true
+          volumes:
+            - name: maintenance-gate
+              configMap:
+                name: kured-maintenance-gate
 
-          preferNoScheduleTaint: weave.works/kured-node-reboot
-          annotateNodes: true
-          logFormat: text
+          metrics:
+            create: true
+            namespace: kured
 
-        metrics:
-          create: true
-          namespace: kured
-
-        resources:
-          requests:
-            cpu: 10m
-            memory: 48Mi
-          limits:
-            memory: 128Mi
+          resources:
+            requests:
+              cpu: 10m
+              memory: 48Mi
+            limits:
+              memory: 128Mi
+    - repoURL: https://github.com/JanWelker/homelab.git
+      targetRevision: HEAD
+      path: payload/platform/kured
+      directory:
+        exclude: "application.yaml"
   destination:
     server: https://kubernetes.default.svc
     namespace: kured
