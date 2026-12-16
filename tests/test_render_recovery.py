@@ -2,6 +2,7 @@
 
 import importlib.util
 import pathlib
+import shutil
 import subprocess
 import sys
 
@@ -15,6 +16,8 @@ spec.loader.exec_module(recovery)
 
 @pytest.fixture(scope='module')
 def revision():
+    if not shutil.which('git'):
+        pytest.skip('the server dry-run job has a Git checkout; the slim lint container does not')
     return recovery.git('rev-parse', 'HEAD').strip()
 
 
