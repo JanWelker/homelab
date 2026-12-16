@@ -82,9 +82,8 @@ in-place updates do not reset object age.
 
 `TrivyContainerNotScanned`:
 
-- **Namespace, container and runtime digest**, including init containers.
-  Check registry index versus platform digest before treating a mismatch
-  as a missing scan.
+- **Namespace, container and digest**, including init containers. Prefer
+  immutable pins: containerd can report equivalent indexes. Tags require runtime IDs.
 - **Restricted to `Running` pods**, or every completed Job counts as unscanned.
 - **A `for` of several sweeps**, so TTL churn does not page.
 
@@ -166,7 +165,7 @@ kubectl get clustercompliancereports k8s-cis-1.23 -o json \
 
 ## Health check
 
-Compare running pod images with reported digests; investigate any differences:
+Compare running image IDs with reports; check index aliases against pins:
 
 ```bash
 comm -23 \
