@@ -89,9 +89,60 @@ def test_served_apis_come_from_crds_and_apiservices():
         },
     }
     service = {'kind': 'APIService', 'spec': {'group': 'metrics.k8s.io', 'version': 'v1beta1'}}
-    apis, cluster = render.served_apis({'a': [crd, service]})
+    apis, cluster = render.served_apis([[crd, service]])
     assert apis == ['example.com/v1', 'example.com/v1/Thing', 'metrics.k8s.io/v1beta1']
     assert cluster == {('example.com', 'Thing')}
+
+
+@pytest.fixture
+def chart_app(tmp_path, monkeypatch):
+    (tmp_path / 'application.yaml').write_text(
+        'kind: Application\n'
+        'metadata: {name: example}\n'
+        'spec:\n'
+        '  source: {chart: example}\n'
+        '  destination: {namespace: monitoring}\n'
+    )
+    monkeypatch.setattr(render, 'ROOT', tmp_path)
+    monkeypatch.setattr(render.Renderer, 'chart', lambda self, source: tmp_path / 'chart.tgz')
+    return tmp_path
+
+
+def test_render_all_combines_chart_and_operator_apis(chart_app, monkeypatch):
+    # One Application both ships a CRD and registers another at runtime.
+    crd = (
+        'apiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\n'
+        'spec:\n  group: example.com\n  names: {kind: Global}\n'
+        '  scope: Cluster\n  versions: [{name: v1, served: true}]\n'
+    )
+    operator = render.load_all(crd.replace('Global', 'Runtime'), 'operator')
+    monkeypatch.setattr(render.Renderer, 'operator_crds', lambda self, app: operator)
+
+    def helm(self, args, cwd=None):
+        apis = {args[i + 1] for i, arg in enumerate(args) if arg == '--api-versions'}
+        if not {'example.com/v1/Global', 'example.com/v1/Runtime'} <= apis:
+            return crd
+        return crd + (
+            '---\napiVersion: example.com/v1\nkind: Global\nmetadata: {name: root}\n'
+            '---\napiVersion: v1\nkind: Service\nmetadata: {name: metrics}\n'
+        )
+
+    monkeypatch.setattr(render.Renderer, 'run', helm)
+    _, objects, _, failures = render.render_all(['application.yaml'], chart_app)
+    assert not failures
+    _, global_object, service = objects['example']
+    assert 'namespace' not in global_object['metadata']
+    assert service['metadata']['namespace'] == 'monitoring'
+
+
+def test_second_render_cannot_clear_operator_discovery_failure(chart_app, monkeypatch):
+    def fail(self, app):
+        raise render.RenderError('checkout failed')
+
+    monkeypatch.setattr(render.Renderer, 'operator_crds', fail)
+    monkeypatch.setattr(render.Renderer, 'run', lambda self, args, cwd=None: '')
+    _, _, _, failures = render.render_all(['application.yaml'], chart_app)
+    assert 'checkout failed' in failures['example']
 
 
 def test_value_files_resolve_through_the_ref_source(tmp_path):
