@@ -15,7 +15,7 @@ commands below are operator steps, run from the platform repository.
 | --- | --- |
 | Reboot, including control planes | `make reboot-all LIMIT=<node>` requests Kured. A reboot alone does not apply new Ignition data. |
 | Apply a merged node template change | Check `make node-drift`. Review the keep list in `ansible/playbooks/vars/reprovision.yaml`: reprovision resets everything else on the root filesystem. `make reprovision LIMIT=<node>` stages the reset and requests Kured; don't request a second reboot. |
-| Kubernetes update | Follow `docs/operations/upgrades.md`. For a minor, upgrade the first control plane, then the others, then workers. Never use the ordinary worker-first order here. |
+| Kubernetes update | Follow `docs/operations/upgrades.md`. For a minor, stage first, then upgrade every API server (first control plane first) before activating any kubelet. |
 | Disk replacement or repartitioning | Stop at `docs/operations/nodes.md#rebuilding-or-repartitioning-a-node`. `make reinstall` arms a disk wipe and needs a verified off-cluster copy. |
 
 ## One node at a time

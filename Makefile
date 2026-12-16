@@ -1,4 +1,4 @@
-.PHONY: help setup artifacts download config ignition-check serve clean clean-artifacts kubeconfig check-context untaint taint fonts fonts-check mermaid mermaid-check bootstrap install-cilium install-argo bootstrap-apps storage-check reinstall reinstall-cancel reprovision node-drift reboot-all kube-upgrade kube-certs uptime os-release bao-init bao-unseal bao-policies bao-secrets bao-rotate-root claude-session-pat
+.PHONY: help setup artifacts download config ignition-check serve clean clean-artifacts kubeconfig check-context untaint taint fonts fonts-check mermaid mermaid-check bootstrap install-cilium install-argo bootstrap-apps storage-check reinstall reinstall-cancel reprovision node-drift reboot-all kube-stage kube-upgrade kube-activate kube-certs uptime os-release bao-init bao-unseal bao-policies bao-secrets bao-rotate-root claude-session-pat
 
 # Every target that touches the cluster reads the kubeconfig make kubeconfig
 # wrote, so a bootstrap never lands in whatever ~/.kube/config points at.
@@ -183,7 +183,7 @@ ONELINE = awk '/^[a-z0-9-]+ \| [A-Z]+/{h=""; if ($$3=="CHANGED") h=$$1; else pri
 
 # flatcar-reset with the current template, keeping etcd, Ceph and kubelet
 # state; Kured reboots. See docs/operations/nodes.md#reprovisioning-a-node
-reprovision: config ## Re-run Ignition on nodes through flatcar-reset (LIMIT=, ALLOW_MINOR=1)
+reprovision: config ## Re-run Ignition on nodes through flatcar-reset (LIMIT=)
 	@if [ -z "$(LIMIT)" ]; then \
 	  printf '%s\n' \
 	    '' \
@@ -203,8 +203,7 @@ reprovision: config ## Re-run Ignition on nodes through flatcar-reset (LIMIT=, A
 	    *) echo "  cancelled -- nothing staged."; exit 1;; \
 	  esac; \
 	fi
-	uv run ansible-playbook -i ansible/inventory.yaml ansible/playbooks/reprovision.yaml $(if $(LIMIT),--limit "$(LIMIT)") \
-	  -e allow_minor=$(if $(ALLOW_MINOR),true,false)
+	uv run ansible-playbook -i ansible/inventory.yaml ansible/playbooks/reprovision.yaml $(if $(LIMIT),--limit "$(LIMIT)")
 
 node-drift: ## Compare Ignition and effective kubelet settings; report reconciliation (LIMIT=)
 	uv run ansible-playbook -i ansible/inventory.yaml ansible/playbooks/config.yaml --skip-tags renew_join_credentials
@@ -232,11 +231,18 @@ reboot-all: ## Ask Kured to reboot nodes one at a time (LIMIT=)
 	fi
 	@$(NODES) -a 'sudo touch /run/reboot-required && echo sentinel set' | $(ONELINE)
 
-# After the nodes have rebooted onto a new Kubernetes patch, or one node onto
-# the next minor; see docs/operations/upgrades.md
-kube-upgrade: ## Upgrade the control plane to the version its nodes booted (LIMIT=, ALLOW_MINOR=1)
-	uv run ansible-playbook -i ansible/inventory.yaml ansible/playbooks/kube-upgrade.yaml $(if $(LIMIT),--limit "$(LIMIT)") \
-	  -e allow_minor=$(if $(ALLOW_MINOR),true,false)
+kube-stage: ## Render minor activation configs and verify the staged artifacts (LIMIT=)
+	uv run ansible-playbook -i ansible/inventory.yaml ansible/playbooks/config.yaml --skip-tags renew_join_credentials
+	uv run ansible-playbook -i ansible/inventory.yaml ansible/playbooks/kube-stage.yaml $(if $(LIMIT),--limit "$(LIMIT)")
+
+kube-upgrade: ## Upgrade Kubernetes after a patch reboot, or use staged kubeadm (ALLOW_MINOR=1 LIMIT=)
+	$(if $(filter 1 true,$(ALLOW_MINOR)),$(call require,LIMIT),@:)
+	uv run ansible-playbook -i ansible/inventory.yaml \
+	  ansible/playbooks/$(if $(filter 1 true,$(ALLOW_MINOR)),kube-minor,kube-upgrade).yaml $(if $(LIMIT),--limit "$(LIMIT)")
+
+kube-activate: ## Activate one node's staged minor after all API servers are upgraded (LIMIT=)
+	$(call require,LIMIT)
+	uv run ansible-playbook -i ansible/inventory.yaml ansible/playbooks/reprovision.yaml --limit "$(LIMIT)" -e activate_minor=true
 
 # Once a year when no kube-upgrade ran; see
 # docs/operations/upgrades.md#control-plane-certificates
