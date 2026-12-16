@@ -2951,7 +2951,7 @@ stay on GitHub.</p>
 </tr>
 <tr>
 <td><code>minRunners</code> and <code>maxRunners</code></td>
-<td>No idle pods between pushes; the ceiling lets several pull requests run their parallel Linux jobs at once without queueing, while the requests stay a fraction of the workers' memory</td>
+<td>Scale to zero between pushes and bound concurrent builds</td>
 </tr>
 <tr>
 <td><code>containerMode: kubernetes-novolume</code></td>
@@ -2974,8 +2974,8 @@ stay on GitHub.</p>
 <td>Renovate tracks it; the chart passes the same image to the hook for the job pod's init container</td>
 </tr>
 <tr>
-<td><code>resources</code></td>
-<td>Unmeasured; the request fits a test suite beside a database, the limit stops a runaway build before it starves the node</td>
+<td><code>resources</code>, <code>job-budget.yaml</code></td>
+<td>Runner requests and separate job defaults and quotas bound memory, scratch requests and orphaned objects</td>
 </tr>
 <tr>
 <td>A second scale set, <code>homelab-wait</code>, for <code>ci-ok</code> alone</td>

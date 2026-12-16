@@ -63,21 +63,11 @@ The rules in `prometheusrule.yaml`. Reports expire and are rebuilt every `scanne
 
 The two "new" rules also require the operator to have been reporting at that offset, so a fresh cluster does not page on every existing finding.
 
-`TrivyContainerNotScanned` compares every running container against the containers that have a `VulnerabilityReport` and names the difference:
+`TrivyNodeAssessmentStale` compares node inventory with report creation times. Check the scanner version and collector runs before refreshing: in-place updates do not reset object age.
 
-```promql
-count by (namespace, container) (
-  kube_pod_container_info
-  * on (namespace, pod) group_left ()
-  (max by (namespace, pod) (kube_pod_status_phase{phase="Running"} == 1))
-)
-unless on (namespace, container)
-count by (namespace, container) (
-  label_replace(trivy_image_info, "container", "$1", "container_name", "(.+)")
-)
-```
+`TrivyContainerNotScanned`:
 
-- **Keyed on `(namespace, container)`, not the digest**: containerd's platform digest and the registry's tag digest differ permanently for mirrored images.
+- **Namespace, container and runtime digest**, including init containers. Check registry index versus platform digest before treating a mismatch as a missing scan.
 - **Restricted to `Running` pods**, or every completed Job counts as unscanned.
 - **A `for` of several sweeps**, so TTL churn does not page.
 
@@ -127,14 +117,14 @@ kubectl get clustercompliancereports k8s-cis-1.23 -o json \
 
 ## Health check
 
-Reconcile running containers against scanned ones, keyed on `(namespace, container)` like the alert; the output is every running container with no `VulnerabilityReport`, and healthy is an empty output:
+Compare running pod images with reported digests; investigate any differences:
 
 ```bash
 comm -23 \
   <(kubectl get pods -A --field-selector status.phase=Running -o json \
-      | jq -r '.items[] | .metadata.namespace as $ns | .spec.containers[] | "\($ns) \(.name)"' | sort -u) \
+      | jq -r '.items[] | .metadata.namespace as $ns | (.status.containerStatuses[],.status.initContainerStatuses[]?) | [$ns,.name,(.imageID|split("@")|last)]|@tsv' | sort -u) \
   <(kubectl get vulnerabilityreports -A -o json \
-      | jq -r '.items[] | "\(.metadata.namespace) \(.metadata.labels["trivy-operator.container.name"])"' | sort -u)
+      | jq -r '.items[] | [.metadata.namespace,.metadata.labels["trivy-operator.container.name"],.report.artifact.digest]|@tsv' | sort -u)
 ```
 
 > [!CAUTION]

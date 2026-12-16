@@ -3271,9 +3271,9 @@ a <code>bao kv put</code> replaces the whole path.</p>
 <td>Velero, as the kopia password of every backup repository — <a href="../velero/#repository-password">Repository password</a>; changing it orphans every volume backup</td>
 </tr>
 <tr>
-<td><code>&lt;app&gt;/oidc</code>, <code>&lt;app&gt;/config</code> (generated)</td>
-<td>The workload's OIDC client id or secret, beside its own keys</td>
-<td>The workload, and Authentik's blueprint through <code>secrets-&lt;app&gt;.yaml</code> in <code>payload/platform/authentik/</code>; the workload's <code>PushSecret</code> writes it</td>
+<td><code>&lt;app&gt;/oidc</code></td>
+<td>Only the client ID or secret shared with Authentik</td>
+<td>Listed explicitly in <code>scripts/bao-policies.sh</code>; publish before granting access with <code>make bao-policies</code></td>
 </tr>
 <tr>
 <td><code>dependency-track/sbom-upload</code></td>
@@ -3388,9 +3388,9 @@ namespace can reach follows from the store it is allowed to use:</p>
 <tbody>
 <tr>
 <td><code>openbao</code></td>
-<td>The platform namespaces</td>
+<td>Platform namespaces</td>
 <td><code>external-secrets-vault</code> in <code>external-secrets</code></td>
-<td>The platform's own prefixes and every <code>kv/&lt;app&gt;/oidc</code> and <code>kv/&lt;app&gt;/config</code>; writes only <code>authentik/</code>, <code>monitoring/</code> and <code>velero/</code>, where its <code>PushSecret</code>s are</td>
+<td>Platform prefixes and named OIDC paths only; writes to <code>authentik/</code>, <code>monitoring/</code> and <code>velero/</code></td>
 </tr>
 <tr>
 <td><code>openbao-apps</code></td>

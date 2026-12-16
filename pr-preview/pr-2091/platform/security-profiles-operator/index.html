@@ -2813,12 +2813,7 @@
 
 <h1 id="security-profiles-operator">Security Profiles Operator<a class="headerlink" href="#security-profiles-operator" title="Permanent link">&para;</a></h1>
 <p>The <a href="https://github.com/kubernetes-sigs/security-profiles-operator">Security Profiles Operator</a>
-(SPO) turns a <code>SelinuxProfile</code> object into a policy module on every node: a
-<code>spod</code> DaemonSet runs <code>selinuxd</code> beside the host's policy store, and a pod then
-uses <code>&lt;profile&gt;.process</code> as its <code>seLinuxOptions.type</code>. It carries the modules
-the nodes need to move from permissive to enforcing; their denials are in
-<a href="../../architecture/security/#node-hardening">Node hardening</a>. It also
-installs a <a href="#seccomp">seccomp profile</a>; AppArmor and the log enricher are off.</p>
+installs SELinux modules and <a href="#seccomp">seccomp profiles</a> on each node via <code>spod</code>.</p>
 <h2 id="at-a-glance">At a glance<a class="headerlink" href="#at-a-glance" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -2922,6 +2917,10 @@ the files once, so a change takes a new ConfigMap name. To test one, run the
 <code>el10</code> image's <code>semodule -n -i</code> against a copy of a node's <code>/var/lib/selinux</code>
 and <code>/etc/selinux</code>: <code>-n</code> builds without loading.</p>
 <h2 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">&para;</a></h2>
+<p>After reviewing denials and checking every profile is installed, trial one
+worker with <code>uv run ansible-playbook -i ansible/inventory.yaml ansible/playbooks/selinux-canary.yaml --limit &lt;worker&gt;</code>.
+Watch SSH, Cilium, CSI, pods and AVCs. Confirm automatic rollback after ten
+minutes with <code>getenforce</code>; <code>sudo setenforce 0</code> rolls back immediately.</p>
 <p>A profile is one entry in <code>profiles.yaml</code>, written from the denials Loki holds
 by the <code>selinux-denials</code> skill, which also says when <code>spc_t</code> or a host-path
 label needs no profile.</p>

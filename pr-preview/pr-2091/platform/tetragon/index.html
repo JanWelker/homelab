@@ -2839,7 +2839,7 @@ and runs privileged on the host network by the chart's default.</p>
 </tr>
 <tr>
 <td><code>redactionFilters</code></td>
-<td>Redact bearer headers, passwords, private keys and URL credentials before exporting exec arguments to Loki. For HTTP flows see <a href="../cilium/#configuration"><code>hubble.redact</code></a></td>
+<td>Passwords, private keys and URL credentials in exec arguments are replaced before the export, which puts every argument in Loki; Hubble's counterpart is <a href="../cilium/#configuration"><code>hubble.redact</code></a></td>
 </tr>
 <tr>
 <td><code>seLinuxOptions.type: spc_t</code></td>

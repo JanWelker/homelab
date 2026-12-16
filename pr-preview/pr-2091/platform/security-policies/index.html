@@ -3447,12 +3447,12 @@ what RBAC and the <code>apps</code> project cannot express.</p>
 <tr>
 <td><code>authentik-foreign-objects</code></td>
 <td><code>Deny</code></td>
-<td>In <code>authentik</code>, an object an Argo CD Application applied must come from <code>authentik</code> or <code>security</code>: blueprints run with full Authentik rights, and Argo CD cannot deny a project one namespace's kinds. Objects without a tracking annotation are not matched</td>
+<td>Only <code>authentik</code> and <code>security</code> may apply tracked objects there. The <code>apps</code> project excludes <code>authentik</code> and allowlists workload kinds</td>
 </tr>
 <tr>
 <td><code>namespace-name-guard</code></td>
 <td><code>Deny</code></td>
-<td>A platform namespace, <code>kube-*</code>, <code>velero</code> or <code>claude-&lt;session&gt;</code> may be applied only by a platform Application: <code>apps</code> creates Namespaces, so a workload could otherwise relabel a platform one or take a name <a href="../openbao/#kubernetes-auth">OpenBao</a> reaches by prefix</td>
+<td>Reserve platform namespaces, <code>kube-*</code>, <code>velero</code> and <code>claude-&lt;session&gt;</code> for platform Applications to prevent relabelling and <a href="../openbao/#kubernetes-auth">prefix collisions</a></td>
 </tr>
 <tr>
 <td><code>priority-class-scope</code></td>
@@ -3485,14 +3485,19 @@ what RBAC and the <code>apps</code> project cannot express.</p>
 <td>A new <code>ObjectBucketClaim</code> says why it needs no backup; nothing copies a bucket off the cluster</td>
 </tr>
 <tr>
-<td><code>object-store-quota</code></td>
-<td><code>Audit</code> and <code>Warn</code></td>
-<td>A new object store user or <code>ObjectBucketClaim</code> sets a size limit, see <a href="../rook-ceph/#quotas">Quotas</a></td>
+<td><code>object-store-quota</code>, <code>object-bucket-quota</code></td>
+<td><code>Audit</code>, <code>Warn</code></td>
+<td>Validate positive <a href="../rook-ceph/#quotas">quotas</a> on create and update</td>
+</tr>
+<tr>
+<td><code>certificate-request-scope</code></td>
+<td><code>Deny</code></td>
+<td>cert-manager creates <code>CertificateRequest</code>, <code>Order</code> and <code>Challenge</code> itself; the approver would otherwise accept built-ins first</td>
 </tr>
 <tr>
 <td><code>certificate-issuer-scope</code></td>
 <td><code>Deny</code></td>
-<td>Who may use a ClusterIssuer, see <a href="../cert-manager/#issuer-scope">Issuer scope</a></td>
+<td>Which namespaces and certificate names may use the existing issuers, see <a href="../cert-manager/#issuer-scope">Issuer scope</a></td>
 </tr>
 <tr>
 <td><code>controller-pod-limits</code></td>
@@ -3502,7 +3507,7 @@ what RBAC and the <code>apps</code> project cannot express.</p>
 <tr>
 <td><code>route-hostnames-reserved</code></td>
 <td><code>Deny</code></td>
-<td>Who may claim the platform, <code>ssh</code> and wollbi names on a route, see <a href="../gateway-api/#route-hostnames">Route hostnames</a></td>
+<td>Which namespaces may claim platform, <code>ssh</code> and wollbi names, and their listener, see <a href="../gateway-api/#route-hostnames">Route hostnames</a></td>
 </tr>
 <tr>
 <td><code>gateway-namespace-scope</code></td>

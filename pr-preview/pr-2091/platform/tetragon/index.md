@@ -21,7 +21,7 @@ Cilium's own chart, from `helm.cilium.io`; Tetragon does not depend on Cilium an
 | --- | --- |
 | Export to stdout | The chart runs a sidecar that tails Tetragon's JSON file to stdout, so [Alloy](<https://homelab.wlkr.ch/platform/logging/index.md>) collects it as any container log: `{namespace="kube-system", container="export-stdout"}` |
 | `exportDenyList` | Exec and exit events from the host and from the platform's own `kube-system` pods, selected by label, stay out of the export, being most of the volume. Any other pod in `kube-system` is exported, because a stolen write role lands its privileged pod there. Policy hits still pass, which is the point of the `event_set` field |
-| `redactionFilters` | Redact bearer headers, passwords, private keys and URL credentials before exporting exec arguments to Loki. For HTTP flows see [`hubble.redact`](<https://homelab.wlkr.ch/platform/cilium/index.md#configuration>) |
+| `redactionFilters` | Passwords, private keys and URL credentials in exec arguments are replaced before the export, which puts every argument in Loki; Hubble's counterpart is [`hubble.redact`](<https://homelab.wlkr.ch/platform/cilium/index.md#configuration>) |
 | `seLinuxOptions.type: spc_t` | SELinux refuses `container_t` the agent's BPF loads, tracefs mount and other processes' `/proc` |
 | `enableProcessCred` | Capabilities and `privileges_changed` on every exec, so a setuid or file-capability escalation is visible without a policy |
 | Agent metrics port | Moved off the chart's default, which is the port kube-vip binds on the same host network; see [Control-plane VIP](<https://homelab.wlkr.ch/operations/control-plane-vip/index.md#the-handover>). The Prometheus egress rule in `monitoring.yaml` names it too |

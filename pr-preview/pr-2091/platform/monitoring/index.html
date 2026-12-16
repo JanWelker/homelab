@@ -3069,13 +3069,12 @@ login and recipient are addresses that do not belong in Git.</p>
 </span></code></pre></div>
 <p>Another provider is <code>smtp_smarthost</code> in the template and the three values.</p>
 <h3 id="scrape-targets">Scrape targets<a class="headerlink" href="#scrape-targets" title="Permanent link">&para;</a></h3>
-<p>Every <code>ServiceMonitor</code> and <code>PodMonitor</code> in every namespace, through the five
-<code>*SelectorNilUsesHelmValues: false</code> settings: the chart treats an empty
-selector as unset and renders <code>release: kube-prometheus-stack</code> in its place,
-which limits Prometheus to its own targets. <code>ScrapeConfig</code> and <code>Probe</code> load
-from <code>monitoring</code> only, as a workload could aim them anywhere Prometheus
-reaches. <code>enforcedNamespaceLabel</code> stays off: several monitors rely on
-<code>honorLabels</code>.</p>
+<p><code>*SelectorNilUsesHelmValues: false</code> discovers monitors across namespaces.
+Workloads target their own namespace without credential-bearing scrape classes
+or filesystem access. Only <code>monitoring</code> supplies <code>ScrapeConfig</code> and <code>Probe</code>.
+Keep <code>honorLabels</code> for the two-namespace Secret collector feeding
+<code>CiliumGatewayCertificatesMissing</code>; the general collector cannot list Secrets.
+CoreDNS and etcd use <code>plain-http</code>.</p>
 <p><code>PrometheusRule</code>s load only from the namespaces the <code>apps</code> project cannot
 deploy to, matched on the <code>kubernetes.io/metadata.name</code> label the API server
 sets. <a href="../kured/#configuration">Kured</a> gates reboots on alert names, so a
