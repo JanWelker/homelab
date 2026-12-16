@@ -137,7 +137,7 @@ spec:
   retentionPolicy: 14d   # Velero's schedules.ttl
   configuration:
     destinationPath: s3://offsite/<namespace>.db/
-    endpointURL: https://s3.infra.k8s.wlkr.ch
+    endpointURL: https://rgw-backup.infra.k8s.wlkr.ch
     s3Credentials:
       accessKeyId: {name: rook-ceph-object-user-object-store-<namespace>.db, key: AccessKey}
       secretAccessKey: {name: rook-ceph-object-user-object-store-<namespace>.db, key: SecretKey}
