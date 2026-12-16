@@ -1,0 +1,36 @@
+---
+# The CSI mover inherits its creator's identity, never the restore server's.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: velero-agent-movers
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        resources: ["pods"]
+        operations: ["CREATE", "UPDATE"]
+  matchConditions:
+    - name: node-agent
+      expression: request.userInfo.username == 'system:serviceaccount:backup:velero-node-agent'
+  validations:
+    - expression: >-
+        request.namespace == 'backup' &&
+        object.spec.serviceAccountName == 'velero-node-agent' &&
+        (!has(object.spec.hostNetwork) || !object.spec.hostNetwork) &&
+        (!has(object.spec.hostPID) || !object.spec.hostPID) &&
+        (!has(object.spec.hostIPC) || !object.spec.hostIPC) &&
+        (!has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.hostPath))) &&
+        (object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : []))
+          .all(c, !has(c.securityContext) || !has(c.securityContext.privileged) || !c.securityContext.privileged)
+      message: CSI movers run under the node-agent account without host access.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: velero-agent-movers
+spec:
+  policyName: velero-agent-movers
+  validationActions: ["Deny"]

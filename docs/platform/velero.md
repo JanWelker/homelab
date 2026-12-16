@@ -21,7 +21,7 @@ snapshots and its data mover, every PVC, nightly into its prefix of the
 
 ## Configuration
 
-In `application.yaml`'s `valuesObject` unless a file is named:
+In `payload/platform/velero/kustomization.yaml`, with chart values in `values.yaml` unless a file is named:
 
 | Setting | Why |
 | --- | --- |
@@ -34,7 +34,7 @@ In `application.yaml`'s `valuesObject` unless a file is named:
 | `volumeSnapshotLocation: []` | The chart's placeholder renders a `VolumeSnapshotLocation` the CRD rejects, failing every sync; Helm replaces lists, so the empty list removes it |
 | `VolumeSnapshotClass` in `payload/platform/backup/volumesnapshotclass.yaml` | The `velero.io/csi-volumesnapshot-class` label is how Velero finds the class; without it volumes are skipped silently. `deletionPolicy: Delete`, because the durable copy is the data mover's. A `PartiallyFailed` backup with no volume data means the label is missing |
 | `snapshot-controller` Application | Neither kubeadm nor Rook installs the CSI snapshot controller or CRDs the `VolumeSnapshotClass` needs. It applies the two kustomize directories of [kubernetes-csi/external-snapshotter](https://github.com/kubernetes-csi/external-snapshotter) at each tag in `backup`, patched with the hardening, a liveness probe restarting a leader that cannot renew its lease, and the tag's image, since upstream's Deployment names the previous image; Renovate moves the two together, see [Maintenance](../development/maintenance.md#automerge-policy). `pdb.yaml` adds the PDB upstream lacks |
-| `rbac.clusterAdministrator` at the chart default | A restore re-creates arbitrary kinds, RBAC included, and the API server refuses a binding granting rights the caller lacks |
+| Chart rendered through `payload/platform/velero/kustomization.yaml` | `velero-server` keeps cluster-admin; `velero-node-agent` has its own SA, token, and scoped RBAC |
 | `schedules.daily` | Excludes what rebuilds from Git or a rescan, listed in [Backups](../operations/backups.md#velero). Its `ttl` is the window [CloudNativePG](cloudnative-pg.md#backups)'s `retentionPolicy` mirrors |
 | `schedules.sessions` | `claude-*`, which `daily` excludes, without Secrets: their `ExternalSecret`s and `Certificate` recreate them. Velero cannot exclude a kind per namespace |
 | Node agent `containerSecurityContext` | Root and capabilities stay because kopia reads every pod volume; escalation is off and seccomp is on |
