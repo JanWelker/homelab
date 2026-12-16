@@ -77,7 +77,10 @@ spec:
               protocol: TCP
           rules:
             http:
-              - {}
+              - method: "GET|POST"
+                path: '^/api/v1/(query|query_range|query_exemplars|series|labels|label/[^/]+/values)(\?.*)?$'
+              - method: GET
+                path: '^/api/v1/(alerts|rules|metadata|targets|targets/metadata|status/buildinfo)(\?.*)?$'
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: rook-ceph
