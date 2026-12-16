@@ -53,7 +53,7 @@ jobs:
             -v "$PWD"/main/.github/argo-diff-preview/values.yaml:/argocd-config/values.yaml \
             -e TARGET_BRANCH="refs/pull/$PR_NUMBER/merge" \
             -e REPO="$REPO" \
-            dagandersen/argocd-diff-preview:v0.2.18@sha256:8121606a333bc5de9a8d981222f7035f946e970079417ea48bc304d1e94ec332 \
+            dagandersen/argocd-diff-preview:v0.2.19@sha256:f3ad34ff9e2b6fcc03a260dd0fb64dff34f89d0a6144ba00f448a79c8bf8e7cb \
             --argocd-chart-version="$ARGOCD_CHART_VERSION" \
             --auto-detect-files-changed=true \
             --watch-if-no-watch-pattern-found=false
