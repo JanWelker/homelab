@@ -46,8 +46,9 @@ spec:
     RGW pod it picked, and answers 403 itself without the second rule.
     The movers are created with Velero's own labels, so the rules are for
     the namespace. The OpenBao snapshot job reaches the active OpenBao pod,
-    whose own ingress policy limits it to login, snapshot and revoke. The
-    etcd CronJob is host-networked and outside any policy.
+    whose own ingress policy limits it to login, snapshot and revoke, and
+    uploads to the NAS's object storage. The etcd CronJob is host-networked
+    and outside any policy.
   endpointSelector: {}
   egress:
     - toEndpoints:
@@ -59,6 +60,12 @@ spec:
       toPorts:
         - ports:
             - port: "443"
+              protocol: TCP
+    - toFQDNs:
+        - matchName: bsnas1.somuch.cloud
+      toPorts:
+        - ports:
+            - port: "9000"
               protocol: TCP
     - toEndpoints:
         - matchLabels:

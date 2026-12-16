@@ -18,7 +18,7 @@
 #   SHOT_BRIDGE_LM_USERNAME / SHOT_BRIDGE_LM_PASSWORD  the shot bridge's La Marzocco account
 #   BGP_PASSWORD                                    the TCP MD5 password of the BGP session, also set on the router
 #
-# Eight more are optional, because what issues them runs on the cluster or
+# Twelve more are optional, because what issues them runs on the cluster or
 # outside it and need not exist yet. Enter writes the path with an empty value
 # rather than skipping it -- see kv/dependency-track/sbom-upload below:
 #
@@ -26,6 +26,8 @@
 #   CLAUDE_ARGOCD_TOKEN                             the claude account's Argo CD token
 #   SHOT_BRIDGE_APNS_KEY_ID / SHOT_BRIDGE_APNS_KEY_FILE  the shot bridge's APNs key: its ID, and the .p8 file's path
 #   ARC_APP_ID / ARC_INSTALLATION_ID / ARC_PRIVATE_KEY_FILE  the GitHub App the Actions runners register with, and its .pem file's path
+#   NAS_ETCD_KEY_ID / NAS_ETCD_SECRET_KEY           the NAS's S3 key for the backup-etcd bucket
+#   NAS_OPENBAO_KEY_ID / NAS_OPENBAO_SECRET_KEY     the NAS's S3 key for the backup-openbao bucket
 #
 # The two addresses are not secrets in the credential sense, but they are kept
 # out of the repository, so they live here with the password. See
@@ -170,13 +172,16 @@ decide WRITE_CLAUDE_ARGOCD claude-homelab/argocd
 decide WRITE_SHOT_BRIDGE  shot-bridge/accounts
 decide WRITE_ARC          arc-runners/github-app
 decide WRITE_BGP          cilium/bgp
+decide WRITE_NAS_ETCD     backup/nas-etcd
+decide WRITE_NAS_OPENBAO  backup/nas-openbao
 echo
 
 if [ "$WRITE_CERT_MANAGER" = "0" ] && [ "$WRITE_EXTERNAL_DNS" = "0" ] \
   && [ "$WRITE_MONITORING" = "0" ] && [ "$WRITE_KNEADTIME" = "0" ] \
   && [ "$WRITE_SBOM_UPLOAD" = "0" ] && [ "$WRITE_CLAUDE_ARGOCD" = "0" ] \
   && [ "$WRITE_SHOT_BRIDGE" = "0" ] \
-  && [ "$WRITE_ARC" = "0" ] && [ "$WRITE_BGP" = "0" ]; then
+  && [ "$WRITE_ARC" = "0" ] && [ "$WRITE_BGP" = "0" ] \
+  && [ "$WRITE_NAS_ETCD" = "0" ] && [ "$WRITE_NAS_OPENBAO" = "0" ]; then
   echo "Nothing to write -- every path exists and none was chosen for overwrite."
   exit 0
 fi
@@ -285,6 +290,14 @@ if [ "$WRITE_ARC" = "1" ]; then
     exit 1
   fi
 fi
+if [ "$WRITE_NAS_ETCD" = "1" ]; then
+  prompt_optional NAS_ETCD_KEY_ID        "NAS S3 access key for the backup-etcd bucket (Enter until the bucket exists)"
+  prompt_optional NAS_ETCD_SECRET_KEY    "  ...and its secret access key"
+fi
+if [ "$WRITE_NAS_OPENBAO" = "1" ]; then
+  prompt_optional NAS_OPENBAO_KEY_ID     "NAS S3 access key for the backup-openbao bucket (Enter until the bucket exists)"
+  prompt_optional NAS_OPENBAO_SECRET_KEY "  ...and its secret access key"
+fi
 echo
 
 # --- Write -----------------------------------------------------------------
@@ -366,6 +379,20 @@ if [ "$WRITE_ARC" = "1" ]; then
     "app-id=${ARC_APP_ID:-}" \
     "installation-id=${ARC_INSTALLATION_ID:-}" \
     "private-key=${arc_key}"
+fi
+
+# Written even when empty, for the reason above: the upload then fails to
+# authenticate and BackupCronJobStale says so.
+# See docs/operations/backups.md#off-cluster-copy
+if [ "$WRITE_NAS_ETCD" = "1" ]; then
+  put backup/nas-etcd \
+    "access-key-id=${NAS_ETCD_KEY_ID:-}" \
+    "secret-access-key=${NAS_ETCD_SECRET_KEY:-}"
+fi
+if [ "$WRITE_NAS_OPENBAO" = "1" ]; then
+  put backup/nas-openbao \
+    "access-key-id=${NAS_OPENBAO_KEY_ID:-}" \
+    "secret-access-key=${NAS_OPENBAO_SECRET_KEY:-}"
 fi
 
 

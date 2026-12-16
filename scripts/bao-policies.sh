@@ -87,6 +87,12 @@ path "kv/data/monitoring/*" {
 path "kv/metadata/monitoring/*" {
   capabilities = ["create", "read", "update", "list"]
 }
+path "kv/data/backup/*" {
+  capabilities = ["read"]
+}
+path "kv/metadata/backup/*" {
+  capabilities = ["read", "list"]
+}
 path "kv/data/velero/*" {
   capabilities = ["create", "read", "update"]
 }
@@ -94,7 +100,7 @@ path "kv/metadata/velero/*" {
   capabilities = ["create", "read", "update", "list"]
 }
 POLICY
-echo "    external-secrets                policy written (write on authentik/, monitoring/ and velero/, read on the other platform paths)"
+echo "    external-secrets                policy written (write on authentik/, monitoring/ and velero/, read on the other platform paths, backup/ among them)"
 
 bao write auth/kubernetes/role/external-secrets \
   bound_service_account_names="$ESO_SERVICEACCOUNT" \

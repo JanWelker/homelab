@@ -17,8 +17,8 @@ what Git already defines.
 | --- | --- | --- |
 | Velero | `velero backup create --from-schedule velero-daily -n backup` | `kubectl -n backup get backups.velero.io` — `Completed`, not `PartiallyFailed`; `datauploads` `Completed` |
 | CNPG base backup | `kubectl -n <ns> create -f -` of a `Backup` with `method: plugin`, `pluginConfiguration.name: barman-cloud.cloudnative-pg.io`, `cluster.name: <db>` | `kubectl get backups.postgresql.cnpg.io -A` — `completed`; the cluster's `ContinuousArchiving` condition `True` |
-| etcd | `kubectl -n backup create job --from=cronjob/etcd-backup etcd-backup-manual-$(date +%s)` | Job `Complete`; object under `offsite/backup.etcd/` |
-| OpenBao | `kubectl -n backup create job --from=cronjob/openbao-snapshot openbao-snapshot-manual-$(date +%s)` | Both containers' logs (`-c snapshot`, `-c upload`); object under `offsite/backup.openbao/` |
+| etcd | `kubectl -n backup create job --from=cronjob/etcd-backup etcd-backup-manual-$(date +%s)` | Job `Complete`; object in the NAS bucket `backup-etcd` |
+| OpenBao | `kubectl -n backup create job --from=cronjob/openbao-snapshot openbao-snapshot-manual-$(date +%s)` | Both containers' logs (`-c snapshot`, `-c upload`); object in the NAS bucket `backup-openbao` |
 
 Confirm the CronJob names with `kubectl -n backup get cronjob` first. Delete
 manual Jobs when done. `kubectl get backup` without the group resolves to
