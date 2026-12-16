@@ -144,8 +144,8 @@ A platform route uses `infra-gateway` and always carries the security headers as
 
 ## Health check
 
-Check that each Gateway's HTTP listener carries only the redirect — `http`
-should show exactly `1` on both:
+Expect `http=1` (redirect only) on both. See
+[Gateway continuity](../operations/gateway-continuity.md) for rollout probes.
 
 ```bash
 for gw in apps-gateway infra-gateway; do
