@@ -2887,8 +2887,8 @@ values on its disk once <code>make config</code> has re-armed them
 new ones. Each node's SSH host key is generated there too, installed by Ignition and listed in <code>output/known_hosts</code>, which the playbooks' SSH options trust alone (<code>StrictHostKeyChecking=yes</code>); a rebuilt node keeps its key and nothing is trusted on first contact. The private halves are as sensitive as the token. The installer keeps its copy of the node config <code>0600</code> in RAM; <code>flatcar-install</code> carries that mode to the OEM partition.</p>
 <h2 id="node-hardening">Node hardening<a class="headerlink" href="#node-hardening" title="Permanent link">&para;</a></h2>
 <p><code>ansible/templates/kubeadm.yaml.j2</code> and <code>ansible/templates/butane_node_config.yaml.j2</code>
-carry the settings below. They land at provisioning time and change only on
-<code>make reinstall</code>.</p>
+carry the settings below. Apply changes through
+<a href="../../operations/nodes/#reprovisioning-a-node">reprovisioning</a>.</p>
 <table>
 <thead>
 <tr>

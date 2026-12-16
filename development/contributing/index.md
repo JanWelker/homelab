@@ -15,16 +15,17 @@ uv run pre-commit install   # the same linters CI runs
 uv run pre-commit run --all-files       # the fast offline checks below, plus gitleaks
 ```
 
-The same checks, one at a time:
+Individual checks:
 
 ```bash
 uv run yamllint --strict -f github .
 uv run zensical build --clean --strict        # docs site
-markdownlint-cli2 '**/*.md' '!**/.venv' '!.agent'
+npm ci --ignore-scripts --prefix .github/tools
+.github/tools/node_modules/.bin/markdownlint-cli2 '**/*.md'
 uv run ruff check . && uv run ruff format --check .   # python only
 uv run scripts/render-charts.py --out output/rendered   # payload only
 uv run pytest -q                              # python, payload conventions
-cd ansible && uv run ansible-lint             # ansible only
+(cd ansible && uv run ansible-lint)           # ansible only
 uv run scripts/server-dry-run.py output/rendered        # payload only, kind
 make ignition-check                           # ansible only, not in pre-commit
 shellcheck -x --severity=warning scripts/*.sh scripts/lib/*.sh   # shell only
@@ -89,7 +90,7 @@ The body explains *why*; the diff already says what.
 
 `.github/CODEOWNERS` assigns every path to the repository owner, which requests that review; it is not required, because an author cannot approve their own pull request. `main` requires every CI job by name; which Renovate PRs merge on them alone is in [Automerge policy](<https://homelab.wlkr.ch/development/maintenance/index.md#automerge-policy>).
 
-`.agent/rules/general-rules.md` holds the standing rules for AI coding agents working here: GitOps only, docs in `docs/`, no hand-edited versions. Keep it in sync when those conventions change.
+`AGENTS.md` holds repository instructions. Edit runbooks and helpers in `.agents/skills/`; `.claude/skills` is a compatibility link.
 
 ## Documentation
 

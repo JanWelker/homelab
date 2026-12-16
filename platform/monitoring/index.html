@@ -3158,7 +3158,7 @@ listed in <code>ruleNamespaceSelector</code>.</p>
 </tr>
 <tr>
 <td><code>grafana.admin.existingSecret</code>, from <code>grafana-admin.yaml</code></td>
-<td>Unset, the chart regenerates the password on every render and Grafana restarts on every sync. The admin account is the <a href="../authentik/#when-authentik-is-down">break-glass path</a>; never set <code>grafana.adminPassword</code> in Git</td>
+<td>Prevents password churn on render. Reserve admin for <a href="../authentik/#when-authentik-is-down">break-glass</a>. For read-only clients, issue an expiring Viewer token under <a href="https://monitoring.infra.k8s.wlkr.ch/org/serviceaccounts">Service accounts</a>.</td>
 </tr>
 <tr>
 <td><code>grafana.rbac.create: false</code> with <code>grafana-sidecar-rbac.yaml</code>, and <code>sidecar.*.resource: configmap</code></td>

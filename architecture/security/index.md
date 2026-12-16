@@ -28,7 +28,7 @@ The mitigation is time: `make serve` is a foreground command, the bootstrap toke
 
 ## Node hardening
 
-`ansible/templates/kubeadm.yaml.j2` and `ansible/templates/butane_node_config.yaml.j2` carry the settings below. They land at provisioning time and change only on `make reinstall`.
+`ansible/templates/kubeadm.yaml.j2` and `ansible/templates/butane_node_config.yaml.j2` carry the settings below. Apply changes through [reprovisioning](<https://homelab.wlkr.ch/operations/nodes/index.md#reprovisioning-a-node>).
 
 | Setting | Why |
 | --- | --- |
