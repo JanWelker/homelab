@@ -97,8 +97,11 @@ def test_loss_matrix_keeps_fixed_reservations_and_does_not_double_count_promethe
     assert 'Missing inventory workers: baldur' in result
     assert 'odin' not in result
     assert 'Lose tyr: other displaced requests 400m/512.0Mi' in result
-    assert 'freya (stays): 1000m/1024.0Mi current' in result
-    assert 'tyr (moves): 100m/-512.0Mi current / 500m/0.0Mi immovable-only' in result
+    baseline, loses_freya = result.split('\nLose freya:', maxsplit=1)
+    assert 'freya (stays): 1000m/1024.0Mi current' in baseline
+    alternate = 'tyr (moves): 100m/-512.0Mi current / 500m/0.0Mi immovable-only'
+    assert alternate in baseline
+    assert alternate in loses_freya.split('\nLose ', maxsplit=1)[0]
     assert 'no pod slot' in result
     assert 'NotReady, cordoned, nodeSelector, NoSchedule:dedicated' in result
     assert 'Review on moves: volume topology/attachment' in result

@@ -219,41 +219,33 @@ def report(snapshot, workers):
 
     available = sorted(workers & nodes.keys())
     missing = ', '.join(sorted(workers - nodes.keys())) or 'none'
-    lines = [
-        f'Missing inventory workers: {missing}',
-        f'Prometheus: {target["node"] or "unbound"}; full request {needed.display()} (CPU/memory)',
-        'Worker | current free | free with known immovable only | node flags',
-    ]
+    candidates = {}
     for name in available:
         node = nodes[name]
         allocatable = resources(node['allocatable'])
-        reasons = blockers(node, target, slots[name], name == target['node'])
-        lines.append(
-            f'{name} | {(allocatable - current[name]).display()} | '
-            f'{(allocatable - fixed[name]).display()} | {", ".join(reasons) or "-"}'
+        stays = name == target['node']
+        actual = allocatable - current[name] - (Resources() if stays else needed)
+        ceiling = allocatable - fixed[name] - needed
+        reasons = blockers(node, target, slots[name], stays)
+        if min(actual) < 0:
+            reasons.append('current requests exceed capacity')
+        if min(ceiling) < 0:
+            reasons.append('short even with immovable only')
+        candidates[name] = (
+            f'{name} ({"stays" if stays else "moves"}): '
+            f'{actual.display()} current / {ceiling.display()} immovable-only; '
+            f'{", ".join(reasons) or "no checked blocker"}'
         )
-
+    lines = [
+        f'Missing inventory workers: {missing}',
+        f'Prometheus: {target["node"] or "unbound"}; full request {needed.display()} (CPU/memory)',
+        'Worker margins with Prometheus:',
+        *(f'  {candidate}' for candidate in candidates.values()),
+    ]
     for lost in available:
         lines.append(f'\nLose {lost}: other displaced requests {movable[lost].display()}')
-        candidates = [name for name in available if name != lost]
-        if not candidates:
-            lines.append('  no surviving inventory worker')
-        for name in candidates:
-            node = nodes[name]
-            allocatable = resources(node['allocatable'])
-            stays = name == target['node']
-            actual = allocatable - current[name] - (Resources() if stays else needed)
-            ceiling = allocatable - fixed[name] - needed
-            reasons = blockers(node, target, slots[name], stays)
-            if min(actual) < 0:
-                reasons.append('current requests exceed capacity')
-            if min(ceiling) < 0:
-                reasons.append('short even with immovable only')
-            lines.append(
-                f'  {name} ({"stays" if stays else "moves"}): '
-                f'{actual.display()} current / {ceiling.display()} immovable-only; '
-                f'{", ".join(reasons) or "no checked blocker"}'
-            )
+        survivors = [f'  {candidate}' for name, candidate in candidates.items() if name != lost]
+        lines.extend(survivors or ['  no surviving inventory worker'])
 
     manual = ', '.join(sorted(set(target['review']))) or 'see limitations'
     lines.append(f'\nReview on moves: {manual}')
