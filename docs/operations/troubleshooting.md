@@ -24,8 +24,7 @@ description: "Where to look first when something is wrong, and how to roll back 
 | A node will not install, or hangs at a blinking cursor | [Troubleshooting PXE boot](../quickstart.md#troubleshooting-pxe-boot) |
 | A node installs but comes up with no OSD | [No OSDs after reprovisioning](../platform/rook-ceph.md#no-osds-after-reprovisioning) |
 
-Alerts are [mailed by Alertmanager](../platform/monitoring.md#alerting), but
-nothing monitors the delivery path, so an empty inbox proves nothing.
+An empty inbox proves nothing; check the [independent heartbeat](independent-monitoring.md#alertmanager-delivery-heartbeat) if configured.
 
 ## Rolling back a bad sync
 

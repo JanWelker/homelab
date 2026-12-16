@@ -221,9 +221,8 @@ kubectl -n monitoring port-forward svc/kube-prometheus-stack-alertmanager 9093:9
 # then open http://localhost:9093 and check Status -> Config
 ```
 
-`Watchdog` proves the pipeline only as far as Alertmanager; SMTP auth and an
-expired password are unmonitored. With the port-forward above, send a test
-alert; it takes the default `email` route and arrives after `group_wait`:
+For continuous delivery checks, see [Independent monitoring](../operations/independent-monitoring.md).
+To test the default email route manually, use the port-forward above:
 
 ```bash
 curl -s -XPOST http://localhost:9093/api/v2/alerts -H 'Content-Type: application/json' \
