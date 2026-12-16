@@ -229,30 +229,20 @@ curl -s -XPOST http://localhost:9093/api/v2/alerts -H 'Content-Type: application
 Alertmanager's PDB allows one replica down. The single Prometheus needs
 another eligible worker for its pod and RWO volume.
 
-1. Compare inventory and registered workers. `baldur` was absent in
+1. Run the read-only placement diagnostic. `baldur` was absent in
    [#2121](https://github.com/JanWelker/homelab/issues/2121); confirm with
-   the owner before restoring it or removing it from inventory. Exclude absent workers.
+   the owner before restoring it or removing it from inventory.
 
     ```bash
-    uv run ansible-inventory -i ansible/inventory.yaml --graph workers
-    kubectl get nodes -o wide
+    uv run scripts/prometheus-placement.py --context <read-only> --save-snapshot placement.json
+    uv run scripts/prometheus-placement.py --snapshot placement.json  # offline
     ```
 
-2. Collect pod requests and allocations in the read-only context.
-
-    ```bash
-    kubectl -n monitoring get pods -l operator.prometheus.io/name=kube-prometheus-stack-prometheus -o yaml
-    kubectl describe nodes
-    ```
-
-3. For **each** worker removed, record the surviving destination, allocatable
-   minus all resident requests (including DaemonSets and OSDs), full Prometheus
-   request (reloader, init and overhead included), and remaining margin after
-   displaced workloads. Count the resident Prometheus once. Reject candidates
-   blocked by readiness, cordons, taints, affinity, pod slots or storage
-   topology/attachment; count reclaimed capacity only with a verified move
-   or priority/preemption plan. Check CPU and memory.
-4. If any row has no fit, restore/add capacity or move workloads. Reduce requests
+2. For each loss, check CPU/memory and flags on surviving workers. Current
+   margins reserve resident requests and count Prometheus once. Immovable-only
+   margins are ceilings; plan displaced placements and verify reclaimable
+   capacity, affinities, priorities and RWO attachment with the scheduler.
+3. If any row has no fit, restore/add capacity or move workloads. Reduce requests
    only with peak-use evidence. In a controlled worker-loss exercise, verify
    rescheduling, RWO reattachment, fresh scrapes, rule evaluation and
    blocked-then-resumed [Kured](kured.md) checks.
