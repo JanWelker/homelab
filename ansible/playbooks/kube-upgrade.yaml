@@ -4,6 +4,14 @@
 # the static pods keep the old images until kubeadm upgrades them. See
 # docs/operations/upgrades.md#patch-releases and
 # docs/operations/upgrades.md#upgrading-a-minor-version-deliberately
+- name: Check reconciliation on all control planes
+  hosts: k8s_nodes
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Check whether reprovision has completed
+      ansible.builtin.import_tasks: tasks/check_node_reconciliation.yaml
+
 - name: Check the control planes against the stored cluster version
   hosts: control_plane
   gather_facts: false
@@ -56,6 +64,9 @@
   gather_facts: false
   serial: 1
   any_errors_fatal: true
+  vars:
+    upgrade_lock: sudo flock -n /etc/kubernetes/.node-lifecycle.lock /bin/sh -ec
+    reconcile_clear: test ! -e /etc/kubernetes/kubeadm-reconcile.yaml && test ! -e /run/homelab-reprovision-pending
   tasks:
     - name: Read the stored version again
       ansible.builtin.raw: >-
@@ -66,16 +77,16 @@
 
     - name: Run kubeadm upgrade apply on the first control plane ahead of it
       ansible.builtin.raw: >-
-        sudo kubeadm upgrade apply {{ kube_target }} --yes
+        {{ upgrade_lock }} '{{ reconcile_clear }} && kubeadm upgrade apply {{ kube_target }} --yes
         --skip-phases addon/kube-proxy,addon/coredns --patches /etc/kubernetes/patches
-        --ignore-preflight-errors CoreDNSUnsupportedPlugins,CoreDNSMigration
+        --ignore-preflight-errors CoreDNSUnsupportedPlugins,CoreDNSMigration'
       when: kube_target[1:] is version((stored_now.stdout | trim)[1:], '>')
       changed_when: true
 
     - name: Run kubeadm upgrade node on the others
       ansible.builtin.raw: >-
-        sudo kubeadm upgrade node
-        --skip-phases addon/kube-proxy,addon/coredns --patches /etc/kubernetes/patches
+        {{ upgrade_lock }} '{{ reconcile_clear }} && kubeadm upgrade node
+        --skip-phases addon/kube-proxy,addon/coredns --patches /etc/kubernetes/patches'
       when: kube_target[1:] is version((stored_now.stdout | trim)[1:], '<=')
       changed_when: true
 
@@ -108,7 +119,9 @@
       run_once: true # noqa: run-once
 
     - name: Run kubeadm upgrade node
-      ansible.builtin.raw: sudo kubeadm upgrade node
+      ansible.builtin.raw: >-
+        sudo flock -n /etc/kubernetes/.node-lifecycle.lock /bin/sh -ec
+        'test ! -e /run/homelab-reprovision-pending && kubeadm upgrade node'
       when:
         - kubeadm_version is not unreachable
         - kubeadm_version.stdout | trim == stored_version.stdout | trim
