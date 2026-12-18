@@ -220,7 +220,7 @@ what RBAC and the `apps` project cannot express.
 | `obc-bucket-owner` | `Deny` | Only `backup/offsite-bucket` may set `bucketOwner` on an `ObjectBucketClaim`, and only to `offsite-reader`. Rook hands a claim the keys of the user it names, so any other claim could take over any S3 user, Rook's internal ones included — see [Off-cluster reader](rook-ceph.md#off-cluster-reader) |
 | `object-store-user-scope` | `Deny` | Outside `rook-ceph`, a `CephObjectStoreUser` is named `<namespace>.<purpose>` and carries no admin `capabilities`. Its name is its S3 user ID, so a free choice would hand one namespace another's keys — see [Backup writers](rook-ceph.md#backup-writers) |
 | `cnpg-cluster-backed-up` | `Deny` | A CloudNativePG `Cluster` names the Barman Cloud plugin as its WAL archiver |
-| `cnpg-objectstore-offsite` | `Deny` | A Barman Cloud `ObjectStore` writes to `s3://offsite/<namespace>.<purpose>/`, the prefix TrueNAS pulls |
+| `cnpg-objectstore-offsite` | `Deny` | Barman stores use approved HTTPS RGW endpoints and namespace-owned prefixes |
 | `obc-backup-exempt` | `Deny` | A new `ObjectBucketClaim` says why it needs no backup; nothing copies a bucket off the cluster |
 | `object-store-quota`, `object-bucket-quota` | `Audit`, `Warn` | Validate positive [quotas](rook-ceph.md#quotas) on create and update |
 | `certificate-request-scope` | `Deny` | cert-manager creates `CertificateRequest`, `Order` and `Challenge` itself; the approver would otherwise accept built-ins first |

@@ -520,12 +520,15 @@ spec:
         (has(object.metadata.annotations) &&
          'homelab.wlkr.ch/backup-exempt' in object.metadata.annotations &&
          object.metadata.annotations['homelab.wlkr.ch/backup-exempt'] != '') ||
-        object.spec.configuration.destinationPath.startsWith(
-          's3://offsite/' + object.metadata.namespace + '.')
+        (object.spec.configuration.destinationPath.startsWith(
+          's3://offsite/' + object.metadata.namespace + '.') &&
+         has(object.spec.configuration.endpointURL) &&
+         object.spec.configuration.endpointURL in [
+           'https://rgw-backup.infra.k8s.wlkr.ch', 'https://s3.infra.k8s.wlkr.ch'])
       message: >-
-        A Barman Cloud ObjectStore writes to s3://offsite/<namespace>.<purpose>/,
-        the prefix TrueNAS pulls, or carries homelab.wlkr.ch/backup-exempt with
-        the reason.
+        A Barman Cloud ObjectStore uses an approved HTTPS RGW endpoint and
+        writes to its s3://offsite/<namespace>.<purpose>/ prefix, or carries
+        homelab.wlkr.ch/backup-exempt with the reason.
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -748,7 +751,11 @@ spec:
         (!has(object.spec.issuerRef.group) || object.spec.issuerRef.group == 'cert-manager.io') &&
         has(object.spec.dnsNames) && size(object.spec.dnsNames) > 0 &&
         !has(object.spec.ipAddresses) && !has(object.spec.uris) && !has(object.spec.emailAddresses) &&
-        ((object.metadata.namespace == 'kube-system' &&
+        ((object.metadata.namespace == 'rook-ceph' &&
+          object.metadata.name == 'rgw-backup-tls' &&
+          object.spec.secretName == 'rgw-backup-tls' &&
+          variables.names.all(n, n == 'rgw-backup.infra.k8s.wlkr.ch')) ||
+         (object.metadata.namespace == 'kube-system' &&
           variables.names.all(n, n in ['*.k8s.wlkr.ch', 'k8s.wlkr.ch',
             '*.infra.k8s.wlkr.ch', 'infra.k8s.wlkr.ch', '*.wollbi.ch', 'wollbi.ch'])) ||
         (object.metadata.namespace.startsWith('claude-') &&
@@ -756,8 +763,8 @@ spec:
            (object.metadata.namespace in variables.workers &&
             variables.workers[object.metadata.namespace].exists(w, n == w + '.ssh.wlkr.ch')))))
       message: >-
-        A ClusterIssuer certificate comes from kube-system, or from claude-<session>
-        for <session>.ssh.wlkr.ch and the worker hosts listed for it.
+        A ClusterIssuer certificate is for a Gateway, the internal RGW backup
+        listener, or a session and its listed worker hosts.
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1

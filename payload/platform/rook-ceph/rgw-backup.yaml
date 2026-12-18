@@ -1,0 +1,171 @@
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: rgw-backup-tls
+  namespace: rook-ceph
+spec:
+  secretName: rgw-backup-tls
+  secretTemplate:
+    labels:
+      velero.io/exclude-from-backup: "true"
+  privateKey:
+    rotationPolicy: Always
+  issuerRef:
+    name: letsencrypt-prod
+    kind: ClusterIssuer
+  dnsNames:
+    - rgw-backup.infra.k8s.wlkr.ch
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rgw-backup
+  namespace: rook-ceph
+data:
+  haproxy.cfg: |
+    global
+      maxconn 512
+
+    defaults
+      mode tcp
+      timeout connect 5s
+      timeout client 5m
+      timeout server 5m
+
+    resolvers cluster
+      parse-resolv-conf
+      hold valid 10s
+
+    crt-store
+      load crt "/etc/rgw-tls/tls.crt" key "/etc/rgw-tls/tls.key" alias "rgw"
+
+    frontend s3
+      bind :8443 ssl crt "@/rgw" ssl-min-ver TLSv1.2
+      default_backend rgw
+
+    backend rgw
+      server rgw rook-ceph-rgw-object-store.rook-ceph.svc.cluster.local:80 check resolvers cluster init-addr none
+
+    frontend readiness
+      mode http
+      bind :8404
+      monitor-uri /ready
+      monitor fail if { nbsrv(rgw) lt 1 }
+  run.sh: |
+    set -eu
+    config=/etc/rgw-proxy/haproxy.cfg
+    checksum() {
+      sha256sum "$config" /etc/rgw-tls/tls.crt /etc/rgw-tls/tls.key
+    }
+    loaded=$(checksum)
+    master=$$
+    (
+      while sleep 30; do
+        desired=$(checksum) || continue
+        if [ "$loaded" != "$desired" ] && haproxy -c -q -f "$config"; then
+          kill -USR2 "$master" || exit
+          loaded=$desired
+        fi
+      done
+    ) &
+    exec haproxy -W -db -f "$config"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rgw-backup
+  namespace: rook-ceph
+spec:
+  selector:
+    app: rgw-backup
+  ports:
+    - name: https
+      port: 443
+      targetPort: https
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rgw-backup
+  namespace: rook-ceph
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: rgw-backup
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: rgw-backup
+    spec:
+      automountServiceAccountToken: false
+      priorityClassName: platform-core
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 99
+        runAsGroup: 99
+        fsGroup: 99
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          labelSelector:
+            matchLabels:
+              app: rgw-backup
+      containers:
+        - name: haproxy
+          image: docker.io/library/haproxy:3.5.0-alpine@sha256:e2f143f24f03c0139b94fb8a5bc833e8921c895baec9eb598b643924d51c2e68
+          command: ["/bin/sh", "/etc/rgw-proxy/run.sh"]
+          ports:
+            - name: https
+              containerPort: 8443
+            - name: readiness
+              containerPort: 8404
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: readiness
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/rgw-proxy
+              readOnly: true
+            - name: tls
+              mountPath: /etc/rgw-tls
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: rgw-backup
+        - name: tls
+          secret:
+            secretName: rgw-backup-tls
+            defaultMode: 288  # 0440
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: rgw-backup
+  namespace: rook-ceph
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: rgw-backup

@@ -47,17 +47,10 @@ flowchart LR
 | TrueNAS Cloud Sync task | The NAS | 07:00 local time, after the last of the above |
 | TrueNAS periodic snapshot task | The NAS | 09:00 local time, after the pull |
 
-The TrueNAS times are not in Git, so this table is their only record: change
-them here when they change on the NAS.
-
 ## What is not covered
 
-**Every automated backup lands in the same cluster's Ceph first.** That
-protects against operator error (a deleted PVC, a bad `prune`, a corrupted
-database) and not against losing the cluster, so TrueNAS pulls a
-[copy](#off-cluster-copy) nightly. The NAS sits on
-the same LAN, so a fire or theft that takes the cluster can take the copy too;
-nothing leaves the house yet.
+Ceph protects against operator error; the [TrueNAS copy](#off-cluster-copy)
+protects against cluster loss. Neither copy leaves the site.
 
 Nothing backs up the deployment host's `output/` either:
 
@@ -70,23 +63,17 @@ Nothing backs up the deployment host's `output/` either:
 | `credentials/kubeadm_token_*`, `credentials/certificate_key` | Join credentials | `make config` generates and installs new ones |
 | `credentials/ssh_host_<node>_ed25519` | Node SSH host key | Still in the node's `/etc/ssh/`; a new one from `make config` mismatches until the node is reinstalled |
 
-Only `VeleroBackupTooOld` notices a backup that silently stopped
-([Velero](../platform/velero.md#configuration)), and only whoever Alertmanager
-tells — see [Monitoring](../platform/monitoring.md).
-
 ## Velero
 
-[Velero](https://velero.io/) backs up Kubernetes objects and volume data
-nightly. Chart values and why each is set are in
-[Velero](../platform/velero.md).
+[Velero](../platform/velero.md) backs up objects and volumes nightly.
 
 | Property | Value |
 | --- | --- |
-| Schedule | The `schedules` block in `payload/platform/velero/application.yaml`: nightly, an hour after etcd so the two never contend for the object store, with a `ttl` long enough that a bad backup is noticed before the last good one expires |
-| Scope | All namespaces except `kube-system` (rebuilt from Git, and large) and `trivy-system` (rescanned), minus `events` (they expire anyway), Secrets in `claude-*` and any PVC labelled `velero.io/exclude-from-backup`, which is only Prometheus's |
-| Destination | `offsite/backup.velero/` in the [Ceph object store](../platform/rook-ceph.md), written as its own [backup writer](../platform/rook-ceph.md#backup-writers) |
-| Volume data | CSI snapshot, streamed into the object store by the data mover (Kopia), snapshot deleted; the durable copy is in the object store |
-| Encryption | Volume data only, with a password from OpenBao a restore needs; Secrets in the resource backups are plain JSON — see [Repository password](../platform/velero.md#repository-password) |
+| Schedule | `schedules` in `payload/platform/velero/application.yaml`; staggered with etcd |
+| Scope | Excludes `kube-system`, `trivy-system`, events, session Secrets and labelled resources |
+| Destination | `offsite/backup.velero/`, written as its own [backup writer](../platform/rook-ceph.md#backup-writers) |
+| Volume data | Kopia streams CSI snapshots to S3, then deletes the snapshots |
+| Encryption | Volumes only, using the [repository password](../platform/velero.md#repository-password) |
 
 The `velero` CLI defaults to the `velero` namespace; pass `-n backup` every
 time.
@@ -98,18 +85,36 @@ kubectl -n backup get backupstoragelocation     # should be Available
 velero -n backup backup create manual-$(date +%s) --include-namespaces my-app
 ```
 
+### Internal S3 cutover
+
+1. Sync the listener and policies first. Wait for `rgw-backup-tls` to be
+   Ready and both `rgw-backup` pods Ready. From `backup` and a CNPG test pod,
+   resolve `rgw-backup.infra.k8s.wlkr.ch` to the Service ClusterIP, verify
+   its chain and hostname with system trust, and read an existing object
+   with each writer's normal client. Confirm off-cluster reads still work.
+2. In an isolated cluster with its Gateway unavailable, switch the test
+   clients. Force WAL, take a base backup and do a [PITR](../platform/cloudnative-pg.md#point-in-time-restore)
+   that replays a marker written after the base backup. Restore a Velero CSI
+   backup into another namespace and compare the PVC data. Also restore
+   backups written before the switch in both clients.
+3. In that cluster, block test WAL uploads, generate queued WAL and bring the
+   scratch PVC below the headroom threshold. Confirm `CNPGWALArchiveBacklog`
+   and `CNPGWALArchiveLowHeadroom` reach Alertmanager and resolve after recovery.
+4. Merge the client changes after those checks. Check every database for
+   new archived WAL and a completed base backup, and Velero for an Available
+   location, Completed uploads and a successful restore. Revert client
+   URLs if needed; keep the same bucket, prefixes and repositories.
+
 ## etcd
 
-Velero restores *through* the API server, which is no use with no API server
-left (lost quorum, a corrupted data directory). For that a CronJob snapshots
-etcd.
+An etcd snapshot covers loss of API access or quorum.
 
 | Property | Value |
 | --- | --- |
 | Schedule | `payload/platform/backup/etcd-backup.yaml`: nightly, before Velero |
-| Where it runs | Any control-plane node, on the host network: etcd listens on `127.0.0.1` and its client certs are on the node. It mounts the CA certificate and the healthcheck client pair, never the directory, which also holds the CA and server keys |
+| Where it runs | Control-plane host network for local etcd access. Mount only the CA certificate and healthcheck client pair, excluding CA and server keys |
 | Verification | `etcdutl snapshot status` before upload, so a truncated snapshot fails the job instead of replacing a good backup |
-| Destination | `offsite/backup.etcd/`, separate from Velero's because it is restored by different means; the job keeps the newest snapshots and deletes the rest, the count is in the manifest |
+| Destination | `offsite/backup.etcd/`, with retention set by the CronJob |
 
 Two settings there are easy to undo by accident: the DNS policy for a
 host-network pod (the node's `resolv.conf` cannot resolve the RGW Service), and
