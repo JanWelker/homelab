@@ -427,19 +427,5 @@ the CronJob uses. Upstream:
 
 ### Rebuild from scratch
 
-1. Have the Git repository, the OpenBao unseal keys and operator login, and
-   the [off-cluster copy](#off-cluster-copy) of `backup.openbao/` and
-   `backup.velero/`; an etcd snapshot from it is optional and skips
-   re-issuing certificates.
-2. Move the old `openbao-init.json` and `openbao-operator.json` out of
-   `output/credentials/`: `make bao-init` refuses while either exists, because
-   keys from another cluster unseal nothing.
-3. Provision the cluster per the [Quickstart](../quickstart.md) from step 1.
-4. When every `ExternalSecret` is Degraded, `make bao-init`, then either
-   restore the OpenBao snapshot as above, which puts the old files back, or
-   re-enter the typed secrets with `make bao-secrets` and let the
-   `PushSecret`s generate the rest anew — which loses whatever was encrypted
-   with the old keys, Velero's volume backups among them.
-5. Once the platform is Synced and Healthy, push the `velero` copy back
-   ([Restoring from the copy](#restoring-from-the-copy)) and restore
-   workloads with a Velero restore.
+Use [Scratch recovery](scratch-recovery.md) to restore from the TrueNAS pull
+before GitOps can create empty claims, initialize databases or start backups.

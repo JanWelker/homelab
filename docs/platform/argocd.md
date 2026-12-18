@@ -142,24 +142,5 @@ An Application stuck `OutOfSync` has exhausted its
 
 ### Reinstalling the chart
 
-ArgoCD manages ArgoCD, and the ApplicationSet that deploys the cluster sits
-inside that same Application. When ArgoCD has synced a config that breaks it,
-from the deployment host:
-
-1. Reinstall the chart.
-
-    ```bash
-    make install-argo
-    ```
-
-2. Re-apply the ApplicationSet.
-
-    ```bash
-    kubectl apply -f payload/argocd/applicationset-platform.yaml
-    ```
-
-3. Check that the Applications come back.
-
-    ```bash
-    kubectl -n argocd get applications
-    ```
+Follow the [root rollback runbook](../operations/scratch-recovery.md#root-rollback)
+to hold reconciliation while reinstalling a matching chart, values and generator.

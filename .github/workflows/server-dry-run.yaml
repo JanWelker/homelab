@@ -39,6 +39,8 @@ jobs:
             scripts/application-inventory.py
             scripts/applicationset-inventory.go
             tests/test_application_inventory.py
+            scripts/render-recovery.py
+            tests/test_render_recovery.py
             .github/application-retirements.yaml
             scripts/render-charts.py
             scripts/server-dry-run.py
@@ -77,6 +79,10 @@ jobs:
           git clone --depth 1 https://github.com/JanWelker/homelab-apps.git "$RUNNER_TEMP/inventory-apps"
           uv run --locked scripts/application-inventory.py \
             --base "$RUNNER_TEMP/inventory-base" --workloads "$RUNNER_TEMP/inventory-apps"
+
+      - name: Check recovery stages against the checked-out commit
+        if: steps.paths.outputs.match == 'true'
+        run: uv run --locked pytest -q tests/test_render_recovery.py
 
       - name: Start the cluster
         if: steps.paths.outputs.match == 'true'
