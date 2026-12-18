@@ -1,0 +1,52 @@
+---
+- name: Compare rendered Ignition and effective kubelet configuration
+  hosts: k8s_nodes
+  gather_facts: false
+  vars:
+    output_dir: "{{ playbook_dir }}/../../output"
+    expected_checksum: "{{ lookup('file', output_dir ~ '/reprovision/' ~ inventory_hostname ~ '.sha256') }}"
+    desired: "{{ lookup('template', '../templates/kubelet.yaml.j2') | from_yaml }}"
+  tasks:
+    - name: Read the Ignition checksum and reconciliation status
+      ansible.builtin.raw: |
+        cat /etc/node-config.sha256 2>/dev/null || printf none
+        printf '\n'
+        if test -e /run/homelab-reprovision-pending; then echo staged
+        elif test -e /etc/kubernetes/kubeadm-reconcile.yaml; then
+          if systemctl is-failed --quiet kubeadm-reconcile.service; then echo failed; else echo pending; fi
+        else echo clear; fi
+      register: node_state
+      changed_when: false
+
+    - name: Read effective settings from kubelet configz through the API
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - --request-timeout=10s
+          - get
+          - --raw
+          - "/api/v1/nodes/{{ inventory_hostname }}/proxy/configz"
+      delegate_to: localhost
+      register: configz
+      changed_when: false
+      failed_when: false
+
+    - name: Report Ignition, reconciliation and kubelet independently
+      vars:
+        checksum: "{{ node_state.stdout_lines | reject('equalto', '') | first }}"
+        effective: "{{ (configz.stdout | from_json).kubeletconfig if configz.rc == 0 else {} }}"
+        drift: >-
+          {%- set mismatches = [] -%}
+          {%- for key, value in desired.items() if key not in ['apiVersion', 'kind'] -%}
+            {%- set live = effective.get(key) -%}
+            {%- set want = (live | combine(value, recursive=true)) if live is mapping and value is mapping else value -%}
+            {%- if live != want -%}
+              {%- set _ = mismatches.append(key) -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {{ mismatches | sort | join(', ') }}
+      ansible.builtin.debug:
+        msg:
+          ignition: "{{ 'current' if checksum == expected_checksum else ('missing' if checksum == 'none' else 'drifted') }}"
+          reconciliation: "{{ node_state.stdout_lines | last }}"
+          kubelet: "{{ ('drifted: ' ~ drift if drift else 'current') if configz.rc == 0 else 'unavailable: ' ~ configz.stderr }}"

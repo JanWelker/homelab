@@ -1,0 +1,10 @@
+---
+- name: Refuse an upgrade while a control-plane reset or reconciliation is pending
+  ansible.builtin.raw: >-
+    sudo flock -n /etc/kubernetes/.node-lifecycle.lock /bin/sh -ec '
+    if test -e /run/homelab-reprovision-pending || test -e /etc/kubernetes/kubeadm-reconcile.yaml;
+    then echo "Reprovision or kubeadm reconciliation pending; see docs/operations/nodes.md" >&2; exit 1; fi'
+  changed_when: false
+  delegate_to: "{{ item }}"
+  loop: "{{ groups['control_plane'] }}"
+  run_once: true # noqa: run-once

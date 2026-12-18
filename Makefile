@@ -206,16 +206,9 @@ reprovision: config ## Re-run Ignition on nodes through flatcar-reset (LIMIT=, A
 	uv run ansible-playbook -i ansible/inventory.yaml ansible/playbooks/reprovision.yaml $(if $(LIMIT),--limit "$(LIMIT)") \
 	  -e allow_minor=$(if $(ALLOW_MINOR),true,false)
 
-# Compares the checksum Ignition wrote with a fresh render.
-node-drift: config ## List the nodes running an older Ignition config (LIMIT=)
-	@$(NODES) -a 'cat /etc/node-config.sha256 2>/dev/null || printf none; echo' | $(ONELINE) | \
-	  while read -r host have; do host=$${host%:}; \
-	    want=$$(cat output/reprovision/$$host.sha256); \
-	    if [ "$$have" = "$$want" ]; then echo "$$host: current"; \
-	    elif [ "$$have" = none ]; then echo "$$host: no checksum, reprovision"; \
-	    elif [ "$${have%%!*}" = UNREACHABLE ]; then echo "$$host: unreachable"; \
-	    else echo "$$host: drifted, reprovision"; fi; \
-	  done
+node-drift: ## Compare Ignition and effective kubelet settings; report reconciliation (LIMIT=)
+	uv run ansible-playbook -i ansible/inventory.yaml ansible/playbooks/config.yaml --skip-tags renew_join_credentials
+	uv run ansible-playbook -i ansible/inventory.yaml ansible/playbooks/node-drift.yaml $(if $(LIMIT),--limit "$(LIMIT)")
 
 # Sets the Kured sentinel everywhere; Kured's lock and alert gate decide the
 # order, one node at a time. See docs/platform/kured.md
