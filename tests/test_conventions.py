@@ -290,6 +290,25 @@ def test_every_namespace_with_pods_has_its_deny_pair(rendered):
     )
 
 
+def test_authentik_pitr_api_access_is_scoped_to_both_cluster_identities(rendered):
+    policy = next(
+        obj['spec']
+        for _, obj in objects(rendered, 'CiliumNetworkPolicy')
+        if obj['metadata']['namespace'] == 'authentik' and obj['metadata']['name'] == 'database'
+    )
+    # CNPG labels recovery Jobs and instances with the same cluster identity.
+    assert policy['endpointSelector'] == {
+        'matchExpressions': [
+            {
+                'key': 'cnpg.io/cluster',
+                'operator': 'In',
+                'values': ['authentik-db', 'authentik-db-restore'],
+            }
+        ]
+    }
+    assert policy['egress'] == [{'toEntities': ['kube-apiserver']}]
+
+
 def test_network_policy_files_hold_their_own_namespace():
     directory = ROOT / 'payload/platform/security/network-policies'
     violations = []

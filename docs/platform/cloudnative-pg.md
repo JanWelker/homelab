@@ -41,12 +41,7 @@ cannot tolerate the restart gets more `instances`, as
 [Authentik](authentik.md#database) and the workloads repository's
 `advent-wollbi` and `shot-bridge` show.
 
-The operator and the backup plugin each run several replicas, spread per
-[Replica placement](index.md#replica-placement), so a Kured drain stalls
-neither: the operator serves the `Cluster` and `ScheduledBackup` webhooks with
-`failurePolicy: Fail` and calls the plugin on every `Cluster` reconcile.
-Leader election keeps one of each reconciling; neither chart ships a
-PodDisruptionBudget.
+Both controllers use leader election and [replica placement](index.md#replica-placement).
 
 ### Backups
 
@@ -75,13 +70,8 @@ CloudNativePG pod reach the object store, are shared.
 
 ### The contract
 
-**Every workload that needs PostgreSQL gets a CloudNativePG `Cluster`. No
-chart-bundled database, ever.** A bundled Postgres moves when the
-application's chart decides — a major version jump inside someone else's patch
-release; a `Cluster` moves when its `imageName` changes, a Renovate PR with a
-human in front of it. Most bundled subcharts are also Bitnami's, whose
-registry terms keep changing. The rule for the
-[workloads repository](../development/add-workload.md):
+Use a CloudNativePG `Cluster` so PostgreSQL upgrades are reviewed separately
+from the [workload](../development/add-workload.md).
 
 1. Disable the subchart (`postgresql.enabled: false` or
    `internalDatabase.enabled: false`) and point the chart at the `Cluster`.
@@ -105,9 +95,7 @@ registry terms keep changing. The rule for the
    reconnect. The default update method restarts the primary in place on a
    spec change, leaving no writer for the whole shutdown; a switchover
    promotes a replica first.
-6. Back it up with the [stanza below](#backing-up-a-database). Velero's
-   nightly PVC snapshot is crash-consistent and restores only to the night it
-   was taken; the WAL archive restores to any second.
+6. Back it up with the [stanza below](#backing-up-a-database).
 7. Scrape it with its own `PodMonitor`, like Authentik's `podmonitor.yaml`;
    upstream deprecated `enablePodMonitor`.
 8. Run the `minimal` image flavour. `standard` adds pgaudit, pgvector,
@@ -185,12 +173,8 @@ And in the `Cluster`:
         barmanObjectName: <db>
 ```
 
-`enabled: true` is the webhook's default; written out, ArgoCD's diff matches
-the live object, since `plugins` is compared as a whole list. Adding the
-plugin restarts every instance to inject the sidecar: a
-single-instance database is down for that restart, a replicated one switches
-over. `immediate: true` takes the first base backup at once, so the WAL
-archive is restorable from the first day.
+Write `enabled: true` to match webhook defaulting. Adding the sidecar
+restarts instances; `immediate: true` requests the first base backup.
 
 ## Health check
 
@@ -254,29 +238,38 @@ archiver. All four are warnings on the daily mail.
 - **The operator cannot create host-access pods.** The `controller-pod-limits`
   [admission policy](security-policies.md#admission-policies) refuses any pod
   it creates with host networking, PID, IPC, a `hostPath` or privilege.
-- **A restore is a new `Cluster`.** Recovery bootstraps a fresh cluster from
-  the archive; it never rewinds a running one. Give the new cluster its own
-  `ObjectStore` destination, or its archive would mix with the one it was
-  restored from.
 
 ## Recovery
 
 ### Point-in-time restore
 
-1. Pick the target time (UTC) and check it lies inside the window:
+Example: `authentik/authentik-db` → `authentik-db-restore`. For storage loss,
+[recover the original archive first](../operations/backups.md#restoring-from-the-copy)
+and hold normal reconciliation ([#2119](https://github.com/JanWelker/homelab/issues/2119)).
+
+1. Before bootstrap, sync the namespace's `database` API-egress rule for
+   both exact `cnpg.io/cluster` names (Authentik already lists both). Check
+   operator ingress to TCP 8000, replication and client TCP 5432, scraper
+   TCP 9187, and the shared `cnpg-backups` S3 route. Create a restore writer
+   `authentik.db-restore` and ObjectStore `authentik-db-restore` using the
+   [backup stanza](#backing-up-a-database), with its own writer Secret and
+   empty prefix `s3://offsite/authentik.db-restore/`. Wait for the bucket
+   grant; verify source readability and WAL coverage through the target:
 
    ```bash
-   kubectl -n <namespace> get objectstore <db> -o jsonpath='{.status.serverRecoveryWindow}{"\n"}'
+   kubectl -n authentik get objectstore authentik-db -o jsonpath='{.status.serverRecoveryWindow}{"\n"}'
    ```
 
-2. In the workloads repository, add a second `Cluster` named `<db>-restore`
-   beside the original, which stays untouched: every Application prunes, so
-   a renamed `Cluster` is a deleted one. It bootstraps from the old store,
-   keeping the old name as `serverName`:
+2. Copy `database.yaml` under a new filename and name the Cluster
+   `authentik-db-restore`. Keep `Prune=false`, the PostgreSQL major and
+   storage settings; update the spread selector. Replace `bootstrap`,
+   add `externalClusters`, and redirect WAL writes via `plugins`:
 
    ```yaml
      bootstrap:
        recovery:
+         database: authentik
+         owner: authentik
          source: origin
          recoveryTarget:
            targetTime: "2026-10-21 12:00:00+00"
@@ -285,16 +278,33 @@ archiver. All four are warnings on the daily mail.
          plugin:
            name: barman-cloud.cloudnative-pg.io
            parameters:
-             barmanObjectName: <db>
-             serverName: <db>
+             barmanObjectName: authentik-db
+             serverName: authentik-db
+     plugins:
+       - name: barman-cloud.cloudnative-pg.io
+         enabled: true
+         isWALArchiver: true
+         parameters:
+           barmanObjectName: authentik-db-restore
    ```
 
-   Its own `plugins` entry keeps the same `barmanObjectName` with
-   `serverName: <db>-restore`, so the new archive lands beside the old one.
+3. Copy the PodMonitor and ScheduledBackup with unique names and the
+   restored cluster selector and `cluster.name`, respectively. Under enforced
+   policy, check bootstrap and instance API access, healthy status, metrics,
+   and records on both sides of the target (only earlier records should
+   exist). Require completed base backup, new WAL and recoverability of both
+   prefixes before retirement.
 
-3. Merge and wait for `Cluster in healthy state`; both databases run, and
-   the application reads the original.
+4. Quiesce writes; in a separate change update both `authentik-db-rw` and
+   `authentik-db-app` references in the chart values. Test the application,
+   including login. Rehearse rollback by reverting those references while
+   writes remain frozen; after accepting writes, reconcile divergence before
+   switching back.
 
-4. In a second PR, point the application at `<db>-restore-app`, rename the
-   `ScheduledBackup` and its `cluster.name` to `<db>-restore`, and delete the
-   original `Cluster`; the sync prunes it.
+5. After sign-off, remove the old schedule and protected Cluster manifest
+   and sync. `Prune=false` leaves the old Cluster running. Inventory its PVCs,
+   bound PVs and reclaim policies; set old PVs to `Retain` first if preserving
+   images. Approve explicit deletion of that Cluster, verify which PVCs/PVs
+   remain, then retire only the confirmed old storage. Keep the source
+   ObjectStore, writer and independently verified archive through the
+   recovery window; removing the writer can revoke archive access.
