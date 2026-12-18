@@ -6,6 +6,7 @@ metadata:
   name: loki-bucket
   namespace: logging
   annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
     # Required by the obc-backup-exempt admission policy
     homelab.wlkr.ch/backup-exempt: "Logs, not a backup; they age out on their own"
 spec:

@@ -6,7 +6,7 @@ metadata:
   namespace: argocd
   annotations:
     # Pruning an AppProject orphans every Application in it.
-    argocd.argoproj.io/sync-options: Prune=false
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   description: User-facing applications
   # A workload on a new chart repository is added here first; see docs/development/add-workload.md
@@ -130,7 +130,7 @@ metadata:
   namespace: argocd
   annotations:
     # Pruning an AppProject orphans every Application in it.
-    argocd.argoproj.io/sync-options: Prune=false
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   description: Agent sessions, one claude-<session> namespace each
   sourceRepos:
@@ -179,7 +179,7 @@ metadata:
   namespace: argocd
   annotations:
     # Pruning an AppProject orphans every Application in it.
-    argocd.argoproj.io/sync-options: Prune=false
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   description: Core infrastructure (Cilium, Rook-Ceph, Monitoring, Certificates)
   sourceRepos:
@@ -198,7 +198,7 @@ metadata:
   namespace: argocd
   annotations:
     # Pruning an AppProject orphans every Application in it.
-    argocd.argoproj.io/sync-options: Prune=false
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   description: System components (ArgoCD, ApplicationSets, etc.)
   sourceRepos:
@@ -219,7 +219,7 @@ metadata:
   namespace: argocd
   annotations:
     # Pruning an AppProject orphans every Application in it.
-    argocd.argoproj.io/sync-options: Prune=false
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   description: Locked; every Application belongs to apps, sessions, infra or system
   sourceRepos: []
