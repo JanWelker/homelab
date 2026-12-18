@@ -41,8 +41,10 @@ Bootstrap seeds [AppProjects](https://github.com/JanWelker/homelab/blob/main/pay
 before `argocd` references `system`; `argocd-projects` adopts them. Repair
 a broken project with `kubectl apply`.
 
-Each `application.yaml` is a complete Application: the generator copies its
-labels, annotations, finalizers and `spec` unchanged.
+CI uses pinned Argo CD and a shared workload checkout to compare generated
+identities, labels, annotations, finalizers and specs with `application.yaml`.
+Record removals, renames and transfers in `.github/application-retirements.yaml`
+under `ownerNamespace/ownerName:appNamespace/appName`.
 
 ## Sync policy
 
@@ -102,13 +104,10 @@ that apply wait for readiness. See [Rollout order](../platform/index.md#rollout-
 | A working `ClusterSecretStore` | is Degraded on every `ExternalSecret` | OpenBao is unsealed and holds the key |
 | A Gateway to attach to | is Progressing on every `HTTPRoute` | `gateway-api` holds its certificates |
 
-Two placement rules keep this convergence short. **A resource lives with what
-it needs, not with what it configures:** the `ClusterSecretStore` is in
-`openbao`, not `external-secrets`, and cert-manager's issuers and certificates
-are their own `certificates` Application, so the controllers report Healthy on
-their own and the resources that wait for OpenBao are the ones that say so.
-**A resource that fails to apply for longer than the retry budget belongs
-elsewhere:** the budget covers a chart arriving minutes late, not a human.
+Place resources with their dependencies. `ClusterSecretStore` lives in
+`openbao`; issuers and certificates have their own Application. The controllers
+can then report Healthy while dependent resources wait. Move resources whose
+dependencies take longer than the retry budget to appear.
 
 ### Bootstrap pauses at OpenBao
 

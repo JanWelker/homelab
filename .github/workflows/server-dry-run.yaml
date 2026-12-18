@@ -36,6 +36,10 @@ jobs:
           paths: |
             payload/**
             ansible/inventory.yaml
+            scripts/application-inventory.py
+            scripts/applicationset-inventory.go
+            tests/test_application_inventory.py
+            .github/application-retirements.yaml
             scripts/render-charts.py
             scripts/server-dry-run.py
             tests/test_conventions.py
@@ -63,6 +67,17 @@ jobs:
           tar -xzf "$helm" --strip-components=1 linux-amd64/helm
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
+      - name: Check Application inventory
+        if: steps.paths.outputs.match == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: |
+          git fetch --no-tags --depth 1 origin "$BASE_SHA"
+          git worktree add --detach "$RUNNER_TEMP/inventory-base" "$BASE_SHA"
+          git clone --depth 1 https://github.com/JanWelker/homelab-apps.git "$RUNNER_TEMP/inventory-apps"
+          uv run --locked scripts/application-inventory.py \
+            --base "$RUNNER_TEMP/inventory-base" --workloads "$RUNNER_TEMP/inventory-apps"
+
       - name: Start the cluster
         if: steps.paths.outputs.match == 'true'
         run: |
@@ -82,10 +97,20 @@ jobs:
         id: render
         run: uv run --locked --no-dev python scripts/render-charts.py --out "$RUNNER_TEMP/rendered"
 
+      - name: Install promtool from the rendered Prometheus image
+        if: steps.paths.outputs.match == 'true'
+        run: |
+          image=$(sed -n 's|^  image: \(quay.io/prometheus/prometheus:[^ ]*\)$|\1|p' "$RUNNER_TEMP/rendered/kube-prometheus-stack.yaml")
+          id=$(docker create "$image")
+          trap 'docker rm "$id" >/dev/null' EXIT
+          docker cp "$id:/bin/promtool" "$RUNNER_TEMP/bin/promtool"
+          promtool --version
+
       - name: Conventions
         if: steps.paths.outputs.match == 'true'
-        run: uv run --locked pytest -q tests/test_conventions.py
+        run: uv run --locked pytest -q tests/test_conventions.py tests/test_application_inventory.py
         env:
+          CHECK_APPLICATIONSET: "1"
           RENDERED_DIR: ${{ runner.temp }}/rendered
 
       # Both report, whichever fails first.

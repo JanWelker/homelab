@@ -32,3 +32,39 @@ spec:
               Application {{ $labels.name }} is {{ $labels.sync_status }}.
               Automated sync has given up or cannot start, so what is merged
               is not what runs: sync it by hand.
+        - alert: ArgoCDApplicationSetReconciliationError
+          expr: |
+            max by (namespace, name, resource_update_status) (
+              argocd_appset_info{resource_update_status=~".+",resource_update_status!="ApplicationSetUpToDate"}
+            ) == 1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: An Argo CD ApplicationSet cannot reconcile
+            description: >-
+              ApplicationSet {{ $labels.namespace }}/{{ $labels.name }}
+              reports {{ $labels.resource_update_status }}.
+        - alert: ArgoCDExpectedApplicationMissing
+          expr: |
+            max by (app_namespace, name) (argocd_expected_application)
+              unless on (app_namespace, name)
+            label_replace(argocd_app_info, "app_namespace", "$1", "namespace", "(.+)")
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: An expected Argo CD Application is missing
+            description: >-
+              Git declares {{ $labels.app_namespace }}/{{ $labels.name }},
+              but the Argo CD application controller does not report it.
+        - alert: ArgoCDExpectedInventoryStale
+          expr: |
+            absent(argocd_expected_inventory_timestamp_seconds)
+              or (time() - max(argocd_expected_inventory_timestamp_seconds) > 900)
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: The Argo CD expected inventory is unavailable or stale
+            description: The inventory exporter could not read both Git repositories or could not be scraped.
