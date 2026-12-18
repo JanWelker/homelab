@@ -26,7 +26,8 @@ In `application.yaml`'s `valuesObject` unless a file is named:
 | Setting | Why |
 | --- | --- |
 | `checksumAlgorithm: ""` on the `BackupStorageLocation` | The AWS plugin's SDK sends a trailing checksum Ceph RGW rejects (`XAmzContentSHA256Mismatch`) |
-| `s3Url: https://s3.infra.k8s.wlkr.ch`, not the RGW Service | kopia signs plain-HTTP uploads with streaming SigV4, which Ceph RGW rejects since [CVE-2026-54330](https://docs.ceph.com/en/latest/security/CVE-2026-54330/); over TLS it sends `UNSIGNED-PAYLOAD` and RGW accepts it. The infra Gateway's Let's Encrypt wildcard means no CA has to reach Velero or the movers |
+| `s3Url` | The [internal TLS listener](rook-ceph.md#object-storage) lets Kopia use `UNSIGNED-PAYLOAD`; RGW rejects its plain-HTTP streaming signature |
+| `publicUrl` | Signs CLI download URLs for the infra Gateway, reachable off-cluster |
 | `velero-plugin-for-aws` init container | The plugin minor must match the chart's Velero appVersion |
 | `credentials.useSecret: false` with `extraEnvVars` | Keys come from the environment, fed by the `Secret` Rook writes for the `backup.velero` [backup writer](rook-ceph.md#backup-writers); nothing is rendered into a file or Git |
 | `bucket: offsite`, `prefix: backup.velero` | The only place the writer's keys may write |
