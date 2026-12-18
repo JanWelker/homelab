@@ -1,0 +1,12 @@
+---
+- name: Stage the inventory Kubernetes artifacts without activating them
+  hosts: k8s_nodes
+  gather_facts: false
+  tasks:
+    - name: Download and verify kubeadm and the sysext
+      ansible.builtin.raw: |
+        sudo /bin/bash -s -- stage {{ kubernetes_version | quote }} {{ kubernetes_sha256 | quote }} <<'KUBERNETES_STAGE'
+        {{ lookup('file', '../files/kubernetes-minor.sh') }}
+        KUBERNETES_STAGE
+      register: staged
+      changed_when: "'staged:' in staged.stdout and 'already staged:' not in staged.stdout"
