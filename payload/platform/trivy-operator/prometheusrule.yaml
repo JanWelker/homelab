@@ -41,19 +41,32 @@ spec:
             description: >-
               No matching report for {{ $labels.image_digest }}. Check index
               versus platform digest, tag drift, then scanner errors and report size.
-        - alert: TrivyNodeAssessmentStale
+        - record: trivy_node_assessment_object_age_seconds
           expr: |
-            max by (node) (kube_node_info)
-            unless on (node)
-            (time() - max by (node) (trivy_node_assessment_created_seconds) < 30 * 86400)
+            (time() - max by (node) (trivy_node_assessment_created_seconds{node!=""}))
+            and on (node) kube_node_info
+        - alert: TrivyNodeAssessmentObjectOld
+          expr: trivy_node_assessment_object_age_seconds >= 30 * 86400
           for: 2h
           labels:
             severity: warning
           annotations:
-            summary: No recent node assessment object for {{ $labels.node }}
+            summary: Node assessment object for {{ $labels.node }} is {{ $value | humanizeDuration }} old
             description: >-
-              Check node-collector and the node's ClusterInfraAssessmentReport.
-              Creation time measures object age, not an in-place rescan.
+              Check successful Trivy report writes in the Kubernetes audit log
+              since maintenance. Object age does not date an in-place update.
+        - alert: TrivyNodeAssessmentMissing
+          expr: |
+            max by (node) (kube_node_info)
+            unless on (node) trivy_node_assessment_object_age_seconds
+          for: 2h
+          labels:
+            severity: warning
+          annotations:
+            summary: No node assessment observed for {{ $labels.node }}
+            description: >-
+              Check for a ClusterInfraAssessmentReport for this node. If it
+              exists, check kube-state-metrics; otherwise check node-collector.
     # "New" is against two days ago, past a report rebuild; see docs/platform/trivy-operator.md#alerting
     - name: trivy-operator.findings
       rules:
