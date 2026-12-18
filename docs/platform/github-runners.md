@@ -43,10 +43,9 @@ stay on GitHub.
 
 ### Job pods
 
-The chart's own ServiceAccount for `kubernetes-novolume` may read every Secret
-in `arc-runners`, where the GitHub App key and each runner's JIT config live,
-and a step without `container:` runs in the runner pod with that token. The
-`homelab` set therefore runs its hook one namespace over.
+The chart grants its hook access to every Secret in the hook's namespace.
+`homelab` puts hooks in `arc-jobs`, away from GitHub App keys and runner JIT
+configuration.
 
 | Setting | Why |
 | --- | --- |
@@ -57,10 +56,10 @@ and a step without `container:` runs in the runner pod with that token. The
 | Hook template `job-pod-template.yaml` | The kubelet's `RuntimeDefault` refuses buildah its user namespace and `baseline` forbids `Unconfined`, so the job container runs the [`arc-jobs` profile](security-profiles-operator.md#seccomp) |
 | A sized `emptyDir` at `/var/lib/containers`, an `ephemeral-storage` request | buildah's vfs store, otherwise an image `VOLUME` the kubelet ignores, filled nodes to `DiskPressure` |
 
-All jobs share `arc-jobs` and one Role, so a job can reach the pods and Secrets
-of any job beside it. That holds while no repository with other contributors
-uses these runners; otherwise each trust level needs its own scale set,
-namespace and Role.
+Jobs can read their peers' pods and Secrets; separate trust levels by scale
+set, namespace and Role. Before budget changes, run concurrent builds with
+services and cleanup overlap. Compare `kubectl -n arc-jobs describe quota`
+with measured node scratch use: the quota counts requests, not bytes written.
 
 ### Controller
 
