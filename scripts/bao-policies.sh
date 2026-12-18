@@ -33,67 +33,15 @@ accessor="$(bao auth list -format=json \
   | uv run python -c 'import json,sys; print(json.load(sys.stdin)["kubernetes/"]["accessor"])')"
 namespace="{{identity.entity.aliases.${accessor}.metadata.service_account_namespace}}"
 
-# The paths the platform namespaces read, and no others: the agent sessions'
-# tokens stay out of reach. Authentik reads only named workload OIDC paths.
-# Writes only where a platform PushSecret
-# writes generated values; ESO itself refuses to touch a path it did not
-# create, and no delete is granted, so nothing it pushes can remove a secret.
-bao_in policy write external-secrets - <<'POLICY' >/dev/null
-path "kv/data/arc-runners/*" {
-  capabilities = ["read"]
-}
-path "kv/metadata/arc-runners/*" {
-  capabilities = ["read", "list"]
-}
-path "kv/data/cilium/*" {
-  capabilities = ["read"]
-}
-path "kv/metadata/cilium/*" {
-  capabilities = ["read", "list"]
-}
-path "kv/data/cert-manager/*" {
-  capabilities = ["read"]
-}
-path "kv/metadata/cert-manager/*" {
-  capabilities = ["read", "list"]
-}
-path "kv/data/external-dns/*" {
-  capabilities = ["read"]
-}
-path "kv/metadata/external-dns/*" {
-  capabilities = ["read", "list"]
-}
-path "kv/data/advent-wollbi/oidc" {
-  capabilities = ["read"]
-}
-path "kv/data/fest-wollbi/oidc" {
-  capabilities = ["read"]
-}
-path "kv/data/dependency-track/oidc" {
-  capabilities = ["read"]
-}
-path "kv/data/vaultwarden/oidc" {
-  capabilities = ["read"]
-}
-path "kv/data/authentik/*" {
-  capabilities = ["create", "read", "update"]
-}
-path "kv/metadata/authentik/*" {
-  capabilities = ["create", "read", "update", "list"]
-}
-path "kv/data/monitoring/*" {
-  capabilities = ["create", "read", "update"]
-}
-path "kv/metadata/monitoring/*" {
-  capabilities = ["create", "read", "update", "list"]
-}
-path "kv/data/velero/*" {
-  capabilities = ["create", "read", "update"]
-}
-path "kv/metadata/velero/*" {
-  capabilities = ["create", "read", "update", "list"]
-}
-POLICY
+# A successful ESO refresh alone cannot distinguish the old broad policy
+# from the named workload OIDC grants. Check the stored ACL, never KV data.
+platform_policy="$(dirname "${BASH_SOURCE[0]}")/lib/bao-platform.hcl"
+bao_in policy write external-secrets - <"$platform_policy" >/dev/null
+applied="$(bao policy read external-secrets)"
+if [[ "$applied" != "$(<"$platform_policy")" ]]; then
+  echo "ERROR: external-secrets policy differs from $platform_policy after write" >&2
+  exit 1
+fi
 echo "    external-secrets                policy written (write on authentik/, monitoring/ and velero/, read on the other platform paths)"
 
 bao write auth/kubernetes/role/external-secrets \
