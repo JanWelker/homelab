@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Send every rendered object to a real API server and report what it refuses.
 
-    server-dry-run.py [--kubectl <command>] [--any-context] <rendered-dir>
+    server-dry-run.py [--kubectl <command>] [--any-context | --check-contracts] <rendered-dir>
 
 <rendered-dir> is what `render-charts.py --out` writes. The API server is the
 kubeconfig's current context, a throwaway kind cluster at the Kubernetes
@@ -165,10 +165,18 @@ class Cluster:
     def __init__(self, kubectl):
         self.kubectl = shlex.split(kubectl)
 
-    def run(self, args, stdin=None, impersonate=False):
+    def run(self, args, stdin=None, impersonate=False, *, service_account=None):
         identity = []
         if impersonate:
             identity = [f'--as={CONTROLLER}'] + [f'--as-group={g}' for g in CONTROLLER_GROUPS]
+        if service_account:
+            namespace, name = service_account
+            identity = [
+                f'--as=system:serviceaccount:{namespace}:{name}',
+                '--as-group=system:serviceaccounts',
+                f'--as-group=system:serviceaccounts:{namespace}',
+                '--as-group=system:authenticated',
+            ]
         return subprocess.run(
             [*self.kubectl, *identity, *args],
             input=stdin,
@@ -328,7 +336,9 @@ def run_phase(phase, apply, failures):
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--kubectl', default='kubectl')
-    parser.add_argument('--any-context', action='store_true')
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument('--any-context', action='store_true')
+    scope.add_argument('--check-contracts', action='store_true')
     parser.add_argument('rendered', type=pathlib.Path)
     args = parser.parse_args(argv[1:])
     cluster = Cluster(args.kubectl)
@@ -363,13 +373,22 @@ def main(argv):
 
     print('::endgroup::\n::group::Dry run' if ACTIONS else '== Dry run')
     run_phase(phases['dry_run'], lambda o: cluster.apply(o, dry_run=True), failures)
+
+    if args.check_contracts:
+        # Keep the base dry run usable without its opt-in fixtures.
+        from admission_contracts import check_contracts  # noqa: PLC0415
+
+        print('::endgroup::\n::group::Admission contracts' if ACTIONS else '== Admission contracts')
+        problems = check_contracts(cluster, apps)
+        if problems:
+            failures['admission contracts'] = problems
     print('::endgroup::' if ACTIONS else '')
 
     for app, problems in sorted(failures.items()):
         annotate(app, problems)
     summary = (
         f'## Server dry run\n\n{sum(len(o) for o in apps.values())} objects from '
-        f'{len(apps)} files; {len(failures)} Application(s) refused.\n'
+        f'{len(apps)} files; {len(failures)} group(s) failed.\n'
     )
     for app, problems in sorted(failures.items()):
         summary += f'\n### {app}\n\n```text\n' + '\n'.join(problems) + '\n```\n'

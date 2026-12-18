@@ -1,0 +1,272 @@
+"""Exercise rendered policies and signer RBAC in server-dry-run's kind cluster."""
+
+import json
+
+import yaml
+
+NAMESPACE = 'admission-contracts'
+CERT_MANAGER = ('cert-manager', 'cert-manager')
+STAGING = {'kind': 'ClusterIssuer', 'name': 'letsencrypt-staging'}
+
+
+def resource(api, kind, spec, *, namespace=NAMESPACE, name='contract'):
+    return {
+        'apiVersion': api,
+        'kind': kind,
+        'metadata': {'namespace': namespace, 'name': name},
+        'spec': spec,
+    }
+
+
+class Contracts:
+    def __init__(self, cluster):
+        self.cluster = cluster
+        self.problems = []
+
+    def request(self, label, args, *, manifest=None, controller=False, denied=None):
+        result = self.cluster.run(
+            args,
+            stdin=yaml.safe_dump(manifest) if manifest else None,
+            impersonate=not controller,
+            service_account=CERT_MANAGER if controller else None,
+        )
+        if denied:
+            policy, message = denied
+            passed = (
+                result.returncode != 0
+                and f"ValidatingAdmissionPolicy '{policy}'" in result.stderr
+                and f'denied request: {message}' in result.stderr
+            )
+        else:
+            passed = result.returncode == 0
+        if not passed:
+            detail = result.stderr.strip() or 'request was admitted'
+            self.problems.append(f'{label}: expected {denied or "admission"}; {detail}')
+        print(f'{label}: {"pass" if passed else "fail"}')
+        return passed
+
+    def create(self, label, obj, *, persist=False, **expectation):
+        args = ['create', '-f', '-']
+        if not persist:
+            args.append('--dry-run=server')
+        return self.request(label, args, manifest=obj, **expectation)
+
+    def patch(self, label, kind, body, *, name='contract', **expectation):
+        args = [
+            'patch',
+            kind,
+            name,
+            '-n',
+            NAMESPACE,
+            '--type=merge',
+            '--dry-run=server',
+            '-p',
+            json.dumps(body),
+        ]
+        self.request(label, args, **expectation)
+
+
+def issuer_contracts(check):
+    api = 'cert-manager.io/v1'
+    check.create(
+        'namespaced self-signed issuer',
+        resource(api, 'Issuer', {'selfSigned': {}}, name='local'),
+    )
+    check.create(
+        'self-signed webhook Certificate',
+        resource(
+            api,
+            'Certificate',
+            {
+                'secretName': 'local-tls',
+                'issuerRef': {'name': 'local'},
+                'dnsNames': [f'webhook.{NAMESPACE}.svc'],
+            },
+        ),
+    )
+    spec = {'secretName': 'staging-tls', 'issuerRef': STAGING, 'dnsNames': ['*.k8s.wlkr.ch']}
+    certificate = resource(api, 'Certificate', spec, namespace='kube-system')
+    check.create('gateway staging Certificate', certificate)
+    check.create(
+        'staging Certificate from a workload namespace',
+        resource(api, 'Certificate', spec),
+        denied=('certificate-issuer-scope', 'A ClusterIssuer certificate comes from kube-system'),
+    )
+
+
+def issuance_contracts(check):
+    # The API server validates the CRD shape; the cert-manager webhook/controller
+    # is not installed in this suite, so the CSR field only needs to be base64.
+    request = {'request': 'Y29udHJhY3Q=', 'issuerRef': STAGING}
+    acme = 'acme.cert-manager.io/v1'
+    url = 'https://acme.invalid'
+    challenge = {
+        'issuerRef': STAGING,
+        'authorizationURL': f'{url}/authz/1',
+        'url': f'{url}/challenge/1',
+        'dnsName': 'k8s.wlkr.ch',
+        'type': 'DNS-01',
+        'solver': {'dns01': {'route53': {}}},
+        'token': 'fixture-token',
+        'key': 'fixture-key',
+    }
+    intermediates = [
+        (
+            resource('cert-manager.io/v1', 'CertificateRequest', request),
+            'certificaterequests.cert-manager.io',
+            {'isCA': True},
+        ),
+        (
+            resource(acme, 'Order', {**request, 'dnsNames': ['k8s.wlkr.ch']}),
+            'orders.acme.cert-manager.io',
+            {'dnsNames': ['wollbi.ch']},
+        ),
+        (
+            resource(acme, 'Challenge', challenge),
+            'challenges.acme.cert-manager.io',
+            {'token': 'new-token'},
+        ),
+    ]
+    denied = (
+        'certificate-request-scope',
+        'Only cert-manager may create or change an issuance request, order or challenge.',
+    )
+    for obj, kind, change in intermediates:
+        label = obj['kind']
+        check.create(f'untrusted {label} create', obj, denied=denied)
+        if check.create(f'controller {label} create', obj, controller=True, persist=True):
+            check.patch(f'controller {label} update', kind, {'spec': change}, controller=True)
+            check.patch(f'untrusted {label} spec update', kind, {'spec': change}, denied=denied)
+            check.patch(
+                f'{label} metadata maintenance',
+                kind,
+                {
+                    'metadata': {'annotations': {'homelab.wlkr.ch/contract': 'maintenance'}},
+                },
+            )
+    check.create(
+        'controller renewal CertificateRequest for self-signed Issuer',
+        resource(
+            'cert-manager.io/v1',
+            'CertificateRequest',
+            {
+                **request,
+                'issuerRef': {'name': 'local', 'kind': 'Issuer'},
+            },
+            name='local-2',
+        ),
+        controller=True,
+    )
+
+
+def approval_contracts(check):
+    # These are the signer name checks made by cert-manager's approval webhook.
+    namespace, name = CERT_MANAGER
+    cases = [
+        ('clusterissuers.cert-manager.io/letsencrypt-prod', True),
+        ('clusterissuers.cert-manager.io/letsencrypt-staging', True),
+        ('clusterissuers.cert-manager.io/other', False),
+        ('clusterissuers.cert-manager.io/*', False),
+        ('issuers.cert-manager.io/*', True),
+    ]
+    for signer, allowed in cases:
+        review = {
+            'apiVersion': 'authorization.k8s.io/v1',
+            'kind': 'SubjectAccessReview',
+            'spec': {
+                'user': f'system:serviceaccount:{namespace}:{name}',
+                'groups': [
+                    'system:serviceaccounts',
+                    f'system:serviceaccounts:{namespace}',
+                    'system:authenticated',
+                ],
+                'resourceAttributes': {
+                    'group': 'cert-manager.io',
+                    'resource': 'signers',
+                    'verb': 'approve',
+                    'name': signer,
+                },
+            },
+        }
+        verdict = json.loads(
+            check.cluster.must(['create', '-f', '-', '-o', 'json'], yaml.safe_dump(review))
+        )['status']
+        passed = verdict['allowed'] == allowed and not verdict.get('evaluationError')
+        if not passed:
+            check.problems.append(f'approve {signer}: expected allowed={allowed}; {verdict}')
+        print(f'approve {signer}: {"pass" if passed else "fail"}')
+
+
+def workload_contracts(check):
+    parent = {'namespace': 'kube-system', 'name': 'apps-gateway', 'sectionName': 'https'}
+    route = {'parentRefs': [parent], 'hostnames': ['admission-contracts.k8s.wlkr.ch']}
+    api = 'gateway.networking.k8s.io/v1'
+    policy = 'route-hostnames-reserved'
+    check.create('owned workload route and listener', resource(api, 'HTTPRoute', route))
+    for host, message in [
+        ('*.k8s.wlkr.ch', 'Use explicit names'),
+        ('unregistered.infra.k8s.wlkr.ch', 'Use explicit names'),
+        ('auth.k8s.wlkr.ch', 'This hostname belongs to another namespace'),
+    ]:
+        check.create(
+            f'route claiming {host}',
+            resource(api, 'HTTPRoute', {**route, 'hostnames': [host]}),
+            denied=(policy, message),
+        )
+    check.create(
+        'route attached to the wrong listener',
+        resource(api, 'HTTPRoute', {**route, 'parentRefs': [{**parent, 'sectionName': 'ssh'}]}),
+        denied=(policy, 'Every parent must select the Gateway listener'),
+    )
+
+    api = 'monitoring.coreos.com/v1'
+    for kind, endpoints, policy in [
+        ('ServiceMonitor', 'endpoints', 'monitoring-scrape-boundaries'),
+        ('PodMonitor', 'podMetricsEndpoints', 'monitoring-pod-scrape-boundaries'),
+    ]:
+        spec = {'selector': {'matchLabels': {'app': 'contract'}}, endpoints: [{'port': 'metrics'}]}
+        check.create(f'local {kind}', resource(api, kind, spec))
+        for label, invalid, message in [
+            (
+                'cross-namespace',
+                {'namespaceSelector': {'any': True}},
+                'Workload monitors may only scrape their own namespace.',
+            ),
+            (
+                'proxy',
+                {endpoints: [{'port': 'metrics', 'proxyUrl': 'http://proxy.invalid'}]},
+                'Workload monitors may not override scrape destinations.',
+            ),
+            (
+                'control-plane class',
+                {'scrapeClass': 'kube-prometheus-stack-control-plane'},
+                'Workload monitors may not use the control-plane scrape class.',
+            ),
+        ]:
+            check.create(
+                f'{kind} {label}',
+                resource(api, kind, {**spec, **invalid}),
+                denied=(policy, message),
+            )
+
+
+def check_contracts(cluster, apps):
+    """Opt-in for full platform renders; used only on fresh disposable kind clusters."""
+    rbac = [
+        obj
+        for obj in apps.get('cert-manager', [])
+        if obj['kind'] in {'ClusterRole', 'ClusterRoleBinding'}
+    ]
+    if not rbac:
+        return ['the full platform render must include cert-manager RBAC']
+    problems = cluster.apply(rbac, impersonate=False)
+    if problems:
+        return problems
+    cluster.must(['create', 'namespace', NAMESPACE])
+    check = Contracts(cluster)
+    issuer_contracts(check)
+    issuance_contracts(check)
+    approval_contracts(check)
+    workload_contracts(check)
+    cluster.must(['delete', 'namespace', NAMESPACE, '--wait=false'])
+    return check.problems
