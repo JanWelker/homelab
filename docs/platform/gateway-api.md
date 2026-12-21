@@ -32,22 +32,21 @@ platform UIs, LAN only. A route names a listener by `sectionName`:
 | --- | --- | --- | --- |
 | `apps-gateway` | `https` | `*.k8s.wlkr.ch` | `apps-gateway-tls` |
 | `apps-gateway` | `https-wollbi` | `*.wollbi.ch`, the neighbourhood sites | `wollbi-gateway-tls` |
+| `apps-gateway` | `https-apex` | `wlkr.ch`, the landing page; a hand-made record | `wlkr-apex-tls` |
 | `apps-gateway` | `ssh` | `*.ssh.wlkr.ch`, passthrough; see [SSH listener](#ssh-listener) | None here |
 | `infra-gateway` | `https` | `*.infra.k8s.wlkr.ch` | `infra-gateway-tls` |
 
-A listener pins one hostname pattern and a wildcard certificate covers one
-zone, so a new domain is three files, never a name added to an existing
-listener:
+A listener pins one hostname pattern and a wildcard certificate one zone, so
+a new domain is three files:
 
 1. A `Certificate` in `payload/platform/certificates/certificates.yaml`.
 2. An HTTPS listener in `gateways.yaml` referencing it.
 3. The zone in external-dns's `domainFilters`; see
    [external-dns](external-dns.md#configuration).
 
-The HTTPS listeners terminate TLS with cert-manager's wildcard certificates, so a new
-hostname needs no certificate of its own and nothing to renew. Each HTTPS
-listener pins its hostname pattern, so a route can only claim a name inside
-its Gateway's tree. Port 80 and `infra-gateway` admit named namespaces only; port 80 exists for
+The HTTPS listeners terminate TLS with cert-manager's certificates, so a new
+hostname needs none of its own. Each pins its hostname pattern, so a route
+claims only names inside its Gateway's tree. Port 80 and `infra-gateway` admit named namespaces only; port 80 exists for
 the rule in `http-redirect.yaml`. `apps-gateway` carries the annotation that makes
 [external-dns](external-dns.md#configuration) publish the router's public
 address instead of the Gateway's LAN one; the router forwards ports 80 and
@@ -139,7 +138,7 @@ A platform route uses `infra-gateway` and always carries the security headers as
 | --- | --- |
 | Infrastructure names | Explicit owners on `infra-gateway` only; no wildcard routes |
 | `<session>.ssh.wlkr.ch`, listed workers | `claude-<session>` |
-| `auth.k8s.wlkr.ch`, `vault.infra.k8s.wlkr.ch`, `advent.wollbi.ch`, `fest.wollbi.ch` | `authentik`, `openbao`, `advent-wollbi`, `fest-wollbi`; a new name extends `owners` |
+| `auth.k8s.wlkr.ch`, `vault.infra.k8s.wlkr.ch`, `advent.wollbi.ch`, `fest.wollbi.ch`, `wlkr.ch` | `authentik`, `openbao`, `advent-wollbi`, `fest-wollbi`, `wlkr-ch`; a new name extends `owners` |
 | No hostname | `kube-system` |
 
 ## Health check

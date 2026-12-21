@@ -62,3 +62,23 @@ spec:
   dnsNames:
     - "*.wollbi.ch"
     - "wollbi.ch"
+---
+# The apex on apps-gateway, for the landing page; its record is hand-made
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: wlkr-apex-tls
+  namespace: kube-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  secretName: wlkr-apex-tls
+  privateKey:
+    algorithm: RSA
+    encoding: PKCS1
+    size: 4096
+  issuerRef:
+    name: letsencrypt-prod
+    kind: ClusterIssuer
+  dnsNames:
+    - "wlkr.ch"
