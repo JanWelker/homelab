@@ -89,20 +89,19 @@ Rook's Grafana dashboards are vendored in `grafana-dashboards.yaml` — see
 
 ### CSI driver
 
-The operator chart's ceph-csi-operator subchart deploys the RBD driver only
-once an `OperatorConfig` and a `Driver` CR tell it what to run; without them
-every PVC stays `Pending` on `ExternalProvisioning`. Rook's `ceph-csi-drivers`
-chart ships them, but its nodeplugin ClusterRole cannot drop the grants step 4
-below cuts, so they live in `csi-driver.yaml`.
+The ceph-csi-operator deploys RBD once an `OperatorConfig` and `Driver` exist;
+otherwise PVCs stay `Pending` on `ExternalProvisioning`. We use
+`csi-driver.yaml` because the `ceph-csi-drivers` chart cannot omit the
+nodeplugin grants cut below.
 
 | Setting | Why |
 | --- | --- |
 | `csi-driver.yaml` in `rook-ceph`, with `SkipDryRunOnMissingResource` | The CRs need the ceph-csi-operator's CRDs, which arrive with the operator chart |
 | `OperatorConfig` pointing at the chart's image-set `ConfigMap` | A chart bump moves every sidecar and the cephcsi image together |
 | Driver name `rook-ceph.rbd.csi.ceph.com` | Derived from the namespace and must match the StorageClasses' `provisioner`. RBD is the only driver; CephFS is not enabled |
-| More than one controller plugin replica, `RollingUpdate` without surge, a PodDisruptionBudget | A drain of the provisioner's node otherwise stalls every provision, attach, resize and snapshot until the pod reschedules. The operator already keeps the replicas on distinct nodes with required anti-affinity and runs every sidecar with leader election, so the `Driver` CR carries no spread constraint, and no field for one |
-| `csi-rbac.yaml` | The ceph-csi-operator creates no ServiceAccounts, and `CSI_SERVICE_ACCOUNT_PREFIX` fixes their names. Without them the Deployment and DaemonSet create no pods |
-| `$patch: delete` in `rook-ceph-operator/kustomization.yaml` | The subchart's `NetworkPolicy` allows every egress, and no value turns it off ([why that matters](security-policies.md#network-policies)); the one the operator creates for the controller plugin stays |
+| Multiple controller replicas, `RollingUpdate` without surge, PodDisruptionBudget | Keep provisioning, attachment, resizing and snapshots available during drains. The operator enforces anti-affinity and sidecar leader election |
+| `csi-rbac.yaml` | Supplies the ServiceAccounts required by `CSI_SERVICE_ACCOUNT_PREFIX`; the operator creates none |
+| `$patch: delete` in `rook-ceph-operator/kustomization.yaml` | Removes the chart's allow-all policy. The controller plugin's is generated at runtime; the operator only skips it with host networking, which bypasses pod policy. See [#1849](https://github.com/JanWelker/homelab/issues/1849). |
 
 !!! warning "`csi` values on the operator chart do nothing"
     Helm accepts values a chart no longer reads. Driver settings go in `csi-driver.yaml`.
@@ -124,6 +123,11 @@ Renovate does not see it. To refresh it:
    plugin ClusterRoles. Only KMS integrations need those grants. Keep named
    Secret reads in the namespace Roles: the provisioner for both plugins,
    the node key only for the node plugin.
+5. Drop controller grants for CSI add-ons, group snapshots, replication and
+   snapshot metadata (including its TokenReview and SubjectAccessReview).
+   The driver explicitly uses single-volume snapshots.
+6. On disposable storage, verify write/read, expansion, a snapshot,
+   restoration to a second PVC, and deletion of the snapshot and both volumes.
 
 ### cephx keys stay on aes
 
