@@ -39,10 +39,9 @@ Flatcar's `/var/lib/selinux` is a symlink into the read-only `/usr`, where `seli
 
 After reviewing denials and checking every profile is installed, trial one worker with `uv run ansible-playbook -i ansible/inventory.yaml ansible/playbooks/selinux-canary.yaml --limit <worker>`. Watch SSH, Cilium, CSI, pods and AVCs. Confirm automatic rollback after ten minutes with `getenforce`; `sudo setenforce 0` rolls back immediately.
 
-A profile is one entry in `profiles.yaml`, written from the denials Loki holds by the `selinux-denials` skill, which also says when `spc_t` or a host-path label needs no profile.
-
-1. Merge the profile and wait for `kubectl get selinuxprofile <name>` to show `Installed`.
-2. Then set `seLinuxOptions.type: <name>.process` on the pod, in a second merge: a pod whose type a node does not know cannot start, and a container with its own type gets its own level and loses the pod's volumes.
+1. Review Loki AVCs with `selinux-denials`. The operator rejects ARC's `mounton`, `relabelfrom` and `relabelto` despite successful dry runs.
+2. Merge `profiles.yaml`; verify `Installed` everywhere. `baseline` and `restricted` block custom types for ARC and Rex. Test kube-vip adoption: search cannot remove manifests.
+3. Merge `seLinuxOptions.type: <name>.process` pod-wide separately. Per-container levels can break shared volumes.
 
 ### Seccomp
 

@@ -115,6 +115,7 @@ Trivy reports a bad image after it is running; `admission-policies.yaml` refuses
 | --- | --- | --- |
 | `image-tag-pinned` | `Deny` | A tag other than `latest`, or a digest: an unpinned image is one Renovate can neither track nor roll back |
 | `image-registry-allowed` | `Deny` | The registries the cluster pulls from; a reference with no registry counts as `docker.io` |
+| `arc-build-isolation` | `Deny` | Dedicated runner and [Buildah pods](<https://homelab.wlkr.ch/platform/github-runners/index.md#job-pods>) only |
 | `claude-writer-pod-limits` | `Deny` | Host access and borrowed ServiceAccounts from the agent writer, see [Agent RBAC](<#agent-rbac>) |
 | `namespace-privileged-allowed` | `Deny` | A Namespace may carry `enforce: privileged` only if it is in the policy's list, the `privileged` rows above. The `apps` project creates its own Namespaces and their labels, so without it a workload could opt out of Pod Security |
 | `authentik-foreign-objects` | `Deny` | Only `authentik` and `security` may apply tracked objects there. The `apps` project excludes `authentik` and allowlists workload kinds |
@@ -126,7 +127,7 @@ Trivy reports a bad image after it is running; `admission-policies.yaml` refuses
 | `cnpg-objectstore-offsite` | `Deny` | A Barman Cloud `ObjectStore` writes to `s3://offsite/<namespace>.<purpose>/`, the prefix TrueNAS pulls |
 | `obc-backup-exempt` | `Deny` | A new `ObjectBucketClaim` says why it needs no backup; nothing copies a bucket off the cluster |
 | `object-store-quota`, `object-bucket-quota` | `Audit`, `Warn` | Validate positive [quotas](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#quotas>) on create and update |
-| `certificate-request-scope` | `Deny` | cert-manager creates `CertificateRequest`, `Order` and `Challenge` itself; the approver would otherwise accept built-ins first |
+| `certificate-request-scope` | `Deny` | Only cert-manager creates issuance resources. Its startup check may dry-run `CertificateRequest` creation in `cert-manager`. |
 | `certificate-issuer-scope` | `Deny` | Which namespaces and certificate names may use the existing issuers, see [Issuer scope](<https://homelab.wlkr.ch/platform/cert-manager/index.md#issuer-scope>) |
 | `controller-pod-limits` | `Deny` | No pods from the cert-manager controller, no host access for CloudNativePG's, see [Pods from the controllers](<https://homelab.wlkr.ch/platform/cert-manager/index.md#pods-from-the-controllers>) |
 | `route-hostnames-reserved` | `Deny` | Which namespaces may claim platform, `ssh` and wollbi names, and their listener, see [Route hostnames](<https://homelab.wlkr.ch/platform/gateway-api/index.md#route-hostnames>) |
@@ -135,7 +136,7 @@ Trivy reports a bad image after it is running; `admission-policies.yaml` refuses
 
 `cnpg-cluster-backed-up`, `cnpg-objectstore-offsite` and `obc-backup-exempt` [keep a backup from being forgotten](<https://homelab.wlkr.ch/operations/backups/index.md#off-cluster-copy>): each yields to the annotation `homelab.wlkr.ch/backup-exempt` with the reason as its value, and none checks an object being deleted, so an operator's finalizer removal still goes through.
 
-All but three carry `failurePolicy: Ignore`: an expression that errors lets the request through rather than stopping every pod. `claude-writer-pod-limits` and `controller-pod-limits` fail closed, since they match only named identities, and `selinuxd-memory-request` because a `selinuxd` pod at full request preempts others.
+Most policies ignore evaluation errors. `claude-writer-pod-limits`, `controller-pod-limits` and `arc-build-isolation` fail closed within scope; `selinuxd-memory-request` prevents preemption.
 
 ## Usage
 
