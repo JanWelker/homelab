@@ -11,7 +11,7 @@ spec:
   source:
     repoURL: https://charts.rook.io/release
     chart: rook-ceph-cluster
-    targetRevision: v1.21.4
+    targetRevision: v1.21.5
     helm:
       valuesObject:
         operatorNamespace: rook-ceph
@@ -68,9 +68,8 @@ spec:
                 keyRotationPolicy: KeyGeneration
                 keyGeneration: 3
               daemon:
-                keyType: aes
                 keyRotationPolicy: KeyGeneration
-                keyGeneration: 3
+                keyGeneration: 4
               rbdMirrorPeer:
                 keyType: aes
                 keyRotationPolicy: KeyGeneration

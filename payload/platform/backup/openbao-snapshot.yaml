@@ -45,7 +45,7 @@ spec:
               emptyDir: {}
           initContainers:
             - name: snapshot
-              image: quay.io/openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
+              image: quay.io/openbao/openbao:2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908
               command:
                 - /bin/sh
                 - -c
@@ -82,7 +82,7 @@ spec:
                   memory: 128Mi
           containers:
             - name: upload
-              image: public.ecr.aws/aws-cli/aws-cli:2.44.1@sha256:376715c9991e3370ee6580edaf4eaf488a4d9a04274b35bd9db76771f9e0d959
+              image: public.ecr.aws/aws-cli/aws-cli:2.44.6@sha256:e07188145126632ca45119edb68b75d58d1892d208eb5700b3ac669c1f0b5991
               command:
                 - /bin/sh
                 - -c

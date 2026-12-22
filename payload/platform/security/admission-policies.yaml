@@ -601,7 +601,8 @@ spec:
          'vaultwarden.infra.k8s.wlkr.ch': 'vaultwarden',
          'vault.infra.k8s.wlkr.ch': 'openbao',
          'advent.wollbi.ch': 'advent-wollbi',
-         'fest.wollbi.ch': 'fest-wollbi'}
+         'fest.wollbi.ch': 'fest-wollbi',
+         'wlkr.ch': 'wlkr-ch'}
     # The worker hosts a session claims next to its own; see docs/platform/gateway-api.md#route-hostnames
     - name: workers
       expression: >-
@@ -625,6 +626,7 @@ spec:
              p.name == 'apps-gateway' &&
              (h.endsWith('.ssh.wlkr.ch') ? p.sectionName == 'ssh' :
               h.endsWith('.wollbi.ch') ? p.sectionName == 'https-wollbi' :
+              h == 'wlkr.ch' ? p.sectionName == 'https-apex' :
               h.endsWith('.k8s.wlkr.ch') && p.sectionName == 'https'))))
       message: Every parent must select the Gateway listener for the route's domain.
       reason: Forbidden
@@ -750,7 +752,7 @@ spec:
         !has(object.spec.ipAddresses) && !has(object.spec.uris) && !has(object.spec.emailAddresses) &&
         ((object.metadata.namespace == 'kube-system' &&
           variables.names.all(n, n in ['*.k8s.wlkr.ch', 'k8s.wlkr.ch',
-            '*.infra.k8s.wlkr.ch', 'infra.k8s.wlkr.ch', '*.wollbi.ch', 'wollbi.ch'])) ||
+            '*.infra.k8s.wlkr.ch', 'infra.k8s.wlkr.ch', '*.wollbi.ch', 'wollbi.ch', 'wlkr.ch'])) ||
         (object.metadata.namespace.startsWith('claude-') &&
          variables.names.all(n, n == object.metadata.namespace.substring(7) + '.ssh.wlkr.ch' ||
            (object.metadata.namespace in variables.workers &&
