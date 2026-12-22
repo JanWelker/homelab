@@ -2955,7 +2955,7 @@ stay on GitHub.</p>
 </tr>
 <tr>
 <td><code>containerMode: kubernetes-novolume</code></td>
-<td>A job with <code>services:</code> or <code>container:</code> gets its own pod, started by the container hook through the API server. No privileged Docker daemon and no PVC per job. Where that pod runs, and with which token: <a href="#job-pods">Job pods</a></td>
+<td>The hook creates <a href="#job-pods">job pods</a> without Docker or PVCs</td>
 </tr>
 <tr>
 <td><code>ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER: "false"</code></td>
@@ -3022,10 +3022,11 @@ and a step without <code>container:</code> runs in the runner pod with that toke
 </tr>
 </tbody>
 </table>
-<p>All jobs share <code>arc-jobs</code> and one Role, so a job can reach the pods and Secrets
-of any job beside it. That holds while no repository with other contributors
-uses these runners; otherwise each trust level needs its own scale set,
-namespace and Role.</p>
+<p>Shared jobs can access each other's pods and Secrets. <code>arc-builds</code> stages
+offline probes only: baseline admission, no network, unbound <code>arc-image-builder</code>.
+Before registration restrict the runner group to trusted workflows, require job
+containers, verify hook initialization and isolate exec rights. Baseline blocks
+custom SELinux types; Tetragon blocks user namespaces here.</p>
 <h3 id="controller">Controller<a class="headerlink" href="#controller" title="Permanent link">&para;</a></h3>
 <p>The <code>arc-controller</code> values:</p>
 <table>

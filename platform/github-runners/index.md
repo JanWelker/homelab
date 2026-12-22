@@ -23,7 +23,7 @@ Linux jobs of a private repository run here instead of on GitHub's hosted runner
 | `githubConfigSecret: github-app` | A GitHub App rather than a PAT: no expiry and a token scoped to the installed repository — see [GitHub App](<#github-app>) |
 | `controllerServiceAccount` spelled out | The chart finds the controller with Helm `lookup`, which Argo CD does not run |
 | `minRunners` and `maxRunners` | Scale to zero between pushes and bound concurrent builds |
-| `containerMode: kubernetes-novolume` | A job with `services:` or `container:` gets its own pod, started by the container hook through the API server. No privileged Docker daemon and no PVC per job. Where that pod runs, and with which token: [Job pods](<#job-pods>) |
+| `containerMode: kubernetes-novolume` | The hook creates [job pods](<#job-pods>) without Docker or PVCs |
 | `ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER: "false"` | A job without `container:` runs in the runner pod itself, as on a hosted runner |
 | `arc-runners` and `arc-jobs` enforce `baseline` | The runner image uses `sudo`, and a service container such as PostgreSQL starts as root; neither passes `restricted` |
 | `arc-jobs` is exempt from the user-namespace kill | buildah builds the images as root without `CAP_SYS_ADMIN`, which `baseline` forbids, so it re-executes itself in a user namespace; [Tetragon](<https://homelab.wlkr.ch/platform/tetragon/index.md#enforcement>) records those instead of killing them, and its [alerts](<https://homelab.wlkr.ch/platform/tetragon/index.md#policies>) leave out buildah's and `go`'s expected events |
@@ -44,7 +44,7 @@ The chart's own ServiceAccount for `kubernetes-novolume` may read every Secret i
 | Hook template `job-pod-template.yaml` | The kubelet's `RuntimeDefault` refuses buildah its user namespace and `baseline` forbids `Unconfined`, so the job container runs the [`arc-jobs` profile](<https://homelab.wlkr.ch/platform/security-profiles-operator/index.md#seccomp>) |
 | A sized `emptyDir` at `/var/lib/containers`, an `ephemeral-storage` request | buildah's vfs store, otherwise an image `VOLUME` the kubelet ignores, filled nodes to `DiskPressure` |
 
-All jobs share `arc-jobs` and one Role, so a job can reach the pods and Secrets of any job beside it. That holds while no repository with other contributors uses these runners; otherwise each trust level needs its own scale set, namespace and Role.
+Shared jobs can access each other's pods and Secrets. `arc-builds` stages offline probes only: baseline admission, no network, unbound `arc-image-builder`. Before registration restrict the runner group to trusted workflows, require job containers, verify hook initialization and isolate exec rights. Baseline blocks custom SELinux types; Tetragon blocks user namespaces here.
 
 ### Controller
 
