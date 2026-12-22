@@ -345,6 +345,32 @@ def test_arc_builds_stays_isolated(rendered):
     }
 
 
+def test_buildah_runner_requires_isolated_job_container(rendered):
+    sets = {
+        obj['metadata']['name']: obj['spec'] for _, obj in objects(rendered, 'AutoscalingRunnerSet')
+    }
+    builder = sets['homelab-buildah']
+    assert builder['githubConfigUrl'] == sets['homelab']['githubConfigUrl']
+    assert builder['maxRunners'] == 1
+    spec = builder['template']['spec']
+    assert spec['serviceAccountName'] == 'arc-image-builder'
+    assert spec['automountServiceAccountToken'] is True
+    (runner,) = spec['containers']
+    env = {e['name']: e.get('value') for e in runner['env']}
+    assert env['ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER'] == 'true'
+    assert env['ACTIONS_RUNNER_KUBERNETES_NAMESPACE'] == 'arc-builds'
+    assert env['ACTIONS_RUNNER_CONTAINER_HOOKS']
+    assert any(v.get('configMap', {}).get('name') == 'build-pod-template' for v in spec['volumes'])
+    (template,) = [
+        obj
+        for _, obj in objects(rendered, 'ConfigMap')
+        if obj['metadata']['name'] == 'build-pod-template'
+    ]
+    job = yaml.safe_load(template['data']['template.yaml'])['spec']
+    assert job['automountServiceAccountToken'] is False
+    assert job['containers'][0]['name'] == '$job'
+
+
 def test_network_policy_files_hold_their_own_namespace():
     directory = ROOT / 'payload/platform/security/network-policies'
     violations = []
