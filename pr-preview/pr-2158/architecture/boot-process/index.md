@@ -128,9 +128,9 @@ The node boots from its own disk; the boot server should be off.
 
 > [!NOTE]
 >
-> **Two boot paths, and the menu picks the safe one**
+> **The menu picks the boot path**
 >
-> `PROMPT 0` boots whatever `DEFAULT` names. A new menu says `DEFAULT localboot`, so a node that network-boots lands on its own disk; `make config` keeps whatever a menu already says, so an armed node stays armed. `make reinstall` rewrites that one line to arm it; see [Rebuilding or repartitioning a node](<https://homelab.wlkr.ch/operations/nodes/index.md#rebuilding-or-repartitioning-a-node>). Holding Shift or Alt at boot forces the prompt, the escape hatch for a node armed by mistake.
+> `make config` removes inventory-obsolete MAC menus and preserves `DEFAULT` only for the same host and MAC. New menus default to `localboot`; `make reinstall` arms them. See [Rebuilding or repartitioning a node](<https://homelab.wlkr.ch/operations/nodes/index.md#rebuilding-or-repartitioning-a-node>). Shift or Alt at boot forces the prompt if a node was armed by mistake.
 
 ## Boot server
 
@@ -155,7 +155,7 @@ Leave it in the foreground. It opens by naming what it serves and which nodes ar
 20:34:17  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  collecting its boot menu -- armed, so it will install
 20:34:48  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  collecting its Ignition config
 20:34:48  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  collecting the OS image (1.2 GB) -- this is the long one
-20:36:12  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  OS image delivered -- switching to local boot, so the reboot lands on the disk
+20:36:12  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  OS image delivered -- 01-fc-3f-db-0d-8f-5c switched to local boot
 20:38:40  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  collecting the kubernetes sysext (61.4 MB)
 ```
 
@@ -163,9 +163,9 @@ A node is identified by MAC from the `01-<mac>` menu it fetches, and after the i
 
 ## Switching back to local boot
 
-`make reinstall` writes `DEFAULT install` into a node's menu and nothing in the generated files writes it back, so firmware that network-boots first would reinstall forever. The boot server therefore disarms the node the moment it has delivered the whole OS image — the same edit `make reinstall-cancel` makes. A node that never fetched an Ignition config cannot be identified by name; the server says so and tells you to run `make reinstall-cancel` yourself.
+After sending the whole OS image, the boot server disarms the exact MAC menu requested from the node's unique inventory address. If the server missed that request, the identity changed, or the write failed, it logs a warning or error: check `DEFAULT` before rebooting. Use `make reinstall-cancel LIMIT=<node>` for the current inventory menu; run `make config` with the server stopped to remove obsolete menus.
 
-Arming survives the boot server, because the menu is a file on disk. `Ctrl-C` therefore checks: if anything is still armed it offers `Disarm 2 node(s) now? [Y/n]`. Enter accepts; anything else leaves them armed and repeats the cancel command. Without a terminal on stdin it warns and leaves them armed.
+Arming survives the boot server, because the menu is a file on disk. `Ctrl-C` therefore checks: if anything is still armed it offers `Disarm 2 menu(s) now? [Y/n]`. Enter accepts; anything else leaves them armed and repeats the cancel command. Without a terminal on stdin it warns and leaves them armed.
 
 > [!WARNING]
 >

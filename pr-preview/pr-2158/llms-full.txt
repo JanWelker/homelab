@@ -629,7 +629,7 @@ Ansible never edits a node's files: it renders Ignition configs on the deploymen
 | --- | --- |
 | `config.yaml` | Generates the bootstrap token, certificate key, etcd encryption keys and each node's SSH host key into `output/credentials/` (mode `0700`), and `output/known_hosts` from the host keys; renders the Ignition configs via Butane into `output/http` (mode `0600`, the node config first: the installer config pins its sha512) and the reprovision configs with each node's checksum into `output/reprovision`, the per-MAC PXE menus into `output/tftp/pxelinux.cfg/`, the router's FRR config into `output/router/frr-bgp.conf`, and a kubeadm config copy into `output/tmp/` |
 | `download.yaml` | Fetches the Flatcar kernel, initrd and OS image, checked against the `.DIGESTS.asc` that `gpgv` verifies; the Kubernetes sysext; and the syslinux files, checked against `sha256sums.asc`. The signing keys are trusted through fingerprints pinned in the playbook |
-| `reinstall.yaml` | Rewrites `DEFAULT` in the generated PXE menus — `install` to arm, `localboot` to disarm. `make reinstall` and `make reinstall-cancel` are the two directions, both taking `LIMIT=<host>`. Arming refuses while `bootstrap_cluster` is `true` and the API VIP answers, or when an [endpoint name](<https://homelab.wlkr.ch/operations/control-plane-vip/index.md#endpoint-name>) is not the one the cluster publishes. `make config` keeps each menu's `DEFAULT`, so an armed node stays armed. See [Switching back to local boot](<https://homelab.wlkr.ch/architecture/boot-process/index.md#switching-back-to-local-boot>) |
+| `reinstall.yaml` | Rewrites `DEFAULT`: `make reinstall` arms and `make reinstall-cancel` disarms, both taking `LIMIT=<host>`. Arming refuses while `bootstrap_cluster` is `true` and the API VIP answers, or when an [endpoint name](<https://homelab.wlkr.ch/operations/control-plane-vip/index.md#endpoint-name>) differs from the published one. See [Switching back to local boot](<https://homelab.wlkr.ch/architecture/boot-process/index.md#switching-back-to-local-boot>) |
 | `reprovision.yaml` | `make reprovision LIMIT=<host>`: stages [`flatcar-reset`](<https://homelab.wlkr.ch/operations/nodes/index.md#reprovisioning-a-node>) with its reprovision config and sets Kured's sentinel |
 | `kube-upgrade.yaml` | `make kube-upgrade`: [`kubeadm upgrade`](<https://homelab.wlkr.ch/operations/upgrades/index.md#kubernetes>) after a new sysext |
 | `kube-certs.yaml` | `make kube-certs`: [certificate renewal](<https://homelab.wlkr.ch/operations/upgrades/index.md#control-plane-certificates>) |
@@ -847,9 +847,9 @@ The node boots from its own disk; the boot server should be off.
 
 > [!NOTE]
 >
-> **Two boot paths, and the menu picks the safe one**
+> **The menu picks the boot path**
 >
-> `PROMPT 0` boots whatever `DEFAULT` names. A new menu says `DEFAULT localboot`, so a node that network-boots lands on its own disk; `make config` keeps whatever a menu already says, so an armed node stays armed. `make reinstall` rewrites that one line to arm it; see [Rebuilding or repartitioning a node](<https://homelab.wlkr.ch/operations/nodes/index.md#rebuilding-or-repartitioning-a-node>). Holding Shift or Alt at boot forces the prompt, the escape hatch for a node armed by mistake.
+> `make config` removes inventory-obsolete MAC menus and preserves `DEFAULT` only for the same host and MAC. New menus default to `localboot`; `make reinstall` arms them. See [Rebuilding or repartitioning a node](<https://homelab.wlkr.ch/operations/nodes/index.md#rebuilding-or-repartitioning-a-node>). Shift or Alt at boot forces the prompt if a node was armed by mistake.
 
 ## Boot server
 
@@ -874,7 +874,7 @@ Leave it in the foreground. It opens by naming what it serves and which nodes ar
 20:34:17  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  collecting its boot menu -- armed, so it will install
 20:34:48  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  collecting its Ignition config
 20:34:48  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  collecting the OS image (1.2 GB) -- this is the long one
-20:36:12  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  OS image delivered -- switching to local boot, so the reboot lands on the disk
+20:36:12  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  OS image delivered -- 01-fc-3f-db-0d-8f-5c switched to local boot
 20:38:40  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  collecting the kubernetes sysext (61.4 MB)
 ```
 
@@ -882,9 +882,9 @@ A node is identified by MAC from the `01-<mac>` menu it fetches, and after the i
 
 ## Switching back to local boot
 
-`make reinstall` writes `DEFAULT install` into a node's menu and nothing in the generated files writes it back, so firmware that network-boots first would reinstall forever. The boot server therefore disarms the node the moment it has delivered the whole OS image — the same edit `make reinstall-cancel` makes. A node that never fetched an Ignition config cannot be identified by name; the server says so and tells you to run `make reinstall-cancel` yourself.
+After sending the whole OS image, the boot server disarms the exact MAC menu requested from the node's unique inventory address. If the server missed that request, the identity changed, or the write failed, it logs a warning or error: check `DEFAULT` before rebooting. Use `make reinstall-cancel LIMIT=<node>` for the current inventory menu; run `make config` with the server stopped to remove obsolete menus.
 
-Arming survives the boot server, because the menu is a file on disk. `Ctrl-C` therefore checks: if anything is still armed it offers `Disarm 2 node(s) now? [Y/n]`. Enter accepts; anything else leaves them armed and repeats the cancel command. Without a terminal on stdin it warns and leaves them armed.
+Arming survives the boot server, because the menu is a file on disk. `Ctrl-C` therefore checks: if anything is still armed it offers `Disarm 2 menu(s) now? [Y/n]`. Enter accepts; anything else leaves them armed and repeats the cancel command. Without a terminal on stdin it warns and leaves them armed.
 
 > [!WARNING]
 >
@@ -1118,14 +1118,14 @@ One surface faces the Internet: the router forwards ports 80 and 443 to `apps-ga
 
 ## Provisioning
 
-Provisioning is the least protected phase: it runs before any of the cluster's own security exists.
+Provisioning runs before cluster security is in place.
 
 | Property | Detail |
 | --- | --- |
 | Ignition travels over HTTP | Isolate provisioning: per-address restrictions and the installer's hash authenticate neither the first download nor the LAN |
 | Those configs embed join credentials | The bootstrap `token`, and on control-plane nodes the `certificateKey`, together enough to join a new control-plane node. Only the init host has them in its kubeadm config; the others get a `0600` environment file that `bootstrap-k8s.service` names by variable. The service deletes both files once the node has joined, so neither `systemctl show` nor the disk keeps them |
 | The control-plane configs embed the etcd encryption key | `/etc/kubernetes/enc/encryption-config.yaml` is inlined with the key that encrypts every Secret at rest. It has no TTL: whoever fetched a control-plane config can read Secrets out of any etcd backup for the life of the cluster |
-| Join trust | `make config` pins the CA public key from `output/kubeconfig`. Only a missing file selects unpinned discovery; preserve it after bootstrap |
+| Join trust | Only a missing `output/kubeconfig` permits unpinned discovery. Preserve it after bootstrap so `make config` pins the CA key; validate a disposable join before rollout |
 | Sysext updates set `Verify=false` | On first boot Ignition checks each image against the sha256 the boot server was given, so a substituted image fails. Later sysupdate downloads travel over HTTPS with signature verification off; the transfer config naming their source is inlined from Git, not fetched |
 | The PXE kernel, initrd and bootloader are signature-checked | `make download` takes their sums only from a clearsigned file that `gpgv` verifies against a pinned key fingerprint: Flatcar's image signing key for `.DIGESTS.asc`, kernel.org's autosigner for syslinux's `sha256sums.asc` |
 | The OS image is signature-checked | `flatcar-install` is given `-b`/`-V`, so the node downloads the image and its detached signature and checks both against Flatcar's key before writing anything |
@@ -2511,16 +2511,17 @@ Two Gateways in `kube-system`, defined in `gateways.yaml`, each with an address 
 | --- | --- | --- | --- |
 | `apps-gateway` | `https` | `*.k8s.wlkr.ch` | `apps-gateway-tls` |
 | `apps-gateway` | `https-wollbi` | `*.wollbi.ch`, the neighbourhood sites | `wollbi-gateway-tls` |
+| `apps-gateway` | `https-apex` | `wlkr.ch`, the landing page; a hand-made record | `wlkr-apex-tls` |
 | `apps-gateway` | `ssh` | `*.ssh.wlkr.ch`, passthrough; see [SSH listener](<#ssh-listener>) | None here |
 | `infra-gateway` | `https` | `*.infra.k8s.wlkr.ch` | `infra-gateway-tls` |
 
-A listener pins one hostname pattern and a wildcard certificate covers one zone, so a new domain is three files, never a name added to an existing listener:
+A listener pins one hostname pattern and a wildcard certificate one zone, so a new domain is three files:
 
 1. A `Certificate` in `payload/platform/certificates/certificates.yaml`.
 2. An HTTPS listener in `gateways.yaml` referencing it.
 3. The zone in external-dns's `domainFilters`; see [external-dns](<https://homelab.wlkr.ch/platform/external-dns/index.md#configuration>).
 
-The HTTPS listeners terminate TLS with cert-manager's wildcard certificates, so a new hostname needs no certificate of its own and nothing to renew. Each HTTPS listener pins its hostname pattern, so a route can only claim a name inside its Gateway's tree. Port 80 and `infra-gateway` admit named namespaces only; port 80 exists for the rule in `http-redirect.yaml`. `apps-gateway` carries the annotation that makes [external-dns](<https://homelab.wlkr.ch/platform/external-dns/index.md#configuration>) publish the router's public address instead of the Gateway's LAN one; the router forwards ports 80 and 443 to that LAN address.
+The HTTPS listeners terminate TLS with cert-manager's certificates, so a new hostname needs none of its own. Each pins its hostname pattern, so a route claims only names inside its Gateway's tree. Port 80 and `infra-gateway` admit named namespaces only; port 80 exists for the rule in `http-redirect.yaml`. `apps-gateway` carries the annotation that makes [external-dns](<https://homelab.wlkr.ch/platform/external-dns/index.md#configuration>) publish the router's public address instead of the Gateway's LAN one; the router forwards ports 80 and 443 to that LAN address.
 
 `payload/platform/cilium/rbac-gateway-fix.yaml` grants the operator read access to Ingresses and IngressClasses: its Gateway API controller lists them too, and the chart grants that only with the Ingress controller enabled. Retry removing it on a chart major.
 
@@ -2580,7 +2581,7 @@ A platform route uses `infra-gateway` and always carries the security headers as
 | --- | --- |
 | Infrastructure names | Explicit owners on `infra-gateway` only; no wildcard routes |
 | `<session>.ssh.wlkr.ch`, listed workers | `claude-<session>` |
-| `auth.k8s.wlkr.ch`, `vault.infra.k8s.wlkr.ch`, `advent.wollbi.ch`, `fest.wollbi.ch` | `authentik`, `openbao`, `advent-wollbi`, `fest-wollbi`; a new name extends `owners` |
+| `auth.k8s.wlkr.ch`, `vault.infra.k8s.wlkr.ch`, `advent.wollbi.ch`, `fest.wollbi.ch`, `wlkr.ch` | `authentik`, `openbao`, `advent-wollbi`, `fest-wollbi`, `wlkr-ch`; a new name extends `owners` |
 | No hostname | `kube-system` |
 
 ## Health check
@@ -3308,7 +3309,7 @@ One KV v2 engine at `kv/`; every leaf is `<workload>/<purpose>`, where a workloa
 | `arc-runners/github-app` | `app-id`, `installation-id`, `private-key` | The GitHub App the Actions runners register with — [GitHub runners](<https://homelab.wlkr.ch/platform/github-runners/index.md#github-app>); empty until the app is created |
 | `claude-<session>/github` | `token` | One agent session's GitHub PAT, for any session name: `make claude-session-pat SESSION=<session>` stores it, adding `DELETE=1` removes the path. Not part of `make bao-secrets`; write it before the session's first sync. Empty until typed in |
 | `velero/repository` (generated) | `password` | Velero, as the kopia password of every backup repository — [Repository password](<https://homelab.wlkr.ch/platform/velero/index.md#repository-password>); changing it orphans every volume backup |
-| `<app>/oidc` | Only the client ID or secret shared with Authentik | Listed explicitly in `scripts/bao-policies.sh`; publish before granting access with `make bao-policies` |
+| `<app>/oidc` | Only the client ID or secret shared with Authentik | Publish before granting read access in `scripts/lib/bao-platform.hcl` |
 | `dependency-track/sbom-upload` | `api-key` | The SBOM upload job, [Dependency-Track](<https://homelab-apps.wlkr.ch/dependency-track/#secrets>); written even when empty, so the job fails on its own rather than stalling the sync |
 
 The two `route53` leaves are separate IAM users on purpose: cert-manager's [policy](<https://homelab.wlkr.ch/platform/cert-manager/index.md#configuration>) allows only `_acme-challenge` TXT records, while a stolen external-dns key can repoint hostnames.
@@ -3363,7 +3364,7 @@ ESO authenticates with a short-lived ServiceAccount JWT, which OpenBao validates
 
 One more role, `openbao-snapshot`, belongs to no store: it is bound to the `openbao-snapshot` ServiceAccount in `backup` and reads the Raft snapshot and nothing else, for the nightly [snapshot CronJob](<https://homelab.wlkr.ch/operations/backups/index.md#openbao>).
 
-The ServiceAccount the platform store uses lives in `cluster-secret-store.yaml` too, because the stores only validate against a running, unsealed OpenBao. `make bao-init` writes the policies and roles on a fresh cluster by running `scripts/bao-policies.sh`; after a change to that script or to the `openbao-apps` list, `make bao-policies` rewrites them on a live one. The operator login cannot write policies, so it asks for a [generated root token](<#generating-a-root-token>) and revokes it afterwards.
+`cluster-secret-store.yaml` also owns the platform ServiceAccount. `make bao-init` installs the roles and policies on a fresh cluster. After changing `scripts/bao-policies.sh`, the platform ACL or the `openbao-apps` list, run `make bao-policies`. It verifies the stored platform ACL against Git, then revokes the [generated root token](<#generating-a-root-token>). Check the publishing `PushSecret` and Authentik's `ExternalSecret` refreshed successfully.
 
 ## Usage
 
@@ -3656,15 +3657,15 @@ The operator chart's ceph-csi-operator subchart deploys the RBD driver only once
 
 ### cephx keys stay on aes
 
-Ceph 20 warns about the legacy `aes` cipher, and every key here is deliberately on it: the kernel client krbd does not implement `aes256k`, so CSI keys moved to it make every `rbd map` fail with `map failed: (22) Invalid argument` while Ceph reports the rotation a success. Two ciphers in one cluster trigger `AUTH_EMERGENCY_CIPHERS_SET` and buy no security. In `rook-ceph-cluster/application.yaml`'s `valuesObject`:
+Keep CSI on `aes` until every worker supports the new key type: krbd can reject every new map while existing mounts and Ceph health look fine. Keep both ciphers allowed and monitor key fetches enabled for restarting OSDs.
 
-| Setting | Why |
-| --- | --- |
-| `keyType: aes` | krbd cannot use anything else |
-| `mon_auth_allow_insecure_key: "true"` | Its default differs between mons; one that says `false` refuses an OSD's start-up key fetch, and an OSD whose on-disk key predates a rotation then fails with `Permission denied` |
-| `keyRotationPolicy: KeyGeneration` | Changing `keyType` alone never rotates existing keys while the policy is `Disabled` |
-| `keyGeneration` | Rotation only triggers on an increase, so a generation can never be lowered to undo one |
-| `healthCheck.muteHealthWarning` | The `AUTH_*` warnings would otherwise keep the Application `Degraded` while the data is healthy. Temporary: remove once RBD moves to the userspace `rbd-nbd` mounter and the keys can leave `aes` |
+1. Follow [Rook's rotation guide](<https://rook.io/docs/rook/latest-release/Storage-Configuration/Advanced/cephx-key-rotation/>). Rotate daemons separately; an explicit daemon type enables emergency ciphers. Reverting a generation cannot restore keys.
+2. At each [maintenance checkpoint](<https://github.com/JanWelker/homelab/issues/2217>), save fresh JSON from `kubectl -n rook-ceph get cephcluster rook-ceph -o json`, `ceph status -f json` and `ceph mon dump -f json` in that order:
+
+   ```bash
+   jq -es --arg stage before -f scripts/cephx-check.jq cluster.json status.json mon.json
+   ```
+3. Repeat with `rotated` after ticket expiry and `unmuted` after restoring alerts. Inspect sticky mutes directly. Test fresh mounts and cross-node remounts at each step; stop on any failure.
 
 ### SELinux
 
@@ -5290,7 +5291,7 @@ With `openbao-init.json` moved to a password manager, unseal [by hand](<https://
 
 The nodes boot network-first, so the PXE menus decide every boot.
 
-1. Before starting the boot server, check every menu says `localboot`: an armed node wipes its disk on this boot. Disarm anything else.
+1. Before starting the boot server, confirm every menu says `localboot`. Disarm or [remove obsolete menus](<https://homelab.wlkr.ch/architecture/boot-process/index.md#switching-back-to-local-boot>).
 
    ```bash
    grep -H '^DEFAULT' output/tftp/pxelinux.cfg/01-*
@@ -5359,7 +5360,7 @@ The nodes boot network-first, so the PXE menus decide every boot.
      member list
    # then: member remove <id>
    ```
-4. Reprovision the replacement per [Adding a node](<#adding-a-node>): the inventory and regex change, then arm, then boot.
+4. Update the inventory MAC and DHCP reservation, then follow [Adding a node](<#adding-a-node>).
 
 ## Configuration drift
 
