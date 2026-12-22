@@ -816,13 +816,13 @@ spec:
     - name: policy-mode
       value: enforce
   # buildah on the CI runners builds the images in a user namespace, as root
-  # without CAP_SYS_ADMIN. Two policies tie its exemption to the arc-jobs
-  # namespace, which one selector cannot; the second one records instead.
+  # without CAP_SYS_ADMIN. The second policy records in both job namespaces.
   podSelector:
     matchExpressions:
       - key: k8s:io.kubernetes.pod.namespace
         operator: NotIn
         values:
+          - arc-builds
           - arc-jobs
   kprobes:
     - call: create_user_ns
@@ -857,6 +857,7 @@ spec:
       - key: k8s:io.kubernetes.pod.namespace
         operator: In
         values:
+          - arc-builds
           - arc-jobs
   kprobes:
     - call: create_user_ns

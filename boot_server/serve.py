@@ -14,7 +14,9 @@ import json
 import logging
 import os
 import re
+import stat
 import sys
+import tempfile
 import threading
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -153,6 +155,7 @@ def configure(root, bind=None, http_port=None, tftp_port=None):
 
 logger = logging.getLogger('bootserver')
 hosts_by_ip = {}
+menus_by_ip = {}
 roles_by_host = {}
 menu_lock = threading.Lock()
 
@@ -223,16 +226,18 @@ def node_role(host):
 
 def node_mac(host):
     """The MAC the node's menu is named after, colon-separated as the inventory has it."""
-    for name, (menu_host, _) in pxe_menus().items():
-        if menu_host == host:
-            return name[len('01-') :].replace('-', ':')
-    return None
+    if host is None:
+        return None
+    names = [name for name, (menu_host, _) in pxe_menus().items() if menu_host == host]
+    return names[0][len('01-') :].replace('-', ':') if len(names) == 1 else None
 
 
 def identity(ip):
     """The who column: role, name, address and MAC, as far as they are known."""
     host = hosts_by_ip.get(ip)
-    fields = (node_role(host) if host else None, host, ip, node_mac(host) if host else None)
+    menu = menus_by_ip.get(ip)
+    mac = menu[0][len('01-') :].replace('-', ':') if menu and menu[1] == host else node_mac(host)
+    fields = (node_role(host) if host else None, host, ip, mac)
     return ' '.join(
         f'{value or "-":<{width}}' for value, width in zip(fields, COLUMNS, strict=True)
     ).rstrip()
@@ -277,7 +282,7 @@ def pxe_menus():
         try:
             with open(path, encoding='utf-8') as menu:
                 host = MENU_HOST.search(menu.read())
-        except OSError:
+        except OSError, UnicodeError:
             continue
         if host:
             menus[name] = (host.group(1), path)
@@ -296,19 +301,41 @@ def pxe_default(path):
     return None
 
 
-def switch_to_local_boot(host):
-    """Rewrite DEFAULT install back to DEFAULT localboot. True if it was armed."""
-    with menu_lock:
-        path = next((p for h, p in pxe_menus().values() if h == host), None)
-        if path is None or pxe_default(path) != 'install':
-            return False
-        with open(path, encoding='utf-8') as menu:
-            lines = menu.readlines()
-        with open(path, 'w', encoding='utf-8') as menu:
-            menu.writelines(
-                'DEFAULT localboot\n' if line.startswith('DEFAULT ') else line for line in lines
-            )
+def switch_to_local_boot(name, host):
+    """Atomically disarm this exact menu. False means it already boots locally."""
+    path = os.path.join(PXE_DIR, name)
+    with open(path, encoding='utf-8') as menu:
+        text = menu.read()
+        mode = stat.S_IMODE(os.fstat(menu.fileno()).st_mode)
+    defaults = re.findall(r'^DEFAULT (\S+)[ \t]*$', text, re.MULTILINE)
+    if MENU_HOST.findall(text) != [host] or defaults not in (['install'], ['localboot']):
+        raise ValueError('menu owner or DEFAULT changed or is ambiguous')
+    if defaults == ['localboot']:
+        return False
+    with tempfile.NamedTemporaryFile(
+        mode='w', encoding='utf-8', dir=PXE_DIR, delete_on_close=False
+    ) as menu:
+        menu.write(re.sub(r'^DEFAULT .+$', 'DEFAULT localboot', text, flags=re.MULTILINE))
+        menu.close()
+        os.chmod(menu.name, mode)
+        os.replace(menu.name, path)
     return True
+
+
+def disarm_menu(ip, name, host):
+    """Tell the operator about any menu we could not put back to local boot."""
+    try:
+        return switch_to_local_boot(name, host)
+    except (OSError, ValueError) as error:
+        say(
+            ip,
+            'could not disarm %s (%s): %s -- check DEFAULT before rebooting',
+            host,
+            name,
+            error,
+            level=logging.ERROR,
+        )
+        return False
 
 
 class NarratingContext(TftpContextServer):
@@ -316,13 +343,16 @@ class NarratingContext(TftpContextServer):
 
     def start(self, buffer):
         """Handle the request as tftpy would, then say which node asked for what."""
+        started = False
         try:
             with ending_session_on_socket_error(self.host):
                 super().start(buffer)
+                started = True
         finally:
             # A missing file raises, and that request is the one worth naming.
             if self.file_to_transfer:
-                announce_tftp(self.host, self.file_to_transfer)
+                requested = self.fileobj.name if started else self.file_to_transfer
+                announce_tftp(self.host, requested, started=started)
 
     def cycle(self):
         """Answer the next packet of the transfer, as tftpy would."""
@@ -344,26 +374,48 @@ def ending_session_on_socket_error(ip):
         raise TftpException(str(error)) from error
 
 
-def announce_tftp(ip, requested):
-    """Narrate a TFTP request, and remember which node the client IP belongs to."""
+def announce_tftp(ip, requested, *, started=True):
+    """Narrate TFTP and record the exact MAC menu used by this client."""
     name = os.path.basename(requested)
-    menu = pxe_menus().get(name)
-    if menu:
+    directory = os.path.dirname(requested)
+    if os.path.basename(directory) != MENU_SUBDIR:
+        say(ip, 'collecting the bootloader (%s)', name)
+        return
+    if not MENU_NAME.fullmatch(name):
+        return
+    with menu_lock:
+        menus_by_ip.pop(ip, None)
+        menus = (
+            pxe_menus()
+            if started and os.path.abspath(directory) == os.path.abspath(PXE_DIR)
+            else {}
+        )
+        menu = menus.get(name)
+        if menu is None:
+            # A case-insensitive filesystem can serve an RRQ whose spelling differs.
+            matches = [key for key in menus if key.lower() == name.lower()]
+            if len(matches) == 1:
+                name = matches[0]
+                menu = menus[name]
+        if menu is None:
+            say(
+                ip,
+                'asked for %s -- no generated menu has that MAC, '
+                'check mac_address in inventory.yaml',
+                name,
+                level=logging.WARNING,
+            )
+            return
         host, path = menu
         hosts_by_ip[ip] = host
+        if [node for node, address in NODE_ADDRESSES.items() if address == ip] == [host.lower()]:
+            menus_by_ip[ip] = (name, host)
+        else:
+            say(ip, 'cannot match %s to a unique inventory address', name, level=logging.WARNING)
         if pxe_default(path) == 'install':
             say(ip, 'collecting its boot menu -- armed, so it will install', tint='warn')
         else:
             say(ip, 'collecting its boot menu -- booting from its local disk')
-    elif MENU_NAME.match(name):
-        say(
-            ip,
-            'asked for %s -- no generated menu has that MAC, check mac_address in inventory.yaml',
-            name,
-            level=logging.WARNING,
-        )
-    elif os.path.basename(os.path.dirname(requested)) != MENU_SUBDIR:
-        say(ip, 'collecting the bootloader (%s)', name)
 
 
 def describe(name, path):
@@ -439,6 +491,7 @@ class BootHandler(SimpleHTTPRequestHandler):
         served = self.translate_path(self.path)
         name = '/' if os.path.isdir(served) else os.path.basename(served)
         ip = self.client_address[0]
+        menu = menus_by_ip.get(ip) if name == OS_IMAGE else None
         named = IGNITION_NAME.match(name)
         allowed = may_fetch(name, ip)
         if named and allowed:
@@ -465,25 +518,25 @@ class BootHandler(SimpleHTTPRequestHandler):
         elif self.status != HTTPStatus.OK:
             say(ip, '%s is not in output/http -- run make artifacts', name, level=logging.WARNING)
         elif name == OS_IMAGE:
-            self.disarm(ip)
+            self.disarm(ip, menu)
 
-    def disarm(self, ip):
+    def disarm(self, ip, menu):
         """The node has the image and is about to reboot: send it to its disk."""
-        host = hosts_by_ip.get(ip)
-        if host is None:
-            say(
-                ip,
-                'took the OS image but never asked for an Ignition config, '
-                'so I cannot tell which node it is. To cancel before it '
-                'reboots, run: make reinstall-cancel',
-                level=logging.WARNING,
-            )
-        elif switch_to_local_boot(host):
-            say(
-                ip,
-                'OS image delivered -- switching to local boot, so the reboot lands on the disk',
-                tint='ok',
-            )
+        with menu_lock:
+            if menu is None or menu is not menus_by_ip.get(ip):
+                say(
+                    ip,
+                    'OS image delivered without an unambiguous PXE menu -- '
+                    'check DEFAULT and run make reinstall-cancel before rebooting',
+                    level=logging.WARNING,
+                )
+            elif disarm_menu(ip, *menu):
+                say(
+                    ip,
+                    'OS image delivered -- %s switched to local boot',
+                    menu[0],
+                    tint='ok',
+                )
 
 
 def bind_http():
@@ -567,20 +620,23 @@ def run_tftp():
     tftp_server().listen('0.0.0.0', TFTP_PORT)
 
 
-def armed_hosts():
-    """Every host whose generated menu will install on its next boot."""
-    return sorted(h for h, path in pxe_menus().values() if pxe_default(path) == 'install')
+def armed_menus(menus):
+    """Host and filename of each menu that will boot the installer."""
+    return sorted(
+        (host, name) for name, (host, path) in menus.items() if pxe_default(path) == 'install'
+    )
 
 
 def offer_to_disarm():
     """On the way out, an armed menu stays armed. Say so, and offer to fix it."""
-    armed = armed_hosts()
+    armed = armed_menus(pxe_menus())
     if not armed:
         say('server', 'nothing is left armed', tint='ok')
         return
 
+    labels = ', '.join(f'{host} ({name})' for host, name in armed)
     banner(
-        f'STILL ARMED: {", ".join(armed)}',
+        f'STILL ARMED: {labels}',
         'Leaving them armed means the next time any of them powers on it',
         'installs, wipes its disk, and does not ask first. The boot server',
         'does not have to be running for that -- the menu is already on disk.',
@@ -597,7 +653,7 @@ def offer_to_disarm():
         return
 
     try:
-        answer = input(f'  Disarm {len(armed)} node(s) now? [Y/n] ').strip().lower()
+        answer = input(f'  Disarm {len(armed)} menu(s) now? [Y/n] ').strip().lower()
     except EOFError, KeyboardInterrupt:
         print()
         answer = 'n'
@@ -606,14 +662,15 @@ def offer_to_disarm():
         say(
             'server',
             'left armed: %s. To cancel, run: make reinstall-cancel',
-            ', '.join(armed),
+            labels,
             level=logging.WARNING,
         )
         return
 
-    for host in armed:
-        if switch_to_local_boot(host):
-            say('server', '%s switched to local boot', host, tint='ok')
+    with menu_lock:
+        for host, name in armed:
+            if disarm_menu('server', name, host):
+                say('server', '%s (%s) switched to local boot', host, name, tint='ok')
 
 
 def announce_start():
@@ -630,11 +687,12 @@ def announce_start():
         )
         return
 
-    armed = sorted(h for h, p in menus.values() if pxe_default(p) == 'install')
+    armed = armed_menus(menus)
     local = sorted(h for h, p in menus.values() if pxe_default(p) != 'install')
     if armed:
+        labels = ', '.join(f'{host} ({name})' for host, name in armed)
         banner(
-            f'ARMED TO INSTALL: {", ".join(armed)}',
+            f'ARMED TO INSTALL: {labels}',
             'Every disk above is wiped on boot -- the partition table, every',
             'partition on it, and the Ceph OSD with them. No data survives, and',
             'nothing asks for confirmation at the console.',

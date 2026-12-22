@@ -322,7 +322,7 @@ spec:
     # be named after: the agent sessions' `claude-<session>` and `velero`.
     - name: reserved
       expression: >-
-        object.metadata.name in ['arc-jobs', 'arc-runners', 'arc-systems', 'argocd', 'authentik', 'backup',
+        object.metadata.name in ['arc-builds', 'arc-jobs', 'arc-runners', 'arc-systems', 'argocd', 'authentik', 'backup',
          'cert-manager', 'cilium-secrets', 'cnpg-system', 'default', 'descheduler',
          'external-dns', 'external-secrets', 'gateway-system', 'kubelet-csr-approver', 'kured', 'logging',
          'monitoring', 'node-exporter', 'openbao', 'rook-ceph',
@@ -345,6 +345,60 @@ spec:
   policyName: namespace-name-guard
   validationActions: ["Deny"]
 ---
+# Only the runner hook may create a Buildah job and stage its runner tools.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: arc-build-isolation
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods", "pods/ephemeralcontainers"]
+  matchConditions:
+    - name: build-namespace
+      expression: request.namespace == 'arc-builds'
+  validations:
+    - expression: >-
+        request.operation == 'CREATE'
+        ? request.userInfo.username == 'system:serviceaccount:arc-runners:arc-image-builder'
+        : object.spec == oldObject.spec
+      message: Only the dedicated image runner may create pods; their spec must remain immutable.
+    - expression: >-
+        object.spec.serviceAccountName == 'default' &&
+        object.spec.?automountServiceAccountToken.orValue(true) == false &&
+        object.spec.?volumes.orValue([]).all(v, has(v.emptyDir)) &&
+        object.spec.?initContainers.orValue([]).size() == 1 &&
+        object.spec.initContainers.all(c,
+          c.name == 'fs-init' &&
+          c.image.matches('^ghcr[.]io/actions/actions-runner:[a-zA-Z0-9_.-]+@sha256:[0-9a-f]{64}$') &&
+          c.securityContext.runAsUser == 1001 &&
+          !c.securityContext.?seLinuxOptions.hasValue() &&
+          c.?envFrom.orValue([]).size() == 0 &&
+          c.?env.orValue([]).size() == 0) &&
+        !object.spec.?securityContext.?seLinuxOptions.hasValue() &&
+        object.spec.?ephemeralContainers.orValue([]).size() == 0 &&
+        object.spec.containers.size() == 1 &&
+        object.spec.containers.all(c,
+          c.image.matches('^quay[.]io/buildah/stable(:[a-zA-Z0-9_.-]+)?@sha256:[0-9a-f]{64}$') &&
+          c.?securityContext.?seccompProfile.?type.orValue('') == 'Localhost' &&
+          c.?securityContext.?seccompProfile.?localhostProfile.orValue('') == 'operator/arc-jobs.json' &&
+          !c.?securityContext.?seLinuxOptions.hasValue() &&
+          c.?envFrom.orValue([]).size() == 0 &&
+          c.?env.orValue([]).all(e, !has(e.valueFrom)))
+      message: Require pinned runner fs-init and Buildah, ARC seccomp, no token, literal env and scratch volumes only.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: arc-build-isolation
+spec:
+  policyName: arc-build-isolation
+  validationActions: ["Deny"]
+---
 # Outside the platform's namespaces a pod runs at 0 or below; see
 # docs/platform/index.md#priority-classes
 apiVersion: admissionregistration.k8s.io/v1
@@ -361,7 +415,7 @@ spec:
         operations: ["CREATE"]
         resources: ["pods"]
   variables:
-    # namespace-name-guard's reserved names, less the agent sessions
+    # namespace-name-guard's reserved names, less agent sessions and arc-builds
     - name: platform
       expression: >-
         object.metadata.namespace in ['arc-jobs', 'arc-runners', 'arc-systems', 'argocd', 'authentik', 'backup',
@@ -601,7 +655,8 @@ spec:
          'vaultwarden.infra.k8s.wlkr.ch': 'vaultwarden',
          'vault.infra.k8s.wlkr.ch': 'openbao',
          'advent.wollbi.ch': 'advent-wollbi',
-         'fest.wollbi.ch': 'fest-wollbi'}
+         'fest.wollbi.ch': 'fest-wollbi',
+         'wlkr.ch': 'wlkr-ch'}
     # The worker hosts a session claims next to its own; see docs/platform/gateway-api.md#route-hostnames
     - name: workers
       expression: >-
@@ -625,6 +680,7 @@ spec:
              p.name == 'apps-gateway' &&
              (h.endsWith('.ssh.wlkr.ch') ? p.sectionName == 'ssh' :
               h.endsWith('.wollbi.ch') ? p.sectionName == 'https-wollbi' :
+              h == 'wlkr.ch' ? p.sectionName == 'https-apex' :
               h.endsWith('.k8s.wlkr.ch') && p.sectionName == 'https'))))
       message: Every parent must select the Gateway listener for the route's domain.
       reason: Forbidden
@@ -750,7 +806,7 @@ spec:
         !has(object.spec.ipAddresses) && !has(object.spec.uris) && !has(object.spec.emailAddresses) &&
         ((object.metadata.namespace == 'kube-system' &&
           variables.names.all(n, n in ['*.k8s.wlkr.ch', 'k8s.wlkr.ch',
-            '*.infra.k8s.wlkr.ch', 'infra.k8s.wlkr.ch', '*.wollbi.ch', 'wollbi.ch'])) ||
+            '*.infra.k8s.wlkr.ch', 'infra.k8s.wlkr.ch', '*.wollbi.ch', 'wollbi.ch', 'wlkr.ch'])) ||
         (object.metadata.namespace.startsWith('claude-') &&
          variables.names.all(n, n == object.metadata.namespace.substring(7) + '.ssh.wlkr.ch' ||
            (object.metadata.namespace in variables.workers &&

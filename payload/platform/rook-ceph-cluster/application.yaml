@@ -11,7 +11,7 @@ spec:
   source:
     repoURL: https://charts.rook.io/release
     chart: rook-ceph-cluster
-    targetRevision: v1.21.4
+    targetRevision: v1.21.5
     helm:
       valuesObject:
         operatorNamespace: rook-ceph
@@ -48,16 +48,16 @@ spec:
         cephClusterSpec:
           dataDirHostPath: /var/lib/rook
 
-          # Remove once cephx can leave aes; see the cephx section in rook-ceph.md
+          # Explicitly undo sticky mutes; keep the krbd compatibility warnings muted.
           healthCheck:
             muteHealthWarning:
-              AUTH_EMERGENCY_CIPHERS_SET: {policy: mute}
+              AUTH_EMERGENCY_CIPHERS_SET: {policy: unmute}
               AUTH_INSECURE_CLIENT_KEY_TYPE: {policy: mute}
               AUTH_INSECURE_KEYS_ALLOWED: {policy: mute}
               AUTH_INSECURE_KEYS_CREATABLE: {policy: mute}
-              AUTH_INSECURE_ROTATING_SERVICE_KEY_TYPE: {policy: mute}
-              AUTH_INSECURE_SERVICE_KEY_TYPE: {policy: mute}
-              AUTH_INSECURE_SERVICE_TICKETS: {policy: mute}
+              AUTH_INSECURE_ROTATING_SERVICE_KEY_TYPE: {policy: unmute}
+              AUTH_INSECURE_SERVICE_KEY_TYPE: {policy: unmute}
+              AUTH_INSECURE_SERVICE_TICKETS: {policy: unmute}
 
           security:
             cephx:
@@ -68,9 +68,8 @@ spec:
                 keyRotationPolicy: KeyGeneration
                 keyGeneration: 3
               daemon:
-                keyType: aes
                 keyRotationPolicy: KeyGeneration
-                keyGeneration: 3
+                keyGeneration: 4
               rbdMirrorPeer:
                 keyType: aes
                 keyRotationPolicy: KeyGeneration
