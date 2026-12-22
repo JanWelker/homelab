@@ -434,6 +434,102 @@ def test_every_namespace_with_pods_has_its_deny_pair(rendered):
     )
 
 
+def test_arc_builds_stays_isolated(rendered):
+    namespaces = {obj['metadata']['name']: obj for _, obj in objects(rendered, 'Namespace')}
+    for name in ('arc-jobs', 'arc-builds'):
+        assert (
+            namespaces[name]['metadata']['labels']['pod-security.kubernetes.io/enforce']
+            == 'baseline'
+        )
+    bindings = [
+        obj
+        for _, obj in objects(rendered, 'RoleBinding', 'ClusterRoleBinding')
+        if obj['metadata'].get('namespace') == 'arc-builds'
+        or any(s.get('name') == 'arc-image-builder' for s in obj.get('subjects') or [])
+    ]
+    (binding,) = bindings
+    assert binding['metadata']['namespace'] == 'arc-builds'
+    assert binding['roleRef']['kind'] == 'Role'
+    assert binding['roleRef']['name'] == 'arc-image-builder'
+    assert binding['subjects'] == [
+        {'kind': 'ServiceAccount', 'name': 'arc-image-builder', 'namespace': 'arc-runners'}
+    ]
+    policies = {
+        obj['metadata']['name']: obj['spec']
+        for _, obj in objects(rendered, 'CiliumNetworkPolicy')
+        if obj['metadata'].get('namespace') == 'arc-builds'
+    }
+    assert policies['default-ingress']['ingressDeny'] == [{'fromEntities': ['all']}]
+    (egress,) = policies['default-egress']['egress']
+    assert egress['toPorts'] == [{'ports': [{'port': '443', 'protocol': 'TCP'}]}]
+    assert {
+        '10.0.0.0/8',
+        '172.16.0.0/12',
+        '192.168.0.0/16',
+        '169.254.0.0/16',
+        '100.64.0.0/10',
+    } <= set(egress['toCIDRSet'][0]['except'])
+    guards = {
+        obj['kind']: obj['spec']
+        for _, obj in objects(
+            rendered, 'ValidatingAdmissionPolicy', 'ValidatingAdmissionPolicyBinding'
+        )
+        if obj['metadata']['name'] == 'arc-build-isolation'
+    }
+    policy = guards['ValidatingAdmissionPolicy']
+    assert policy['failurePolicy'] == 'Fail'
+    assert policy['matchConditions'][0]['expression'] == "request.namespace == 'arc-builds'"
+    assert (
+        'system:serviceaccount:arc-runners:arc-image-builder'
+        in policy['validations'][0]['expression']
+    )
+    assert guards['ValidatingAdmissionPolicyBinding'] == {
+        'policyName': 'arc-build-isolation',
+        'validationActions': ['Deny'],
+    }
+
+
+def test_buildah_runner_requires_isolated_job_container(rendered):
+    sets = {
+        obj['metadata']['name']: obj['spec'] for _, obj in objects(rendered, 'AutoscalingRunnerSet')
+    }
+    builder = sets['homelab-buildah']
+    assert builder['githubConfigUrl'] == sets['homelab']['githubConfigUrl']
+    assert builder['maxRunners'] == 1
+    spec = builder['template']['spec']
+    assert spec['serviceAccountName'] == 'arc-image-builder'
+    assert spec['automountServiceAccountToken'] is True
+    (runner,) = spec['containers']
+    env = {e['name']: e.get('value') for e in runner['env']}
+    assert env['ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER'] == 'true'
+    assert env['ACTIONS_RUNNER_KUBERNETES_NAMESPACE'] == 'arc-builds'
+    assert env['ACTIONS_RUNNER_CONTAINER_HOOKS']
+    assert any(v.get('configMap', {}).get('name') == 'build-pod-template' for v in spec['volumes'])
+    (template,) = [
+        obj
+        for _, obj in objects(rendered, 'ConfigMap')
+        if obj['metadata']['name'] == 'build-pod-template'
+    ]
+    job = yaml.safe_load(template['data']['template.yaml'])['spec']
+    assert job['automountServiceAccountToken'] is False
+    assert job['containers'][0]['name'] == '$job'
+
+
+def test_kured_gate_excludes_service_account_token(rendered):
+    (spec,) = [
+        pod_spec(obj)
+        for _, obj in objects(rendered, 'DaemonSet')
+        if obj['metadata'].get('namespace') == 'kured' and obj['metadata']['name'] == 'kured'
+    ]
+    path = '/var/run/secrets/kubernetes.io/serviceaccount'
+    (gate,) = [c for c in spec['initContainers'] if c['name'] == 'maintenance-gate']
+    (mask,) = [m for m in gate['volumeMounts'] if m['mountPath'] == path]
+    assert mask['readOnly']
+    assert {'name': mask['name'], 'emptyDir': {}} in spec['volumes']
+    (daemon,) = [c for c in spec['containers'] if c['name'] == 'kured']
+    assert all(m['mountPath'] != path for m in daemon.get('volumeMounts', []))
+
+
 def test_network_policy_files_hold_their_own_namespace():
     directory = ROOT / 'payload/platform/security/network-policies'
     violations = []
@@ -449,3 +545,31 @@ def test_network_policy_files_hold_their_own_namespace():
         f'one file per namespace, see {DOCS}/platform/security-policies/#network-policies: '
         f'{violations}'
     )
+
+
+@pytest.mark.parametrize('name', ['cilium', 'cilium-envoy'], ids=['agent', 'envoy'])
+def test_cilium_daemonset_updates_one_node_at_a_time(rendered, name):
+    strategies = [
+        obj['spec']['updateStrategy']
+        for app, obj in objects(rendered, 'DaemonSet')
+        if app == 'cilium'
+        and obj['metadata'].get('namespace') == 'kube-system'
+        and obj['metadata']['name'] == name
+    ]
+    assert len(strategies) == 1, f'expected exactly one rendered kube-system/{name} DaemonSet'
+    strategy = strategies[0]
+    rolling = strategy.get('rollingUpdate', {})
+    assert strategy['type'] == 'RollingUpdate', name
+    assert rolling.get('maxUnavailable') == 1, f'{name}: {strategy}'
+    assert rolling.get('maxSurge', 0) == 0, f'{name}: {strategy}'
+
+
+def test_hubble_redacts_url_queries_before_export(rendered):
+    configs = [
+        obj['data']
+        for app, obj in objects(rendered, 'ConfigMap')
+        if app == 'cilium' and obj['metadata']['name'] == 'cilium-config'
+    ]
+    assert len(configs) == 1, 'expected exactly one rendered cilium-config'
+    assert configs[0].get('hubble-redact-enabled') == 'true'
+    assert configs[0].get('hubble-redact-http-urlquery') == 'true'

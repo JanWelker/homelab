@@ -38,7 +38,10 @@ jobs:
             ansible/inventory.yaml
             scripts/render-charts.py
             scripts/server-dry-run.py
+            scripts/admission_contracts.py
             tests/test_conventions.py
+            tests/test_prometheus_*.py
+            tests/prometheus/**
             .github/workflows/server-dry-run.yaml
             .github/actions/changed/**
 
@@ -47,7 +50,7 @@ jobs:
         if: steps.paths.outputs.match == 'true'
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.13.15"
+          version: "0.14.0"
 
       - name: Install kind and Helm
         if: steps.paths.outputs.match == 'true'
@@ -82,13 +85,26 @@ jobs:
         id: render
         run: uv run --locked --no-dev python scripts/render-charts.py --out "$RUNNER_TEMP/rendered"
 
+      - name: Install promtool from the rendered Prometheus image
+        if: steps.paths.outputs.match == 'true'
+        run: |
+          image=$(sed -n 's|^  image: \(quay.io/prometheus/prometheus:[^ ]*\)$|\1|p' "$RUNNER_TEMP/rendered/kube-prometheus-stack.yaml")
+          id=$(docker create "$image")
+          trap 'docker rm "$id" >/dev/null' EXIT
+          docker cp "$id:/bin/promtool" "$RUNNER_TEMP/bin/promtool"
+          promtool --version
+
       - name: Conventions
         if: steps.paths.outputs.match == 'true'
         run: uv run --locked pytest -q tests/test_conventions.py
         env:
           RENDERED_DIR: ${{ runner.temp }}/rendered
 
+      - name: Prometheus rule tests
+        if: steps.paths.outputs.match == 'true'
+        run: uv run --locked pytest -q tests/test_prometheus_*.py
+
       # Both report, whichever fails first.
       - name: Dry run
         if: steps.paths.outputs.match == 'true' && (!cancelled() && steps.render.outcome == 'success')
-        run: uv run --locked --no-dev python scripts/server-dry-run.py "$RUNNER_TEMP/rendered"
+        run: uv run --locked --no-dev python scripts/server-dry-run.py --check-contracts "$RUNNER_TEMP/rendered"

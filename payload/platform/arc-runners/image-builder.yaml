@@ -1,0 +1,69 @@
+---
+# Only the runner gets API credentials. Its job pod never does.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: arc-image-builder
+  namespace: arc-runners
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: arc-image-builder
+  namespace: arc-builds
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["get", "create"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "create", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: arc-image-builder
+  namespace: arc-builds
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: arc-image-builder
+subjects:
+  - kind: ServiceAccount
+    name: arc-image-builder
+    namespace: arc-runners
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: build-containers
+  namespace: arc-builds
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        memory: 256Mi
+        ephemeral-storage: 1Gi
+      default:
+        memory: 5Gi
+        ephemeral-storage: 16Gi
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: build-budget
+  namespace: arc-builds
+spec:
+  hard:
+    pods: "1"
+    secrets: "2"
+    limits.memory: 5Gi
+    requests.ephemeral-storage: 6Gi
+    limits.ephemeral-storage: 16Gi

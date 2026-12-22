@@ -284,6 +284,17 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
 ---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: arc-builds
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+---
 # The agent sessions' namespaces, one per session and named claude-<session>;
 # see docs/platform/security-policies.md#agent-rbac
 apiVersion: v1

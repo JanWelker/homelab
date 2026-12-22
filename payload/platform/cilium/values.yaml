@@ -54,6 +54,10 @@ operator:
 
 envoy:
   rollOutPods: true
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
   # Pinned: the bootstrap's Helm field manager keeps the old key in
   # cilium-config; see docs/platform/cilium.md#pitfalls
   xdsMode: ads

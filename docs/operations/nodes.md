@@ -12,8 +12,8 @@ loss.
 
 ## Rebooting a node
 
-[Kured](../platform/kured.md) does every reboot: its lock keeps one node down
-at a time, and it waits while a Ceph, etcd, node or API alert fires. A hand
+[Kured](../platform/kured.md) does every reboot: its lock serializes drains,
+and it needs fresh maintenance readiness and clear blocking alerts. A hand
 reboot skips both, so it is kept for a node being wiped or dead. Flatcar is
 installed to disk, so the node boots without the boot server and keeps
 `/etc/kubernetes`, `/var/lib/etcd` and `/var/lib/rook`. A change made with
@@ -34,7 +34,7 @@ installed to disk, so the node boots without the boot server and keeps
     ```
 
     Done when the node is `Ready` without `SchedulingDisabled`. Never
-    cordoned: the log names the alert or lock holding it; fix that instead of
+    cordoned: [check Kured's gate](../platform/kured.md#health-check) instead of
     rebooting by hand. A drain failing on a `<name>-db-<n>` pod's disruption
     budget is a CloudNativePG cluster with its budget still on — see
     [the contract](../platform/cloudnative-pg.md#the-contract).
@@ -60,8 +60,8 @@ With `openbao-init.json` moved to a password manager, unseal
 
 The nodes boot network-first, so the PXE menus decide every boot.
 
-1. Before starting the boot server, check every menu says `localboot`: an
-   armed node wipes its disk on this boot. Disarm anything else.
+1. Before starting the boot server, confirm every menu says `localboot`.
+   Disarm or [remove obsolete menus](../architecture/boot-process.md#switching-back-to-local-boot).
 
     ```bash
     grep -H '^DEFAULT' output/tftp/pxelinux.cfg/01-*
@@ -158,8 +158,8 @@ The nodes boot network-first, so the PXE menus decide every boot.
     # then: member remove <id>
     ```
 
-4. Reprovision the replacement per [Adding a node](#adding-a-node): the
-   inventory and regex change, then arm, then boot.
+4. Update the inventory MAC and DHCP reservation, then follow
+   [Adding a node](#adding-a-node).
 
 ## Configuration drift
 
