@@ -39,9 +39,9 @@ Flatcar's `/var/lib/selinux` is a symlink into the read-only `/usr`, where `seli
 
 After reviewing denials and checking every profile is installed, trial one worker with `uv run ansible-playbook -i ansible/inventory.yaml ansible/playbooks/selinux-canary.yaml --limit <worker>`. Watch SSH, Cilium, CSI, pods and AVCs. Confirm automatic rollback after ten minutes with `getenforce`; `sudo setenforce 0` rolls back immediately.
 
-1. Review Loki AVCs with `selinux-denials`. Merge `profiles.yaml`; wait for `kubectl get selinuxprofile <name>` to show `Installed` everywhere.
-2. Check admission: `baseline` and `restricted` reject custom types, blocking ARC and Rex. Test kube-vip adoption separately: directory search cannot remove a static manifest.
-3. In a second merge set `seLinuxOptions.type: <name>.process` pod-wide. Per-container levels can break shared volumes.
+1. Review Loki AVCs with `selinux-denials`. The operator rejects ARC's `mounton`, `relabelfrom` and `relabelto` despite successful dry runs.
+2. Merge `profiles.yaml`; verify `Installed` everywhere. `baseline` and `restricted` block custom types for ARC and Rex. Test kube-vip adoption: search cannot remove manifests.
+3. Merge `seLinuxOptions.type: <name>.process` pod-wide separately. Per-container levels can break shared volumes.
 
 ### Seccomp
 

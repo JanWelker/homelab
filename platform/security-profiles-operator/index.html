@@ -2922,9 +2922,9 @@ worker with <code>uv run ansible-playbook -i ansible/inventory.yaml ansible/play
 Watch SSH, Cilium, CSI, pods and AVCs. Confirm automatic rollback after ten
 minutes with <code>getenforce</code>; <code>sudo setenforce 0</code> rolls back immediately.</p>
 <ol>
-<li>Review Loki AVCs with <code>selinux-denials</code>. Merge <code>profiles.yaml</code>; wait for <code>kubectl get selinuxprofile &lt;name&gt;</code> to show <code>Installed</code> everywhere.</li>
-<li>Check admission: <code>baseline</code> and <code>restricted</code> reject custom types, blocking ARC and Rex. Test kube-vip adoption separately: directory search cannot remove a static manifest.</li>
-<li>In a second merge set <code>seLinuxOptions.type: &lt;name&gt;.process</code> pod-wide. Per-container levels can break shared volumes.</li>
+<li>Review Loki AVCs with <code>selinux-denials</code>. The operator rejects ARC's <code>mounton</code>, <code>relabelfrom</code> and <code>relabelto</code> despite successful dry runs.</li>
+<li>Merge <code>profiles.yaml</code>; verify <code>Installed</code> everywhere. <code>baseline</code> and <code>restricted</code> block custom types for ARC and Rex. Test kube-vip adoption: search cannot remove manifests.</li>
+<li>Merge <code>seLinuxOptions.type: &lt;name&gt;.process</code> pod-wide separately. Per-container levels can break shared volumes.</li>
 </ol>
 <h3 id="seccomp">Seccomp<a class="headerlink" href="#seccomp" title="Permanent link">&para;</a></h3>
 <p><code>runtime-default-log</code> in <code>seccomp-profiles.yaml</code> is the runtime's default
