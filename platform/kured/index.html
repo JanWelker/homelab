@@ -2797,7 +2797,7 @@ Kured's default sentinel, on tmpfs so a reboot clears it.</p>
 </tr>
 <tr>
 <td><code>period</code></td>
-<td>How often each node checks its sentinel and retries a blocked reboot. Every wait before a drain is a multiple of it, and the lock is handed on only at the next check after the hold, so it sets most of a rollout's length; a check is one file test and one Prometheus query per node</td>
+<td>Each node checks its sentinel and retries blocked reboots on this interval.</td>
 </tr>
 <tr>
 <td><code>drainTimeout</code></td>
@@ -2845,6 +2845,9 @@ is staged, and a DaemonSet cannot be scaled.</p>
 fires when the sentinel outlasts the rule's <code>for</code>: a marker that old is a
 node blocked by the alert gate, not a queued one.</p>
 <h2 id="health-check">Health check<a class="headerlink" href="#health-check" title="Permanent link">&para;</a></h2>
+<p><code>kured:maintenance_check</code> tracks etcd, Ceph and OpenBao. Sustained health
+produces <code>kured:maintenance_ready</code>. These recording rules are observational;
+the gate ConfigMap is unused and Kured still queries <code>ALERTS</code> directly.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="c1"># Which nodes want a reboot: kured_reboot_required is the sentinel's presence, per node</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>monitoring<span class="w"> </span>port-forward<span class="w"> </span>svc/kube-prometheus-stack-prometheus<span class="w"> </span><span class="m">9090</span>:9090<span class="w"> </span><span class="p">&amp;</span>
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>curl<span class="w"> </span>-s<span class="w"> </span>localhost:9090/api/v1/query<span class="w"> </span>--data-urlencode<span class="w"> </span><span class="s1">'query=kured_reboot_required == 1'</span><span class="w"> </span><span class="se">\</span>
