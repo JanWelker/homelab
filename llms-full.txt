@@ -4303,7 +4303,7 @@ The values in `application.yaml` that are not defaults:
 
 | Setting | Why |
 | --- | --- |
-| `scannerReportTTL`, `vulnerabilityScannerScanOnlyCurrentRevisions`, `configAuditScannerScanOnlyCurrentRevisions`, `scanJobTTL` | Reports live in etcd. A stale report is rebuilt, superseded ReplicaSets are not scanned, and finished jobs do not accumulate |
+| `scannerReportTTL`, `vulnerabilityScannerScanOnlyCurrentRevisions`, `configAuditScannerScanOnlyCurrentRevisions`, `scanJobTTL` | Expire vulnerability reports, skip superseded ReplicaSets and clean up finished jobs |
 | `trivy.image.tag` | Ahead of the chart, whose Trivy has a fixed critical; drop once the chart catches up |
 | `builtInTrivyServer: true` | `ClientServer` mode: one `trivy-server` holds the vulnerability database on the PVC. Standalone mode downloads it in every scan job, which meets registry rate limits, and a rate-limited scan reports zero findings rather than an error |
 | `ignoreUnfixed: false`, every severity | A finding with no fix is usually the signal that the base image is wrong, and a finding the scanner could not grade is worth reading |
@@ -4311,7 +4311,7 @@ The values in `application.yaml` that are not defaults:
 | `skipFiles` | Debian's placeholder key in every CloudNativePG image, which serves TLS from certificates of its own, would otherwise sit in every Postgres report. Trivy's Rego input for a secret has no path, so an ignore policy could only drop the `private-key` rule and every real key with it; this skips one exact path |
 | `additionalVulnerabilityReportFields` without `Description` and `Links` | A report is one API write, capped at 2 MiB, and `Links` is most of it. An oversized report is rejected with nothing but an operator log line |
 | `operator.scanJobTimeout` and `trivy.timeout`, kept equal | The first is the Job's `activeDeadlineSeconds` and kills the pod whatever Trivy is doing; the second is Trivy's own flag and only fires if it is the shorter. Raising one alone does nothing |
-| `accessGlobalSecretsAndServiceAccount: false` | The default grants read on every Secret so scan jobs can borrow `imagePullSecrets`; every image here is public. A private image would raise `TrivyContainerNotScanned`. The flag also drops `nodes/proxy`, which node-collector needs for the kubelet CIS checks, so `node-collector-rbac.yaml` grants it back. The Job runs as the operator's ServiceAccount, the chart has no other, so it cannot be narrower |
+| `accessGlobalSecretsAndServiceAccount: false` | Scans use public images. `node-collector-rbac.yaml` restores `get nodes/proxy` for kubelet CIS checks. The collector shares the operator account; this grant reaches kubelet APIs beyond those checks |
 | `clusterSbomCacheEnabled: false` | With the cache, every workload after the first to use an image gets an `SbomReport` from the cached SBOM and no `VulnerabilityReport`. Upstream: [trivy-operator\#1668](<https://github.com/aquasecurity/trivy-operator/issues/1668>) |
 | `configFile` with `scan.skip-version-check` and `scan.disable-telemetry` | The operator mounts it into every scan job as `trivy.yaml`. Trivy's version check and its usage telemetry share one request to `check.trivy.dev`, so switching off one still sends it; the server never makes the call, only the scan jobs |
 | `scanJobCustomVolumes` with `trivy-gcr-credential-helper` | Trivy's `gcr.io` login falls back to Google's default credentials, which probe the metadata server; `TokenSources: ["store"]` keeps the pull anonymous |
@@ -4324,7 +4324,7 @@ The values in `application.yaml` that are not defaults:
 
 ### Alerting
 
-The rules in `prometheusrule.yaml`. Reports expire and are rebuilt every `scannerReportTTL`, so a "new" finding is one absent from the reports an `offset` earlier rather than from the previous scrape, and every rule waits longer than a rebuild.
+Rules and thresholds are in `prometheusrule.yaml`.
 
 | Alert | Fires when | Why this shape |
 | --- | --- | --- |
@@ -4336,7 +4336,7 @@ The rules in `prometheusrule.yaml`. Reports expire and are rebuilt every `scanne
 
 The two "new" rules also require the operator to have been reporting at that offset, so a fresh cluster does not page on every existing finding.
 
-`TrivyNodeAssessmentStale` compares node inventory with report creation times. Check the scanner version and collector runs before refreshing: in-place updates do not reset object age.
+`trivy_node_assessment_object_age_seconds` measures creation age per current node. `TrivyNodeAssessmentObjectOld` reports that age; `TrivyNodeAssessmentMissing` flags inventory without an assessment series.
 
 `TrivyContainerNotScanned`:
 
@@ -4390,21 +4390,30 @@ kubectl get clustercompliancereports k8s-cis-1.23 -o json \
 
 ## Health check
 
-Compare running image IDs with reports; check index aliases against pins:
+Use `TrivyContainerNotScanned` for image coverage. After maintenance, compare node inventory with report names and scanner versions:
 
 ```bash
-comm -23 \
-  <(kubectl get pods -A --field-selector status.phase=Running -o json \
-      | jq -r '.items[] | .metadata.namespace as $ns | (.status.containerStatuses[],.status.initContainerStatuses[]?) | [$ns,.name,(.imageID|split("@")|last)]|@tsv' | sort -u) \
-  <(kubectl get vulnerabilityreports -A -o json \
-      | jq -r '.items[] | [.metadata.namespace,.metadata.labels["trivy-operator.container.name"],.report.artifact.digest]|@tsv' | sort -u)
+kubectl get nodes
+kubectl get clusterinfraassessmentreports \
+  -o 'custom-columns=NODE:.metadata.labels.trivy-operator\.resource\.name,REPORT:.metadata.name,SCANNER:.report.scanner.version,CREATED:.metadata.creationTimestamp'
 ```
 
-> [!CAUTION]
->
-> **Zero is not the same as clean**
->
-> A zero may be a clean image or a failed scan (rate limit, timeout, unresolvable image). Check the object carries a real digest before believing it, and `kubectl -n trivy-system get jobs` when one never appears; the `vulnerability-triage` skill starts here.
+In Loki, look for a successful report write per node's report in that window:
+
+```text
+{job="kubernetes-audit", verb=~"create|update"}
+  | json
+  | stage="ResponseComplete"
+  | user_username="system:serviceaccount:trivy-system:trivy-operator"
+  | objectRef_apiGroup="aquasecurity.github.io"
+  | objectRef_resource="clusterinfraassessmentreports"
+  | objectRef_name!=""
+  | responseStatus_code >= 200
+  | responseStatus_code < 300
+  | line_format "{{.objectRef_name}}"
+```
+
+Existing node reports bypass collection and the cluster report builder omits TTL. Creation age stays fixed across updates; within audit retention, a successful operator write is the refresh evidence.
 
 ## Pitfalls
 
