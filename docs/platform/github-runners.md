@@ -43,10 +43,9 @@ stay on GitHub.
 
 ### Job pods
 
-The chart's own ServiceAccount for `kubernetes-novolume` may read every Secret
-in `arc-runners`, where the GitHub App key and each runner's JIT config live,
-and a step without `container:` runs in the runner pod with that token. The
-`homelab` set therefore runs its hook one namespace over.
+The chart grants its hook access to every Secret in the hook's namespace.
+`homelab` puts hooks in `arc-jobs`, away from GitHub App keys and runner JIT
+configuration.
 
 | Setting | Why |
 | --- | --- |
@@ -57,10 +56,13 @@ and a step without `container:` runs in the runner pod with that token. The
 | Hook template `job-pod-template.yaml` | The kubelet's `RuntimeDefault` refuses buildah its user namespace and `baseline` forbids `Unconfined`, so the job container runs the [`arc-jobs` profile](security-profiles-operator.md#seccomp) |
 | A sized `emptyDir` at `/var/lib/containers`, an `ephemeral-storage` request | buildah's vfs store, otherwise an image `VOLUME` the kubelet ignores, filled nodes to `DiskPressure` |
 
-Shared jobs can access each other's pods and Secrets. `arc-builds` admits
-one Buildah job from `arc-image-builder` with runner initialization, scratch
-volumes and public HTTPS. Its Role excludes `arc-jobs`. Baseline still
-blocks custom SELinux types. Repository scope does not restrict workflow selection.
+Shared jobs can access peers' pods and Secrets. `arc-builds` admits one
+Buildah job from `arc-image-builder` with runner initialization, scratch
+volumes and public HTTPS. Its Role excludes `arc-jobs`. Baseline blocks
+custom SELinux types. Repository scope permits multiple workflows.
+
+Before changing budgets compare quota requests with actual scratch use
+during concurrent jobs, service startup and cleanup.
 
 ### Controller
 

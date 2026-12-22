@@ -910,7 +910,7 @@ metadata:
   name: object-store-quota
 spec:
   policyName: object-store-quota
-  # Measured, not enforced: no object in the cluster carries a quota yet.
+  # Advisory until writer usage and recovery headroom have been measured.
   validationActions: ["Audit", "Warn"]
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -928,12 +928,21 @@ spec:
   matchConditions:
     - name: not-deleting
       expression: "!has(object.metadata.deletionTimestamp)"
+  variables:
+    - name: explicitOwner
+      expression: >-
+        has(object.spec.additionalConfig) && 'bucketOwner' in object.spec.additionalConfig
   validations:
     - expression: >-
-        has(object.spec.additionalConfig) && 'maxSize' in object.spec.additionalConfig &&
-        isQuantity(object.spec.additionalConfig['maxSize']) &&
-        quantity(object.spec.additionalConfig['maxSize']).isGreaterThan(quantity('0'))
+        variables.explicitOwner ||
+        (has(object.spec.additionalConfig) && 'maxSize' in object.spec.additionalConfig &&
+         isQuantity(object.spec.additionalConfig['maxSize']) &&
+         quantity(object.spec.additionalConfig['maxSize']).isGreaterThan(quantity('0')))
       message: An ObjectBucketClaim sets a positive maxSize in additionalConfig.
+      reason: Invalid
+    # Rook deliberately skips the user quota for claims with an explicit owner.
+    - expression: "!variables.explicitOwner"
+      message: An explicitly owned bucket needs a measured bucket quota; maxSize is ignored.
       reason: Invalid
 ---
 apiVersion: admissionregistration.k8s.io/v1

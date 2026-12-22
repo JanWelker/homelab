@@ -23,25 +23,34 @@ class Contracts:
         self.cluster = cluster
         self.problems = []
 
-    def request(self, label, args, *, manifest=None, controller=False, denied=None):
+    def request(self, label, args, *, manifest=None, controller=False, expected=None):
         result = self.cluster.run(
             args,
             stdin=yaml.safe_dump(manifest) if manifest else None,
             impersonate=not controller,
             service_account=CERT_MANAGER if controller else None,
         )
-        if denied:
-            policy, message = denied
+        passed = result.returncode == 0
+        description = 'admission'
+        if expected:
+            outcome, policy, message = expected
+            description = f'{outcome} from {policy}'
+        if expected and outcome == 'deny':
             passed = (
                 result.returncode != 0
                 and f"ValidatingAdmissionPolicy '{policy}'" in result.stderr
                 and f'denied request: {message}' in result.stderr
             )
-        else:
-            passed = result.returncode == 0
+        elif expected:
+            prefix = f"Warning: Validation failed for ValidatingAdmissionPolicy '{policy}'"
+            warnings = [line for line in result.stderr.splitlines() if line.startswith(prefix)]
+            if outcome == 'warn':
+                passed = passed and any(message in line for line in warnings)
+            else:
+                passed = passed and not warnings
         if not passed:
             detail = result.stderr.strip() or 'request was admitted'
-            self.problems.append(f'{label}: expected {denied or "admission"}; {detail}')
+            self.problems.append(f'{label}: expected {description}; {detail}')
         print(f'{label}: {"pass" if passed else "fail"}')
         return passed
 
@@ -90,7 +99,11 @@ def issuer_contracts(check):
     check.create(
         'staging Certificate from a workload namespace',
         resource(api, 'Certificate', spec),
-        denied=('certificate-issuer-scope', 'A ClusterIssuer certificate comes from kube-system'),
+        expected=(
+            'deny',
+            'certificate-issuer-scope',
+            'A ClusterIssuer certificate comes from kube-system',
+        ),
     )
 
 
@@ -161,15 +174,16 @@ def issuance_contracts(check):
         ),
     ]
     denied = (
+        'deny',
         'certificate-request-scope',
         'Only cert-manager may create or change an issuance request, order or challenge.',
     )
     for obj, kind, change in intermediates:
         label = obj['kind']
-        check.create(f'untrusted {label} create', obj, denied=denied)
+        check.create(f'untrusted {label} create', obj, expected=denied)
         if check.create(f'controller {label} create', obj, controller=True, persist=True):
             check.patch(f'controller {label} update', kind, {'spec': change}, controller=True)
-            check.patch(f'untrusted {label} spec update', kind, {'spec': change}, denied=denied)
+            check.patch(f'untrusted {label} spec update', kind, {'spec': change}, expected=denied)
             check.patch(
                 f'{label} metadata maintenance',
                 kind,
@@ -244,12 +258,12 @@ def workload_contracts(check):
         check.create(
             f'route claiming {host}',
             resource(api, 'HTTPRoute', {**route, 'hostnames': [host]}),
-            denied=(policy, message),
+            expected=('deny', policy, message),
         )
     check.create(
         'route attached to the wrong listener',
         resource(api, 'HTTPRoute', {**route, 'parentRefs': [{**parent, 'sectionName': 'ssh'}]}),
-        denied=(policy, 'Every parent must select the Gateway listener'),
+        expected=('deny', policy, 'Every parent must select the Gateway listener'),
     )
 
     api = 'monitoring.coreos.com/v1'
@@ -279,8 +293,75 @@ def workload_contracts(check):
             check.create(
                 f'{kind} {label}',
                 resource(api, kind, {**spec, **invalid}),
-                denied=(policy, message),
+                expected=('deny', policy, message),
             )
+
+
+def storage_contracts(check, apps):
+    user = resource(
+        'ceph.rook.io/v1',
+        'CephObjectStoreUser',
+        {'store': 'object-store', 'clusterNamespace': 'rook-ceph'},
+        name=f'{NAMESPACE}.writer',
+    )
+    claim = resource(
+        'objectbucket.io/v1alpha1',
+        'ObjectBucketClaim',
+        {'generateBucketName': 'contract', 'storageClassName': 'ceph-bucket'},
+    )
+    claim['metadata']['annotations'] = {'homelab.wlkr.ch/backup-exempt': 'unscheduled CI fixture'}
+    for obj, kind, field, policy, message in [
+        (
+            user,
+            'cephobjectstoreusers.ceph.rook.io',
+            'quotas',
+            'object-store-quota',
+            'An object store user outside rook-ceph sets spec.quotas.maxSize.',
+        ),
+        (
+            claim,
+            'objectbucketclaims.objectbucket.io',
+            'additionalConfig',
+            'object-bucket-quota',
+            'An ObjectBucketClaim sets a positive maxSize in additionalConfig.',
+        ),
+    ]:
+        label = obj['kind']
+        check.create(f'{label} missing quota', obj, expected=('warn', policy, message))
+        obj['spec'][field] = {'maxSize': '1Gi'}
+        if check.create(
+            f'{label} positive quota', obj, persist=True, expected=('quiet', policy, None)
+        ):
+            check.patch(
+                f'{label} zero quota on update',
+                kind,
+                {'spec': {field: {'maxSize': '0'}}},
+                name=obj['metadata']['name'],
+                expected=('warn', policy, message),
+            )
+            check.patch(
+                f'{label} removed quota on update',
+                kind,
+                {'spec': {field: None}},
+                name=obj['metadata']['name'],
+                expected=('warn', policy, message),
+            )
+    # A user-level limit on the real shared claim must not silence its warning.
+    offsite = next(
+        obj
+        for obj in apps['backup']
+        if obj['kind'] == 'ObjectBucketClaim' and obj['metadata']['name'] == 'offsite-bucket'
+    )
+    config = {**offsite['spec']['additionalConfig'], 'maxSize': '1Gi'}
+    check.create(
+        'shared offsite claim with an ineffective user quota',
+        {**offsite, 'spec': {**offsite['spec'], 'additionalConfig': config}},
+        expected=(
+            'warn',
+            'object-bucket-quota',
+            'An explicitly owned bucket needs a measured bucket quota',
+        ),
+    )
 
 
 def check_contracts(cluster, apps):
@@ -306,5 +387,6 @@ def check_contracts(cluster, apps):
     issuance_contracts(check)
     approval_contracts(check)
     workload_contracts(check)
+    storage_contracts(check, apps)
     cluster.must(['delete', 'namespace', NAMESPACE, '--wait=false'])
     return check.problems
