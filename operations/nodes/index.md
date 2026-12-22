@@ -10,7 +10,7 @@ Everything you do to one machine, and the cluster's way back after a power loss.
 
 ## Rebooting a node
 
-[Kured](<https://homelab.wlkr.ch/platform/kured/index.md>) does every reboot: its lock keeps one node down at a time, and it waits while a Ceph, etcd, node or API alert fires. A hand reboot skips both, so it is kept for a node being wiped or dead. Flatcar is installed to disk, so the node boots without the boot server and keeps `/etc/kubernetes`, `/var/lib/etcd` and `/var/lib/rook`. A change made with `make config` is *not* picked up by a reboot; that takes a [reprovision](<#reprovisioning-a-node>).
+[Kured](<https://homelab.wlkr.ch/platform/kured/index.md>) does every reboot: its lock serializes drains, and it needs fresh maintenance readiness and clear blocking alerts. A hand reboot skips both, so it is kept for a node being wiped or dead. Flatcar is installed to disk, so the node boots without the boot server and keeps `/etc/kubernetes`, `/var/lib/etcd` and `/var/lib/rook`. A change made with `make config` is *not* picked up by a reboot; that takes a [reprovision](<#reprovisioning-a-node>).
 
 1. Set the sentinel; Kured acts on it at its next `period` check.
 
@@ -24,7 +24,7 @@ Everything you do to one machine, and the cluster's way back after a power loss.
    kubectl -n kured logs -l app.kubernetes.io/name=kured --tail=50 -f
    ```
 
-   Done when the node is `Ready` without `SchedulingDisabled`. Never cordoned: the log names the alert or lock holding it; fix that instead of rebooting by hand. A drain failing on a `<name>-db-<n>` pod's disruption budget is a CloudNativePG cluster with its budget still on — see [the contract](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#the-contract>).
+   Done when the node is `Ready` without `SchedulingDisabled`. Never cordoned: [check Kured's gate](<https://homelab.wlkr.ch/platform/kured/index.md#health-check>) instead of rebooting by hand. A drain failing on a `<name>-db-<n>` pod's disruption budget is a CloudNativePG cluster with its budget still on — see [the contract](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#the-contract>).
 3. **Unseal OpenBao** if the node hosted a replica (below).
 
 ## After any node reboot: unseal OpenBao

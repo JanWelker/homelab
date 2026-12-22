@@ -2781,8 +2781,8 @@ loss.</p>
 <p><a href="#rebooting-a-node">Rebooting</a> and <a href="#adding-a-node">adding</a> are safe and routine. <a href="#replacing-a-failed-node">Replacing</a> destroys one node's OSD. <a href="#rebuilding-or-repartitioning-a-node">Rebuilding</a> destroys the disk it runs against, and doing it to every node in turn destroys every replica of everything.</p>
 </div>
 <h2 id="rebooting-a-node">Rebooting a node<a class="headerlink" href="#rebooting-a-node" title="Permanent link">&para;</a></h2>
-<p><a href="../../platform/kured/">Kured</a> does every reboot: its lock keeps one node down
-at a time, and it waits while a Ceph, etcd, node or API alert fires. A hand
+<p><a href="../../platform/kured/">Kured</a> does every reboot: its lock serializes drains,
+and it needs fresh maintenance readiness and clear blocking alerts. A hand
 reboot skips both, so it is kept for a node being wiped or dead. Flatcar is
 installed to disk, so the node boots without the boot server and keeps
 <code>/etc/kubernetes</code>, <code>/var/lib/etcd</code> and <code>/var/lib/rook</code>. A change made with
@@ -2800,7 +2800,7 @@ installed to disk, so the node boots without the boot server and keeps
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kured<span class="w"> </span>logs<span class="w"> </span>-l<span class="w"> </span>app.kubernetes.io/name<span class="o">=</span>kured<span class="w"> </span>--tail<span class="o">=</span><span class="m">50</span><span class="w"> </span>-f
 </span></code></pre></div>
 <p>Done when the node is <code>Ready</code> without <code>SchedulingDisabled</code>. Never
-cordoned: the log names the alert or lock holding it; fix that instead of
+cordoned: <a href="../../platform/kured/#health-check">check Kured's gate</a> instead of
 rebooting by hand. A drain failing on a <code>&lt;name&gt;-db-&lt;n&gt;</code> pod's disruption
 budget is a CloudNativePG cluster with its budget still on — see
 <a href="../../platform/cloudnative-pg/#the-contract">the contract</a>.</p>
