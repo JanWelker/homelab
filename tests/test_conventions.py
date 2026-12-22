@@ -290,6 +290,51 @@ def test_every_namespace_with_pods_has_its_deny_pair(rendered):
     )
 
 
+def test_arc_builds_stays_isolated_until_activation(rendered):
+    namespaces = {obj['metadata']['name']: obj for _, obj in objects(rendered, 'Namespace')}
+    for name in ('arc-jobs', 'arc-builds'):
+        assert (
+            namespaces[name]['metadata']['labels']['pod-security.kubernetes.io/enforce']
+            == 'baseline'
+        )
+    for _, binding in objects(rendered, 'RoleBinding', 'ClusterRoleBinding'):
+        assert binding['metadata'].get('namespace') != 'arc-builds'
+        assert not any(
+            subject.get('name') == 'arc-image-builder' for subject in binding.get('subjects') or []
+        )
+    policies = {
+        obj['metadata']['name']: obj['spec']
+        for _, obj in objects(rendered, 'CiliumNetworkPolicy')
+        if obj['metadata'].get('namespace') == 'arc-builds'
+    }
+    assert policies['default-ingress'] == {
+        'endpointSelector': {},
+        'ingressDeny': [{'fromEntities': ['all']}],
+    }
+    assert policies['default-egress'] == {
+        'endpointSelector': {},
+        'egressDeny': [{'toEntities': ['all']}],
+    }
+    guards = {
+        obj['kind']: obj['spec']
+        for _, obj in objects(
+            rendered, 'ValidatingAdmissionPolicy', 'ValidatingAdmissionPolicyBinding'
+        )
+        if obj['metadata']['name'] == 'arc-build-isolation'
+    }
+    policy = guards['ValidatingAdmissionPolicy']
+    assert policy['failurePolicy'] == 'Fail'
+    assert policy['matchConditions'][0]['expression'] == "request.namespace == 'arc-builds'"
+    assert (
+        'system:serviceaccount:arc-runners:arc-image-builder'
+        in policy['validations'][0]['expression']
+    )
+    assert guards['ValidatingAdmissionPolicyBinding'] == {
+        'policyName': 'arc-build-isolation',
+        'validationActions': ['Deny'],
+    }
+
+
 def test_network_policy_files_hold_their_own_namespace():
     directory = ROOT / 'payload/platform/security/network-policies'
     violations = []
