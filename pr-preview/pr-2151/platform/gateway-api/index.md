@@ -20,6 +20,7 @@
 | --- | --- | --- | --- |
 | `apps-gateway` | `https` | `*.k8s.wlkr.ch` | `apps-gateway-tls` |
 | `apps-gateway` | `https-wollbi` | `*.wollbi.ch`, the neighbourhood sites | `wollbi-gateway-tls` |
+| `apps-gateway` | `https-apex` | `wlkr.ch`, the landing page; a hand-made record | `wlkr-apex-tls` |
 | `apps-gateway` | `ssh` | `*.ssh.wlkr.ch`, passthrough; see [SSH listener](<#ssh-listener>) | None here |
 | `infra-gateway` | `https` | `*.infra.k8s.wlkr.ch` | `infra-gateway-tls` |
 
@@ -29,7 +30,7 @@ For a new domain, add:
 2. An HTTPS listener in `gateways.yaml` referencing it.
 3. The zone in external-dns's `domainFilters`; see [external-dns](<https://homelab.wlkr.ch/platform/external-dns/index.md#configuration>).
 
-HTTPS listeners use cert-manager wildcards, so covered hosts need no individual certificate. Port 80 and `infra-gateway` admit named namespaces only; `http-redirect.yaml` owns the redirect. The `apps-gateway` annotation tells [external-dns](<https://homelab.wlkr.ch/platform/external-dns/index.md#configuration>) to publish the router's public address, which forwards ports 80 and 443 to the Gateway.
+HTTPS listeners use cert-manager certificates for their hostname patterns. Port 80 and `infra-gateway` admit named namespaces only; `http-redirect.yaml` owns the redirect. The `apps-gateway` annotation tells [external-dns](<https://homelab.wlkr.ch/platform/external-dns/index.md#configuration>) to publish the router's public address, which forwards ports 80 and 443 to the Gateway.
 
 `payload/platform/cilium/rbac-gateway-fix.yaml` supplies Ingress and IngressClass read access missing with the Ingress controller disabled. Retry removing it on a chart major.
 
@@ -89,7 +90,7 @@ A platform route uses `infra-gateway` and always carries the security headers as
 | --- | --- |
 | Infrastructure names | Explicit owners on `infra-gateway` only; no wildcard routes |
 | `<session>.ssh.wlkr.ch`, listed workers | `claude-<session>` |
-| `auth.k8s.wlkr.ch`, `vault.infra.k8s.wlkr.ch`, `advent.wollbi.ch`, `fest.wollbi.ch` | `authentik`, `openbao`, `advent-wollbi`, `fest-wollbi`; a new name extends `owners` |
+| `auth.k8s.wlkr.ch`, `vault.infra.k8s.wlkr.ch`, `advent.wollbi.ch`, `fest.wollbi.ch`, `wlkr.ch` | `authentik`, `openbao`, `advent-wollbi`, `fest-wollbi`, `wlkr-ch`; a new name extends `owners` |
 | No hostname | `kube-system` |
 
 ## Health check

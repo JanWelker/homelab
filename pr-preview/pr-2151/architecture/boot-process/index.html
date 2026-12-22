@@ -32,7 +32,7 @@
       
       
       <link rel="icon" href="../../assets/images/logo.png">
-      <meta name="generator" content="zensical-0.1.6">
+      <meta name="generator" content="zensical-0.1.7">
     
     
       
@@ -43,7 +43,7 @@
       
         
       
-      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.66234c7e.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.eb881c21.min.css">
       
         
           
@@ -2969,8 +2969,8 @@ applied, the repository is in charge.</p>
 <p>Taking partition 9 over in Ignition stops Flatcar's stock <code>systemd-growfs-root.service</code>: an <code>x-systemd.growfs</code> mount option pulls it in, and a root mounted from <code>root=LABEL=ROOT</code> does not carry it. Without the unit the node keeps the image's ~1.6 GB filesystem inside a far larger partition. It runs the same binary and is a no-op once the filesystem fills the partition.</p>
 </div>
 <div class="admonition note">
-<p class="admonition-title">Two boot paths, and the menu picks the safe one</p>
-<p><code>PROMPT 0</code> boots whatever <code>DEFAULT</code> names. A new menu says <code>DEFAULT localboot</code>, so a node that network-boots lands on its own disk; <code>make config</code> keeps whatever a menu already says, so an armed node stays armed. <code>make reinstall</code> rewrites that one line to arm it; see <a href="../../operations/nodes/#rebuilding-or-repartitioning-a-node">Rebuilding or repartitioning a node</a>. Holding Shift or Alt at boot forces the prompt, the escape hatch for a node armed by mistake.</p>
+<p class="admonition-title">The menu picks the boot path</p>
+<p><code>make config</code> removes inventory-obsolete MAC menus and preserves <code>DEFAULT</code> only for the same host and MAC. New menus default to <code>localboot</code>; <code>make reinstall</code> arms them. See <a href="../../operations/nodes/#rebuilding-or-repartitioning-a-node">Rebuilding or repartitioning a node</a>. Shift or Alt at boot forces the prompt if a node was armed by mistake.</p>
 </div>
 <h2 id="boot-server">Boot server<a class="headerlink" href="#boot-server" title="Permanent link">&para;</a></h2>
 <p><code>boot_server/serve.py</code> is a TFTP server and an HTTP server, installed by
@@ -3027,22 +3027,22 @@ diagnosis; see
 </span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="go">20:34:17  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  collecting its boot menu -- armed, so it will install</span>
 </span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="go">20:34:48  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  collecting its Ignition config</span>
 </span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="go">20:34:48  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  collecting the OS image (1.2 GB) -- this is the long one</span>
-</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="go">20:36:12  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  OS image delivered -- switching to local boot, so the reboot lands on the disk</span>
+</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="go">20:36:12  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  OS image delivered -- 01-fc-3f-db-0d-8f-5c switched to local boot</span>
 </span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="go">20:38:40  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  collecting the kubernetes sysext (61.4 MB)</span>
 </span></code></pre></div>
 <p>A node is identified by MAC from the <code>01-&lt;mac&gt;</code> menu it fetches, and after the
 install by name from the <code>ignition-&lt;host&gt;.json</code> it asks for. Any other address
 is logged bare, and a request for another node's config is refused.</p>
 <h2 id="switching-back-to-local-boot">Switching back to local boot<a class="headerlink" href="#switching-back-to-local-boot" title="Permanent link">&para;</a></h2>
-<p><code>make reinstall</code> writes <code>DEFAULT install</code> into a node's menu and nothing in the
-generated files writes it back, so firmware that network-boots first would
-reinstall forever. The boot server therefore disarms the node the moment it has
-delivered the whole OS image — the same edit <code>make reinstall-cancel</code> makes. A
-node that never fetched an Ignition config cannot be identified by name; the
-server says so and tells you to run <code>make reinstall-cancel</code> yourself.</p>
+<p>After sending the whole OS image, the boot server disarms the exact MAC menu
+requested from the node's unique inventory address. If the server missed that
+request, the identity changed, or the write failed, it logs a warning or error:
+check <code>DEFAULT</code> before rebooting. Use <code>make reinstall-cancel LIMIT=&lt;node&gt;</code> for
+the current inventory menu; run <code>make config</code> with the server stopped to
+remove obsolete menus.</p>
 <p>Arming survives the boot server, because the menu is a file on disk. <code>Ctrl-C</code>
 therefore checks: if anything is still armed it offers
-<code>Disarm 2 node(s) now? [Y/n]</code>. Enter accepts; anything else leaves them armed
+<code>Disarm 2 menu(s) now? [Y/n]</code>. Enter accepts; anything else leaves them armed
 and repeats the cancel command. Without a terminal on stdin it warns and leaves
 them armed.</p>
 <div class="admonition warning">
@@ -3169,7 +3169,7 @@ them armed.</p>
       <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["content.action.copy","content.action.edit","content.action.view","content.code.copy","navigation.footer","navigation.indexes","navigation.instant","navigation.instant.prefetch","navigation.instant.progress","navigation.path","navigation.tabs","navigation.tabs.sticky","navigation.top","navigation.tracking","search.highlight","toc.follow"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.6e080b7b.min.js"></script>
+      <script src="../../assets/javascripts/bundle.40ef154a.min.js"></script>
       
       
         <script src="../../assets/javascripts/mermaid.min.js"></script>

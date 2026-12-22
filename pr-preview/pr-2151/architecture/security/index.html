@@ -32,7 +32,7 @@
       
       
       <link rel="icon" href="../../assets/images/logo.png">
-      <meta name="generator" content="zensical-0.1.6">
+      <meta name="generator" content="zensical-0.1.7">
     
     
       
@@ -43,7 +43,7 @@
       
         
       
-      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.66234c7e.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.eb881c21.min.css">
       
         
           
@@ -2827,8 +2827,7 @@ between components; inside the cluster, the default-deny network policies in
 resolve publicly too, since the DNS-01 challenge needs a public zone, and sit in
 Certificate Transparency logs, but point at a LAN address.</p>
 <h2 id="provisioning">Provisioning<a class="headerlink" href="#provisioning" title="Permanent link">&para;</a></h2>
-<p>Provisioning is the least protected phase: it runs before any of the cluster's
-own security exists.</p>
+<p>Provisioning runs before cluster security is in place.</p>
 <table>
 <thead>
 <tr>
@@ -2851,7 +2850,7 @@ own security exists.</p>
 </tr>
 <tr>
 <td>Join trust</td>
-<td><code>make config</code> pins the CA public key from <code>output/kubeconfig</code>. Only a missing file selects unpinned discovery; preserve it after bootstrap</td>
+<td>Only a missing <code>output/kubeconfig</code> permits unpinned discovery. Preserve it after bootstrap so <code>make config</code> pins the CA key; validate a disposable join before rollout</td>
 </tr>
 <tr>
 <td>Sysext updates set <code>Verify=false</code></td>
@@ -3280,7 +3279,7 @@ OpenBao stays out: it holds Authentik's own database password, a loop.</p>
       <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["content.action.copy","content.action.edit","content.action.view","content.code.copy","navigation.footer","navigation.indexes","navigation.instant","navigation.instant.prefetch","navigation.instant.progress","navigation.path","navigation.tabs","navigation.tabs.sticky","navigation.top","navigation.tracking","search.highlight","toc.follow"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.6e080b7b.min.js"></script>
+      <script src="../../assets/javascripts/bundle.40ef154a.min.js"></script>
       
       
         <script src="../../assets/javascripts/mermaid.min.js"></script>

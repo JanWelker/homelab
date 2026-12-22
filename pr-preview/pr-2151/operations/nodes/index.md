@@ -44,7 +44,7 @@ With `openbao-init.json` moved to a password manager, unseal [by hand](<https://
 
 The nodes boot network-first, so the PXE menus decide every boot.
 
-1. Before starting the boot server, check every menu says `localboot`: an armed node wipes its disk on this boot. Disarm anything else.
+1. Before starting the boot server, confirm every menu says `localboot`. Disarm or [remove obsolete menus](<https://homelab.wlkr.ch/architecture/boot-process/index.md#switching-back-to-local-boot>).
 
    ```bash
    grep -H '^DEFAULT' output/tftp/pxelinux.cfg/01-*
@@ -113,7 +113,7 @@ The nodes boot network-first, so the PXE menus decide every boot.
      member list
    # then: member remove <id>
    ```
-4. Reprovision the replacement per [Adding a node](<#adding-a-node>): the inventory and regex change, then arm, then boot.
+4. Update the inventory MAC and DHCP reservation, then follow [Adding a node](<#adding-a-node>).
 
 ## Configuration drift
 

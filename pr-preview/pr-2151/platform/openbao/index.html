@@ -32,7 +32,7 @@
       
       
       <link rel="icon" href="../../assets/images/logo.png">
-      <meta name="generator" content="zensical-0.1.6">
+      <meta name="generator" content="zensical-0.1.7">
     
     
       
@@ -43,7 +43,7 @@
       
         
       
-      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.66234c7e.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.eb881c21.min.css">
       
         
           
@@ -3273,7 +3273,7 @@ a <code>bao kv put</code> replaces the whole path.</p>
 <tr>
 <td><code>&lt;app&gt;/oidc</code></td>
 <td>Only the client ID or secret shared with Authentik</td>
-<td>Listed explicitly in <code>scripts/bao-policies.sh</code>; publish before granting access with <code>make bao-policies</code></td>
+<td>Publish before granting read access in <code>scripts/lib/bao-platform.hcl</code></td>
 </tr>
 <tr>
 <td><code>dependency-track/sbom-upload</code></td>
@@ -3433,13 +3433,12 @@ namespace can reach follows from the store it is allowed to use:</p>
 <p>One more role, <code>openbao-snapshot</code>, belongs to no store: it is bound to the
 <code>openbao-snapshot</code> ServiceAccount in <code>backup</code> and reads the Raft snapshot and
 nothing else, for the nightly <a href="../../operations/backups/#openbao">snapshot CronJob</a>.</p>
-<p>The ServiceAccount the platform store uses lives in
-<code>cluster-secret-store.yaml</code> too, because the stores only validate against a
-running, unsealed OpenBao. <code>make bao-init</code> writes the policies and roles on a
-fresh cluster by running <code>scripts/bao-policies.sh</code>; after a change to that
-script or to the <code>openbao-apps</code> list, <code>make bao-policies</code> rewrites them on a live one. The operator
-login cannot write policies, so it asks for a
-<a href="#generating-a-root-token">generated root token</a> and revokes it afterwards.</p>
+<p><code>cluster-secret-store.yaml</code> also owns the platform ServiceAccount.
+<code>make bao-init</code> installs the roles and policies on a fresh cluster. After
+changing <code>scripts/bao-policies.sh</code>, the platform ACL or the <code>openbao-apps</code>
+list, run <code>make bao-policies</code>. It verifies the stored platform ACL against
+Git, then revokes the <a href="#generating-a-root-token">generated root token</a>.
+Check the publishing <code>PushSecret</code> and Authentik's <code>ExternalSecret</code> refreshed successfully.</p>
 <h2 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">&para;</a></h2>
 <h3 id="bootstrap">Bootstrap<a class="headerlink" href="#bootstrap" title="Permanent link">&para;</a></h3>
 <ol>
@@ -3750,7 +3749,7 @@ is exactly as recoverable as your key custody.</p>
       <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["content.action.copy","content.action.edit","content.action.view","content.code.copy","navigation.footer","navigation.indexes","navigation.instant","navigation.instant.prefetch","navigation.instant.progress","navigation.path","navigation.tabs","navigation.tabs.sticky","navigation.top","navigation.tracking","search.highlight","toc.follow"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.6e080b7b.min.js"></script>
+      <script src="../../assets/javascripts/bundle.40ef154a.min.js"></script>
       
       
         <script src="../../assets/javascripts/mermaid.min.js"></script>
