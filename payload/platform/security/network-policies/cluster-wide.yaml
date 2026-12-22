@@ -82,12 +82,10 @@ metadata:
 spec:
   description: >-
     Every CloudNativePG pod, instances and recovery jobs in any namespace,
-    may reach the object store its ObjectStore names: S3 over TLS through
-    the infra Gateway, whose address the datapath classifies as world,
-    hence the name rule, and the RGW pods, because the Gateway's Envoy
-    checks the caller's egress a second time against the pod it picked.
-    Same path as Velero's. enableDefaultDeny is off so a namespace's own
-    policy still decides everything else.
+    may reach the internal TLS listener. The legacy infra Gateway path
+    remains for staged cutover and rollback: its VIP is world, and Envoy
+    also checks the caller's egress against the RGW pod it picks.
+    enableDefaultDeny is off so namespace policies decide everything else.
   endpointSelector:
     matchExpressions:
       - key: cnpg.io/cluster
@@ -98,6 +96,14 @@ spec:
     ingress: false
     egress: false
   egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: rook-ceph
+            k8s:app: rgw-backup
+      toPorts:
+        - ports:
+            - port: "8443"
+              protocol: TCP
     - toFQDNs:
         - matchName: s3.infra.k8s.wlkr.ch
       toPorts:

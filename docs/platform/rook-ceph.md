@@ -38,10 +38,10 @@ with stale BlueStore labels. See
 
 ### Object storage
 
-The infra Gateway serves RGW as `https://s3.infra.k8s.wlkr.ch` for
-[Velero](velero.md#configuration). The store's own `gateway.placement`
-spreads RGW instances across nodes so a reboot cannot stall backups.
-The erasure-coded data pool needs more workers than chunks for redundancy.
+The [private listener](../operations/backups.md#internal-s3-cutover) forwards
+signed requests to RGW through HAProxy with automatic TLS renewal. External
+reads use `https://s3.infra.k8s.wlkr.ch`. `gateway.placement` spreads RGWs
+across nodes. Erasure coding needs more workers than chunks.
 
 ### Off-cluster reader
 

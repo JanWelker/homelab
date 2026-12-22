@@ -207,9 +207,8 @@ objects through kube-state-metrics'
 the rule's threshold, `CNPGBackupFailed` when a recent Backup ended in
 `failed`. WAL archiving is read from the instances' own exporter, whose
 `pg_stat_archiver` and `archive_status` figures stay accurate under the plugin:
-`CNPGWALArchivingFailing` when the last attempt failed and none succeeded
-since, `CNPGWALArchiveBacklog` when segments queue without a failure, a stuck
-archiver. All four are warnings on the daily mail.
+`CNPGWALArchivingFailing` on failure, `CNPGWALArchiveBacklog` on queued
+segments, and `CNPGWALArchiveLowHeadroom` when queued WAL threatens its PVC.
 
 ## Pitfalls
 
