@@ -32,7 +32,7 @@
       
       
       <link rel="icon" href="../../assets/images/logo.png">
-      <meta name="generator" content="zensical-0.1.6">
+      <meta name="generator" content="zensical-0.1.7">
     
     
       
@@ -43,7 +43,7 @@
       
         
       
-      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.66234c7e.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.eb881c21.min.css">
       
         
           
@@ -3435,6 +3435,11 @@ what RBAC and the <code>apps</code> project cannot express.</p>
 <td>The registries the cluster pulls from; a reference with no registry counts as <code>docker.io</code></td>
 </tr>
 <tr>
+<td><code>arc-build-isolation</code></td>
+<td><code>Deny</code></td>
+<td>Dedicated runner and <a href="../github-runners/#job-pods">Buildah pods</a> only</td>
+</tr>
+<tr>
 <td><code>claude-writer-pod-limits</code></td>
 <td><code>Deny</code></td>
 <td>Host access and borrowed ServiceAccounts from the agent writer, see <a href="#agent-rbac">Agent RBAC</a></td>
@@ -3492,7 +3497,7 @@ what RBAC and the <code>apps</code> project cannot express.</p>
 <tr>
 <td><code>certificate-request-scope</code></td>
 <td><code>Deny</code></td>
-<td>cert-manager creates <code>CertificateRequest</code>, <code>Order</code> and <code>Challenge</code> itself; the approver would otherwise accept built-ins first</td>
+<td>Only cert-manager creates issuance resources. Its startup check may dry-run <code>CertificateRequest</code> creation in <code>cert-manager</code>.</td>
 </tr>
 <tr>
 <td><code>certificate-issuer-scope</code></td>
@@ -3525,10 +3530,9 @@ what RBAC and the <code>apps</code> project cannot express.</p>
 each yields to the annotation <code>homelab.wlkr.ch/backup-exempt</code> with the reason
 as its value, and none checks an object being deleted, so an operator's
 finalizer removal still goes through.</p>
-<p>All but three carry <code>failurePolicy: Ignore</code>: an expression that errors lets the
-request through rather than stopping every pod. <code>claude-writer-pod-limits</code> and
-<code>controller-pod-limits</code> fail closed, since they match only named identities, and
-<code>selinuxd-memory-request</code> because a <code>selinuxd</code> pod at full request preempts others.</p>
+<p>Most policies ignore evaluation errors. <code>claude-writer-pod-limits</code>,
+<code>controller-pod-limits</code> and <code>arc-build-isolation</code> fail closed within scope;
+<code>selinuxd-memory-request</code> prevents preemption.</p>
 <h2 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">&para;</a></h2>
 <h3 id="adding-a-registry">Adding a registry<a class="headerlink" href="#adding-a-registry" title="Permanent link">&para;</a></h3>
 <p>A pod from a registry outside the list is refused. If the registry is
@@ -3803,7 +3807,7 @@ free a node that is already cut off.</p>
       <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["content.action.copy","content.action.edit","content.action.view","content.code.copy","navigation.footer","navigation.indexes","navigation.instant","navigation.instant.prefetch","navigation.instant.progress","navigation.path","navigation.tabs","navigation.tabs.sticky","navigation.top","navigation.tracking","search.highlight","toc.follow"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.6e080b7b.min.js"></script>
+      <script src="../../assets/javascripts/bundle.40ef154a.min.js"></script>
       
       
         <script src="../../assets/javascripts/mermaid.min.js"></script>

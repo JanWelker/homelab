@@ -32,7 +32,7 @@
       
       
       <link rel="icon" href="../../assets/images/logo.png">
-      <meta name="generator" content="zensical-0.1.6">
+      <meta name="generator" content="zensical-0.1.7">
     
     
       
@@ -43,7 +43,7 @@
       
         
       
-      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.66234c7e.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.eb881c21.min.css">
       
         
           
@@ -1214,6 +1214,23 @@
       </span>
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Health check">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#hubble-query-redaction" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Hubble query redaction
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -2617,6 +2634,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Health check">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#hubble-query-redaction" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Hubble query redaction
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2844,7 +2878,7 @@ to what; <a href="../../architecture/decisions/#cilium-as-cni-replacing-kube-pro
 </tr>
 <tr>
 <td><code>bgp.yaml</code></td>
-<td>The same two addresses as <code>/32</code> routes over eBGP from every control-plane node to the router. The router sends traffic from other VLANs, VPN clients and port forwards to all three nodes and drops a dead one after the hold time, where L2 moves one lease. L2 stays because LAN hosts ARP for the addresses and never ask the router. The ASNs and timers are in <code>bgp.yaml</code>. The router side is FRR on the UDM Pro: <code>make config</code> renders it from the inventory's <code>router_*</code> variables into <code>output/router/frr-bgp.conf</code>, so a firmware reset is recovered by pasting that file with the <a href="#bgp-session-password">password</a> added</td>
+<td>Control planes advertise both Gateway <code>/32</code>s to the router for VLANs, VPN and port forwards. BGP drops a failed peer after the hold time; LAN clients instead use ARP and the L2 lease. After a UDM Pro reset, run <code>make config</code> and restore FRR from <code>output/router/frr-bgp.conf</code> with the <a href="#bgp-session-password">password</a></td>
 </tr>
 <tr>
 <td><code>encryption.type: wireguard</code></td>
@@ -2860,11 +2894,11 @@ to what; <a href="../../architecture/decisions/#cilium-as-cni-replacing-kube-pro
 </tr>
 <tr>
 <td><code>hubble.export.static</code></td>
-<td>Every flow with a <code>DROPPED</code>, <code>ERROR</code> or <code>AUDIT</code> verdict, and every HTTP request a policy proxies at L7, goes to a file on the node that <a href="../logging/">Alloy</a> tails into Loki, with a field mask that keeps identities, ports and the request line. Hubble's own buffer is minutes deep; this is the record the L7 rules are tightened from. Other forwarded flows are too many to export.</td>
+<td>Export <code>DROPPED</code>, <code>ERROR</code>, <code>AUDIT</code> and L7 HTTP flows with identities, ports and request line; <a href="../logging/">Alloy</a> tails the node file into Loki</td>
 </tr>
 <tr>
 <td><code>hubble.redact</code></td>
-<td>Before export or Relay, remove URL queries and passwords and redact headers except <code>User-Agent</code> and <code>Content-Type</code>. Signed URLs and callbacks carry credentials outside headers. The method and path remain; redaction affects telemetry, not policy matching</td>
+<td>Strip URL queries and passwords, redact headers except <code>User-Agent</code> and <code>Content-Type</code>, and keep method and path. Policy matching is unchanged; see <a href="#hubble-query-redaction">verification</a></td>
 </tr>
 <tr>
 <td><code>hostFirewall.enabled: true</code></td>
@@ -2875,12 +2909,12 @@ to what; <a href="../../architecture/decisions/#cilium-as-cni-replacing-kube-pro
 <td>Policies are enforced. On, verdicts are logged and not enforced for a rollout's observation week — see <a href="../security-policies/#rollout">Security Policies</a>. Cluster-wide, and blind to L7 rules</td>
 </tr>
 <tr>
-<td><code>rollOutCiliumPods</code> and the four <code>rollOutPods</code></td>
-<td>The agent, Envoy, the operator, Relay and the UI read their ConfigMap once, at startup. With a checksum of it on the pod template, a merged value rolls the pods and is live within minutes, and a value the agent refuses fails at merge time, not at the next unrelated restart. The price is that every change to <code>cilium-config</code> rolls the CNI on every node: running pods keep their networking, policy updates pause per node while its agent is down, and the <a href="#pitfalls"><code>k8sServiceHost</code> pitfall</a> bites at merge, not later</td>
+<td><code>rollOutCiliumPods</code> and <code>rollOutPods</code></td>
+<td>ConfigMap checksums restart components when startup settings change. Running pods keep networking during agent restarts; node-local policy updates pause</td>
 </tr>
 <tr>
-<td><code>updateStrategy.rollingUpdate.maxUnavailable: 1</code></td>
-<td>The chart default restarts the agent on two nodes at once, which can be two of the three control planes that hold the L2 leases and BGP sessions; one at a time keeps every Gateway address announced</td>
+<td>Agent and Envoy <code>updateStrategy</code></td>
+<td>Independent limits reduce concurrent disruption without withdrawing routes. A strategy-only change does not restart pods; see <a href="../gateway-api/#envoy-rollout-checks">Envoy rollout checks</a></td>
 </tr>
 <tr>
 <td><code>operator.replicas</code> above one</td>
@@ -2950,6 +2984,17 @@ Relay through a port-forward on its default port:</p>
 <p>The same verdicts, for the whole Loki retention window, in Grafana:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>{job="hubble", verdict="DROPPED"} | json | flow_drop_reason_desc="POLICY_DENIED"
 </span></code></pre></div>
+<h3 id="hubble-query-redaction">Hubble query redaction<a class="headerlink" href="#hubble-query-redaction" title="Permanent link">&para;</a></h3>
+<ol>
+<li>After sync and agent rollout, send <code>GET /hubble-&lt;id&gt;?probe=query-&lt;id&gt;</code>
+   through an allowed plaintext HTTP L7 policy with a fresh synthetic ID.</li>
+<li>Find fresh events in Relay (<code>hubble observe --since 2m --protocol http -o jsonpb</code>),
+   the <a href="../logging/#sources">node export and Loki</a>. Each must show <code>GET</code> and the
+   path in <code>flow.l7.http</code>, with neither query nor marker. Missing samples fail.</li>
+<li>Record counts, cutover, historical read access and expiry for rotated files,
+   <a href="../logging/#storage">Loki</a> and downstream copies in <a href="https://github.com/JanWelker/homelab/issues/2069">#2069</a>.
+   Source redaction does not change older records.</li>
+</ol>
 <h2 id="pitfalls">Pitfalls<a class="headerlink" href="#pitfalls" title="Permanent link">&para;</a></h2>
 <div class="admonition danger">
 <p class="admonition-title"><code>k8sServiceHost</code> pointed at an address that does not answer takes the cluster down</p>
@@ -3083,7 +3128,7 @@ Relay through a port-forward on its default port:</p>
       <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["content.action.copy","content.action.edit","content.action.view","content.code.copy","navigation.footer","navigation.indexes","navigation.instant","navigation.instant.prefetch","navigation.instant.progress","navigation.path","navigation.tabs","navigation.tabs.sticky","navigation.top","navigation.tracking","search.highlight","toc.follow"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.6e080b7b.min.js"></script>
+      <script src="../../assets/javascripts/bundle.40ef154a.min.js"></script>
       
       
         <script src="../../assets/javascripts/mermaid.min.js"></script>
