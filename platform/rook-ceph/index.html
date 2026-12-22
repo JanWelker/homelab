@@ -3424,9 +3424,9 @@ or use another pod's admin socket. The cost is in
 with two replicas sharing one RWO PVC schedules one pod and leaves the other in
 <code>ContainerCreating</code> with a multi-attach error.</p>
 <h3 id="requesting-a-bucket">Requesting a bucket<a class="headerlink" href="#requesting-a-bucket" title="Permanent link">&para;</a></h3>
-<p>Ask for an <code>ObjectBucketClaim</code>; Rook creates the bucket and writes a
-<code>ConfigMap</code> (<code>BUCKET_NAME</code>, <code>BUCKET_HOST</code>, <code>BUCKET_PORT</code>) and a <code>Secret</code>
-(<code>AWS_ACCESS_KEY_ID</code>, <code>AWS_SECRET_ACCESS_KEY</code>) sharing the claim's name:</p>
+<p>An <code>ObjectBucketClaim</code> provisions a bucket and a same-named ConfigMap
+(<code>BUCKET_NAME</code>, <code>BUCKET_HOST</code>, <code>BUCKET_PORT</code>) and Secret
+(<code>AWS_ACCESS_KEY_ID</code>, <code>AWS_SECRET_ACCESS_KEY</code>):</p>
 <div class="language-yaml highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nt">apiVersion</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">objectbucket.io/v1alpha1</span>
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ObjectBucketClaim</span>
 </span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="nt">metadata</span><span class="p">:</span>
@@ -3436,22 +3436,23 @@ with two replicas sharing one RWO PVC schedules one pod and leaves the other in
 </span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="w">  </span><span class="nt">generateBucketName</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">my-app</span>
 </span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="w">  </span><span class="nt">storageClassName</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ceph-bucket</span>
 </span></code></pre></div>
-<p>No claim is copied off the cluster, so the <code>obc-backup-exempt</code>
-<a href="../security-policies/#admission-policies">admission policy</a> refuses one
-without the annotation <code>homelab.wlkr.ch/backup-exempt</code> and its reason, as
-Loki's carries. A backup does not get a bucket: it is a
-<a href="#backup-writers">backup writer</a> in <code>offsite</code>.</p>
+<p>Claims require <code>homelab.wlkr.ch/backup-exempt</code> with a reason (see
+<a href="../security-policies/#admission-policies">admission</a>); use an
+<a href="#backup-writers"><code>offsite</code> writer</a> for backups.</p>
 <h3 id="quotas">Quotas<a class="headerlink" href="#quotas" title="Permanent link">&para;</a></h3>
-<p>A full object store stops every writer, so the <code>object-store-quota</code>
-<a href="../security-policies/#admission-policies">policy</a> asks a new user outside
-<code>rook-ceph</code> for <code>spec.quotas.maxSize</code> and a new claim for <code>maxSize</code> in
-<code>additionalConfig</code>. It only warns until every object carries one.</p>
+<p>RGW checks the bucket owner's <code>spec.quotas.maxSize</code>, so writer quotas cannot
+isolate <code>offsite</code> prefixes. A claim's <code>additionalConfig.maxSize</code> limits its
+generated user; Rook skips it with <code>bucketOwner</code>. A bucket cap needs
+<code>bucketMaxSize</code> enabled in the operator allowlist and tested in RGW.</p>
+<p>Record per-prefix peaks through retention, WAL bursts and restore overlap.
+Compare <code>radosgw-admin bucket stats --bucket offsite</code> and <code>ceph df detail</code>
+with recovery demand. Keep <a href="../security-policies/#admission-policies">admission</a>
+advisory until limits leave recovery headroom and backups, pulls and restores
+succeed.</p>
 <h3 id="dashboard-login">Dashboard login<a class="headerlink" href="#dashboard-login" title="Permanent link">&para;</a></h3>
-<p>The dashboard sits behind Authentik for <code>infra-users</code>, then asks for its own
-login. The only user is <code>admin</code>, and its password is the
-<code>rook-ceph-dashboard-password</code> Secret, which the operator writes back to Ceph
-whenever it restarts, undoing a password changed in the dashboard. For a password of your own, add a second
-user rather than changing <code>admin</code>.</p>
+<p>After Authentik (<code>infra-users</code>), log in as <code>admin</code>. Rook restores
+<code>rook-ceph-dashboard-password</code> on restart; create a second user for a
+custom password.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>rook-ceph<span class="w"> </span>get<span class="w"> </span>secret<span class="w"> </span>rook-ceph-dashboard-password<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.data.password}'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>base64<span class="w"> </span>-d<span class="p">;</span><span class="w"> </span><span class="nb">echo</span>
 </span></code></pre></div>
 <h2 id="health-check">Health check<a class="headerlink" href="#health-check" title="Permanent link">&para;</a></h2>

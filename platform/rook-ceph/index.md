@@ -141,7 +141,7 @@ Add `storageClassName: rook-ceph-block` to say so explicitly. A Deployment with 
 
 ### Requesting a bucket
 
-Ask for an `ObjectBucketClaim`; Rook creates the bucket and writes a `ConfigMap` (`BUCKET_NAME`, `BUCKET_HOST`, `BUCKET_PORT`) and a `Secret` (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) sharing the claim's name:
+An `ObjectBucketClaim` provisions a bucket and a same-named ConfigMap (`BUCKET_NAME`, `BUCKET_HOST`, `BUCKET_PORT`) and Secret (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`):
 
 ```yaml
 apiVersion: objectbucket.io/v1alpha1
@@ -154,15 +154,17 @@ spec:
   storageClassName: ceph-bucket
 ```
 
-No claim is copied off the cluster, so the `obc-backup-exempt` [admission policy](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>) refuses one without the annotation `homelab.wlkr.ch/backup-exempt` and its reason, as Loki's carries. A backup does not get a bucket: it is a [backup writer](<#backup-writers>) in `offsite`.
+Claims require `homelab.wlkr.ch/backup-exempt` with a reason (see [admission](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>)); use an [`offsite` writer](<#backup-writers>) for backups.
 
 ### Quotas
 
-A full object store stops every writer, so the `object-store-quota` [policy](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>) asks a new user outside `rook-ceph` for `spec.quotas.maxSize` and a new claim for `maxSize` in `additionalConfig`. It only warns until every object carries one.
+RGW checks the bucket owner's `spec.quotas.maxSize`, so writer quotas cannot isolate `offsite` prefixes. A claim's `additionalConfig.maxSize` limits its generated user; Rook skips it with `bucketOwner`. A bucket cap needs `bucketMaxSize` enabled in the operator allowlist and tested in RGW.
+
+Record per-prefix peaks through retention, WAL bursts and restore overlap. Compare `radosgw-admin bucket stats --bucket offsite` and `ceph df detail` with recovery demand. Keep [admission](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>) advisory until limits leave recovery headroom and backups, pulls and restores succeed.
 
 ### Dashboard login
 
-The dashboard sits behind Authentik for `infra-users`, then asks for its own login. The only user is `admin`, and its password is the `rook-ceph-dashboard-password` Secret, which the operator writes back to Ceph whenever it restarts, undoing a password changed in the dashboard. For a password of your own, add a second user rather than changing `admin`.
+After Authentik (`infra-users`), log in as `admin`. Rook restores `rook-ceph-dashboard-password` on restart; create a second user for a custom password.
 
 ```bash
 kubectl -n rook-ceph get secret rook-ceph-dashboard-password -o jsonpath='{.data.password}' | base64 -d; echo

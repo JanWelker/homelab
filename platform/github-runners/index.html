@@ -2984,10 +2984,9 @@ stay on GitHub.</p>
 </tbody>
 </table>
 <h3 id="job-pods">Job pods<a class="headerlink" href="#job-pods" title="Permanent link">&para;</a></h3>
-<p>The chart's own ServiceAccount for <code>kubernetes-novolume</code> may read every Secret
-in <code>arc-runners</code>, where the GitHub App key and each runner's JIT config live,
-and a step without <code>container:</code> runs in the runner pod with that token. The
-<code>homelab</code> set therefore runs its hook one namespace over.</p>
+<p>The chart grants its hook access to every Secret in the hook's namespace.
+<code>homelab</code> puts hooks in <code>arc-jobs</code>, away from GitHub App keys and runner JIT
+configuration.</p>
 <table>
 <thead>
 <tr>
@@ -3022,10 +3021,12 @@ and a step without <code>container:</code> runs in the runner pod with that toke
 </tr>
 </tbody>
 </table>
-<p>Shared jobs can access each other's pods and Secrets. <code>arc-builds</code> admits
-one Buildah job from <code>arc-image-builder</code> with runner initialization, scratch
-volumes and public HTTPS. Its Role excludes <code>arc-jobs</code>. Baseline still
-blocks custom SELinux types. Repository scope does not restrict workflow selection.</p>
+<p>Shared jobs can access peers' pods and Secrets. <code>arc-builds</code> admits one
+Buildah job from <code>arc-image-builder</code> with runner initialization, scratch
+volumes and public HTTPS. Its Role excludes <code>arc-jobs</code>. Baseline blocks
+custom SELinux types. Repository scope permits multiple workflows.</p>
+<p>Before changing budgets compare quota requests with actual scratch use
+during concurrent jobs, service startup and cleanup.</p>
 <h3 id="controller">Controller<a class="headerlink" href="#controller" title="Permanent link">&para;</a></h3>
 <p>The <code>arc-controller</code> values:</p>
 <table>
