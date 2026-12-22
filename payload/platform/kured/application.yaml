@@ -10,52 +10,57 @@ metadata:
     - resources-finalizer.argocd.argoproj.io
 spec:
   project: infra
-  source:
-    repoURL: https://kubereboot.github.io/charts
-    chart: kured
-    targetRevision: 6.1.0
-    helm:
-      valuesObject:
-        priorityClassName: observability
-        configuration:
-          rebootSentinel: /var/run/reboot-required
-          rebootCommand: /bin/systemctl reboot
+  sources:
+    - repoURL: https://kubereboot.github.io/charts
+      chart: kured
+      targetRevision: 6.1.0
+      helm:
+        valuesObject:
+          priorityClassName: observability
+          configuration:
+            rebootSentinel: /var/run/reboot-required
+            rebootCommand: /bin/systemctl reboot
 
-          # period and drainTimeout from measured reboots; see docs/platform/kured.md
-          period: 5m
-          # No startTime/endTime on purpose: reboots may happen at any hour.
-          concurrency: 1
+            # period and drainTimeout from measured reboots; see docs/platform/kured.md
+            period: 5m
+            # No startTime/endTime on purpose: reboots may happen at any hour.
+            concurrency: 1
 
-          lockTtl: 1h
-          # Holds only the next node; the uncordon is immediate. See docs/platform/kured.md
-          lockReleaseDelay: 5m
+            lockTtl: 1h
+            # Holds only the next node; the uncordon is immediate. See docs/platform/kured.md
+            lockReleaseDelay: 5m
 
-          drainTimeout: 5m
-          drainGracePeriod: 120
-          forceReboot: false
+            drainTimeout: 5m
+            drainGracePeriod: 120
+            forceReboot: false
 
-          prometheusUrl: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
-          alertFiringOnly: true
-          # Inverts the regex: listed alerts are the only ones that block.
-          # Names must exist in a PrometheusRule; see docs/platform/kured.md
-          alertFilterMatchOnly: true
-          # yamllint disable-line rule:line-length
-          alertFilterRegexp: '^(CephHealthError|CephHealthWarning|CephOSDDown|CephOSDHostDown|CephMonDown|CephMonDownQuorumAtRisk|CephPGsInactive|CephPGsUnclean|CephPGRecoveryAtRisk|CephPGBackfillAtRisk|CephPGUnavailableBlockingIO|etcdMembersDown|etcdInsufficientMembers|etcdNoLeader|KubeNodeNotReady|KubeNodeUnreachable|KubeAPIDown|OpenBaoSealed|OpenBaoNoActiveNode|VeleroBackupInProgress)$'
+            prometheusUrl: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
+            alertFiringOnly: true
+            # Inverts the regex: listed alerts are the only ones that block.
+            # Names must exist in a PrometheusRule; see docs/platform/kured.md
+            alertFilterMatchOnly: true
+            # yamllint disable-line rule:line-length
+            alertFilterRegexp: '^(CephHealthError|CephHealthWarning|CephOSDDown|CephOSDHostDown|CephMonDown|CephMonDownQuorumAtRisk|CephPGsInactive|CephPGsUnclean|CephPGRecoveryAtRisk|CephPGBackfillAtRisk|CephPGUnavailableBlockingIO|etcdMembersDown|etcdInsufficientMembers|etcdNoLeader|KubeNodeNotReady|KubeNodeUnreachable|KubeAPIDown|OpenBaoSealed|OpenBaoNoActiveNode|VeleroBackupInProgress)$'
 
-          preferNoScheduleTaint: weave.works/kured-node-reboot
-          annotateNodes: true
-          logFormat: text
+            preferNoScheduleTaint: weave.works/kured-node-reboot
+            annotateNodes: true
+            logFormat: text
 
-        metrics:
-          create: true
-          namespace: kured
+          metrics:
+            create: true
+            namespace: kured
 
-        resources:
-          requests:
-            cpu: 10m
-            memory: 48Mi
-          limits:
-            memory: 128Mi
+          resources:
+            requests:
+              cpu: 10m
+              memory: 48Mi
+            limits:
+              memory: 128Mi
+    - repoURL: https://github.com/JanWelker/homelab.git
+      targetRevision: HEAD
+      path: payload/platform/kured
+      directory:
+        exclude: "application.yaml"
   destination:
     server: https://kubernetes.default.svc
     namespace: kured

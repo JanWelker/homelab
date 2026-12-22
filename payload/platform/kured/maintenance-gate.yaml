@@ -1,0 +1,66 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kured-maintenance-gate
+  namespace: kured
+data:
+  query.promql: |
+    ALERTS or label_replace(
+      label_replace(
+        vector(1) unless on() (
+          (kured:maintenance_ready == 1)
+          and (time() - timestamp(kured:maintenance_ready) < 45)
+        ),
+        "alertname", "KuredMaintenanceNotReady", "", ""
+      ),
+      "alertstate", "firing", "", ""
+    )
+  query.py: |
+    from http.client import HTTPException
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from pathlib import Path
+    from urllib.parse import parse_qs, urlencode, urlsplit
+    from urllib.request import urlopen
+    import json
+
+    PROMETHEUS = "http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090"
+    QUERY_PATH = "/api/v1/query"
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.query(urlsplit(self.path).query)
+
+        def do_POST(self):
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 1024:
+                    raise ValueError("invalid request length")
+                params = self.rfile.read(length).decode()
+            except ValueError:
+                self.send_error(400)
+                return
+            self.query(params)
+
+        def query(self, params):
+            if urlsplit(self.path).path != QUERY_PATH or parse_qs(params).get("query") != ["ALERTS"]:
+                self.send_error(400)
+                return
+            try:
+                expr = Path(__file__).with_name("query.promql").read_text()
+                with urlopen(PROMETHEUS + QUERY_PATH + "?" + urlencode({"query": expr}), timeout=5) as upstream:
+                    body = upstream.read()
+                result = json.loads(body)
+                if result.get("status") != "success" or result.get("warnings"):
+                    raise ValueError("Prometheus returned an error or warnings")
+            except (OSError, ValueError, AttributeError, HTTPException) as err:
+                self.log_error("Prometheus maintenance query failed: %s", err)
+                self.send_error(503, "Prometheus maintenance query failed")
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+
+    if __name__ == "__main__":
+        HTTPServer(("127.0.0.1", 9091), Handler).serve_forever()
