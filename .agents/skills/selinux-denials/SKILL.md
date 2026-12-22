@@ -54,6 +54,22 @@ Without proxy access, use Grafana Explore with
 
 ## Verify before enforcing
 
+For ARC, render a single-use Job for an isolated Flatcar test cluster from
+the platform root. Supply the pinned Buildah image from the consuming
+repository's `image.yaml` and a worker present in the test inventory:
+
+```bash
+uv run python .agents/skills/selinux-denials/arc_canary.py "$worker" "$image"
+```
+
+Review before use. Keep the ARC namespace admission, seccomp profile and
+runtime identical. The Job uses the runner template without credentials or
+a push. It exercises COPY and RUN from scratch. Do not sync a TTL Job as a
+permanent Argo resource: pruning would trigger another build. Verify the
+worker's enforcing mode independently before and after the run, and match
+the logged process context to the AVCs. A successful smoke build still
+needs the real no-push workflow to cover runner setup and file staging.
+
 Compare the same workload and paths after sync, including a startup. With
 operator approval use the bounded one-worker canary in
 `docs/platform/security-profiles-operator.md#usage`. Watch SSH, Cilium, CSI,
