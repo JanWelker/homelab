@@ -2827,8 +2827,7 @@ between components; inside the cluster, the default-deny network policies in
 resolve publicly too, since the DNS-01 challenge needs a public zone, and sit in
 Certificate Transparency logs, but point at a LAN address.</p>
 <h2 id="provisioning">Provisioning<a class="headerlink" href="#provisioning" title="Permanent link">&para;</a></h2>
-<p>Provisioning is the least protected phase: it runs before any of the cluster's
-own security exists.</p>
+<p>Provisioning runs before cluster security is in place.</p>
 <table>
 <thead>
 <tr>
@@ -2851,7 +2850,7 @@ own security exists.</p>
 </tr>
 <tr>
 <td>Join trust</td>
-<td><code>make config</code> pins the CA public key from <code>output/kubeconfig</code>. Only a missing file selects unpinned discovery; preserve it after bootstrap</td>
+<td>Only a missing <code>output/kubeconfig</code> permits unpinned discovery. Preserve it after bootstrap so <code>make config</code> pins the CA key; validate a disposable join before rollout</td>
 </tr>
 <tr>
 <td>Sysext updates set <code>Verify=false</code></td>

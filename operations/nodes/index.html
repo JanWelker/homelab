@@ -2823,8 +2823,8 @@ it for you — see <a href="../../platform/openbao/">OpenBao</a> for what that c
 <p>The nodes boot network-first, so the PXE menus decide every boot.</p>
 <ol>
 <li>
-<p>Before starting the boot server, check every menu says <code>localboot</code>: an
-   armed node wipes its disk on this boot. Disarm anything else.</p>
+<p>Before starting the boot server, confirm every menu says <code>localboot</code>.
+   Disarm or <a href="../../architecture/boot-process/#switching-back-to-local-boot">remove obsolete menus</a>.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>grep<span class="w"> </span>-H<span class="w"> </span><span class="s1">'^DEFAULT'</span><span class="w"> </span>output/tftp/pxelinux.cfg/01-*
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>make<span class="w"> </span>reinstall-cancel<span class="w">    </span><span class="c1"># if any says install</span>
 </span></code></pre></div>
@@ -2913,8 +2913,8 @@ a limited window (<code>ansible/templates/renew_join_credentials.sh.j2</code>).<
 </span></code></pre></div>
 </li>
 <li>
-<p>Reprovision the replacement per <a href="#adding-a-node">Adding a node</a>: the
-   inventory and regex change, then arm, then boot.</p>
+<p>Update the inventory MAC and DHCP reservation, then follow
+   <a href="#adding-a-node">Adding a node</a>.</p>
 </li>
 </ol>
 <h2 id="configuration-drift">Configuration drift<a class="headerlink" href="#configuration-drift" title="Permanent link">&para;</a></h2>

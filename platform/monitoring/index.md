@@ -8,7 +8,7 @@
 | --- | --- |
 | Namespace | `monitoring` |
 | Depends on | [Rook-Ceph](<https://homelab.wlkr.ch/platform/rook-ceph/index.md>) for Prometheus, Alertmanager and Grafana volumes, [Authentik](<https://homelab.wlkr.ch/platform/authentik/index.md>) for Grafana login |
-| If it is down | No alerts and no metrics — and [Kured](<https://homelab.wlkr.ch/platform/kured/index.md>) loses the alert gate it checks before rebooting a node |
+| If it is down | No metrics or alerts; [Kured](<https://homelab.wlkr.ch/platform/kured/index.md>) blocks reboots |
 | Health check | `kubectl -n monitoring get prometheus,alertmanager`; the `Watchdog` alert should always be firing |
 | UI | `monitoring.infra.k8s.wlkr.ch` (Grafana), `prometheus.` and `alertmanager.` |
 | Files | [`payload/platform/monitoring/`](<https://github.com/JanWelker/homelab/tree/main/payload/platform/monitoring>), [`payload/platform/prometheus-operator-crds/`](<https://github.com/JanWelker/homelab/tree/main/payload/platform/prometheus-operator-crds>) |
@@ -17,17 +17,17 @@
 
 ### CRDs
 
-The `monitoring.coreos.com` CRDs are a separate `prometheus-operator-crds` Application, from the prometheus-community chart of that name, and this chart runs with `crds.enabled: false`. Other components render ServiceMonitors or PrometheusRules, and a missing kind fails their sync until the CRDs exist — see [Bootstrap convergence](<https://homelab.wlkr.ch/architecture/gitops/index.md#bootstrap-convergence>). The Application has no resources finalizer, so deleting it leaves the CRDs, and every ServiceMonitor, Prometheus and Alertmanager with them, in place.
+`prometheus-operator-crds` owns the CRDs; their absence delays dependent [syncs](<https://homelab.wlkr.ch/architecture/gitops/index.md#bootstrap-convergence>). Deleting that Application preserves the CRDs and their objects.
 
 > [!WARNING]
 >
 > **Two versions that have to agree**
 >
-> `prometheus-operator-crds` must carry the same operator version as kube-prometheus-stack; an operator newer than its CRDs can depend on fields they do not define. Renovate bumps them separately: merge the CRD bump first, or both together — see [Maintenance](<https://homelab.wlkr.ch/development/maintenance/index.md>).
+> Match the operator versions. Merge CRD bumps first or together with the stack so the operator has the fields it needs.
 
 ### Alerting
 
-Alertmanager routes to email. The chart's `config` is off (`alertmanagerSpec.useExistingSecret`) and `alertmanager-config.yaml` renders `alertmanager.yaml` through ESO into `alertmanagerSpec.configSecret`: only the password has a file form (`smtp_auth_password_file`), and the login and recipient are addresses that do not belong in Git.
+ESO renders Alertmanager's email configuration into its `configSecret`. Only the password supports a file; login and recipient also stay outside Git.
 
 | Setting in `alertmanager-config.yaml` | Why |
 | --- | --- |
@@ -52,13 +52,13 @@ Rules written here; the thresholds are in each file:
 | `PrometheusScrapeOutage` | Targets in several namespaces are down at once: Prometheus is cut off, or nodes are gone |
 | `KubeClientCertificateExpiringSoon` | The control-plane client certificates come due — see [Control-plane certificates](<https://homelab.wlkr.ch/operations/upgrades/index.md#control-plane-certificates>) |
 
-The three values come from `kv/monitoring/smtp` (`username`, `password`, `to`); `make bao-secrets` prompts for them, or by hand:
+Set `kv/monitoring/smtp` with `make bao-secrets` or:
 
 ```bash
 bao kv put kv/monitoring/smtp username=... password=... to=...
 ```
 
-Another provider is `smtp_smarthost` in the template and the three values.
+For another provider, change `smtp_smarthost` and those values.
 
 ### Scrape targets
 
@@ -85,7 +85,7 @@ Another provider is `smtp_smarthost` in the template and the three values.
 | `analytics.*` off and `disable_gravatar` | Usage reports, update checks and Gravatar are switched off in config, not permitted by network policy, as in every component here |
 | `grafana-oidc.yaml` | The OIDC client is generated into OpenBao and read by both sides — see [Authentik](<https://homelab.wlkr.ch/platform/authentik/index.md#client-secrets>) |
 | `grafana.route.main` | The chart renders Grafana's `HTTPRoute`. Prometheus and Alertmanager stay in `httproute.yaml`: their routes point at Authentik's outpost, which no chart template can express |
-| `grafana.admin.existingSecret`, from `grafana-admin.yaml` | Prevents password churn on render. Reserve admin for [break-glass](<https://homelab.wlkr.ch/platform/authentik/index.md#when-authentik-is-down>). For read-only clients, issue an expiring Viewer token under [Service accounts](<https://monitoring.infra.k8s.wlkr.ch/org/serviceaccounts>). |
+| `grafana.admin.existingSecret` | Prevents password churn on render. Use expiring [Viewer tokens](<https://monitoring.infra.k8s.wlkr.ch/org/serviceaccounts>); reserve admin for [break-glass](<https://homelab.wlkr.ch/platform/authentik/index.md#when-authentik-is-down>). |
 | `grafana.rbac.create: false` with `grafana-sidecar-rbac.yaml`, and `sidecar.*.resource: configmap` | Dashboards and datasources are ConfigMaps, so a ClusterRole bound by a RoleBinding in each `searchNamespace` namespace grants those alone, not the chart's cluster-wide ConfigMaps-and-Secrets pair; the chart's binding is dropped rather than repointed because a `roleRef` is immutable |
 | `Recreate` strategy | The dashboard PVC is RWO; under `RollingUpdate` the new pod waits for a volume the old pod releases only once the new one is Ready |
 | Prometheus and Grafana memory limits well above their requests | Both grow with series count and dashboard load; the limit, sized by the [2.5x-peak rule](<https://homelab.wlkr.ch/platform/index.md#components>), is a ceiling for a runaway |
@@ -181,8 +181,15 @@ curl -s -XPOST http://localhost:9093/api/v2/alerts -H 'Content-Type: application
 
 ## Pitfalls
 
-> [!WARNING]
->
-> **Prometheus is a single replica, Alertmanager is not**
->
-> Alertmanager runs two replicas spread over the workers with a PDB that lets one go, so a [Kured](<https://homelab.wlkr.ch/platform/kured/index.md>) drain keeps alerting up. A second Prometheus would double the memory limit and the volume in `application.yaml`, which the [2.5x-peak rule](<https://homelab.wlkr.ch/platform/index.md#components>) leaves no room for on a worker, so it stays single: its node's drain loses metrics for the restart, and Kured's alert gate fails closed until it is back.
+### Prometheus placement after worker loss
+
+Alertmanager's PDB allows one replica down. The single Prometheus needs another eligible worker for its pod and RWO volume.
+
+1. Run the read-only placement diagnostic. `baldur` was absent in [\#2121](<https://github.com/JanWelker/homelab/issues/2121>); confirm with the owner before restoring it or removing it from inventory.
+
+   ```bash
+   uv run scripts/prometheus-placement.py --context <read-only> --save-snapshot placement.json
+   uv run scripts/prometheus-placement.py --snapshot placement.json  # offline
+   ```
+2. For each loss, check CPU/memory and flags on surviving workers. Current margins reserve resident requests and count Prometheus once. Immovable-only margins are ceilings; plan displaced placements and verify reclaimable capacity, affinities, priorities and RWO attachment with the scheduler.
+3. If any row has no fit, restore/add capacity or move workloads. Reduce requests only with peak-use evidence. In a controlled worker-loss exercise, verify rescheduling, RWO reattachment, fresh scrapes, rule evaluation and blocked-then-resumed [Kured](<https://homelab.wlkr.ch/platform/kured/index.md>) checks.
