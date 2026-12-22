@@ -32,7 +32,7 @@
       
       
       <link rel="icon" href="../../assets/images/logo.png">
-      <meta name="generator" content="zensical-0.1.6">
+      <meta name="generator" content="zensical-0.1.7">
     
     
       
@@ -43,7 +43,7 @@
       
         
       
-      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.66234c7e.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.eb881c21.min.css">
       
         
           
@@ -2751,7 +2751,7 @@ without draining, on a cluster where every node is a storage node.</p>
 </tr>
 <tr>
 <td>Depends on</td>
-<td><a href="../monitoring/">Monitoring</a> for the alerts it gates on</td>
+<td><a href="../monitoring/">Prometheus</a> for maintenance checks and blocking alerts</td>
 </tr>
 <tr>
 <td>If it is down</td>
@@ -2798,9 +2798,9 @@ Kured's default sentinel, on tmpfs so a reboot clears it.</p>
     SEN["/run/reboot-required&lt;br/&gt;sentinel, on tmpfs"] --&gt; TICK{"Kured checks&lt;br/&gt;every period"}
 
     TICK --&gt;|"no sentinel"| SLEEP["Nothing to do until&lt;br/&gt;an update stages one"]
-    TICK --&gt;|"sentinel present"| ALERT{"Blocking alert firing?&lt;br/&gt;Ceph, etcd, node, API, Velero"}
-    ALERT --&gt;|"yes"| HELD["Reboot deferred while&lt;br/&gt;the cluster is unhealthy"]
-    ALERT --&gt;|"no"| LOCK{"Cluster lock free?"}
+    TICK --&gt;|"sentinel present"| ALERT{"Fresh readiness and&lt;br/&gt;no blocking alerts?"}
+    ALERT --&gt;|"no"| HELD["Reboot deferred"]
+    ALERT --&gt;|"yes"| LOCK{"Cluster lock free?"}
     LOCK --&gt;|"another node&lt;br/&gt;is rebooting"| TAINT["Taint PreferNoSchedule,&lt;br/&gt;wait for the lock"]
     LOCK --&gt;|"acquired"| DRAIN["Cordon and drain"]
     DRAIN --&gt;|"drain fails"| GIVEUP["No reboot: uncordon,&lt;br/&gt;release the lock, retry"]
@@ -2820,23 +2820,19 @@ Kured's default sentinel, on tmpfs so a reboot clears it.</p>
 <tbody>
 <tr>
 <td>No reboot window</td>
-<td>Kured acts as soon as it sees a sentinel; the guards below make that safe, not the clock</td>
+<td>Sentinels can trigger at any hour</td>
 </tr>
 <tr>
 <td><code>concurrency</code> and <code>lockReleaseDelay</code></td>
-<td>One node down at a time. The rebooted node is uncordoned as soon as Kured's pod is back; the delay only holds the <em>next</em> node, long enough for the OSD to rejoin and the few minutes of backfill a reboot leaves, and as long as <code>CephOSDDown</code>'s <code>for</code>, so an OSD that did not come back is a firing alert before the next drain</td>
+<td>Kured checks readiness before acquiring the lock. On return it uncordons before the release delay; the delay alone never proves recovery. The lock has no TTL, so a lost holder needs operator recovery</td>
 </tr>
 <tr>
 <td><code>period</code></td>
-<td>How often each node checks its sentinel and retries a blocked reboot. Every wait before a drain is a multiple of it, and the lock is handed on only at the next check after the hold, so it sets most of a rollout's length; a check is one file test and one Prometheus query per node</td>
+<td>How often each node checks its sentinel and retries a blocked reboot</td>
 </tr>
 <tr>
-<td><code>drainTimeout</code></td>
-<td>Above the slowest successful drain, which is <code>drainGracePeriod</code> plus a CloudNativePG switchover; a drain that runs longer is blocked by a PodDisruptionBudget, usually Ceph's while another OSD is down, and is retried at the next check instead of holding the lock</td>
-</tr>
-<tr>
-<td><code>forceReboot: false</code></td>
-<td>A node that will not drain is a node worth looking at</td>
+<td><code>drainTimeout</code> and <code>forceReboot: false</code></td>
+<td>Allow a CloudNativePG switchover after <code>drainGracePeriod</code>; retry a failed drain instead of rebooting</td>
 </tr>
 <tr>
 <td><code>preferNoScheduleTaint</code></td>
@@ -2847,51 +2843,63 @@ Kured's default sentinel, on tmpfs so a reboot clears it.</p>
 <td><code>kubectl get node -o yaml</code> shows why a node is cordoned</td>
 </tr>
 <tr>
-<td><code>VeleroBackupInProgress</code> on the alert list</td>
-<td>Velero marks any backup it finds running at startup as Failed, and draining its node restarts it. The rule in <code>payload/platform/velero/application.yaml</code> compares attempts with outcomes per live Velero pod over a window longer than Velero's default limit on asynchronous operations; a backup that hangs drops out of the window, so it holds reboots for that long at most. A backup that starts in a Velero pod's first scrape interval has no zero sample to increase from and does not hold the gate. It routes to the <code>null</code> receiver because it fires every night</td>
+<td><code>VeleroBackupInProgress</code></td>
+<td>A restart fails running backups. The attempts/outcomes window in Velero's rule bounds the hold, and a backup in the first scrape interval may be missed</td>
 </tr>
 <tr>
 <td><code>alertFilterRegexp</code> with <code>alertFilterMatchOnly: true</code></td>
-<td>Kured asks Prometheus before taking a node down and refuses while any Ceph, etcd, node, API or OpenBao alert on the list fires. OpenBao unseals by hand, so a rollout waits for <code>make bao-unseal</code> after each node that held a pod; a second sealed pod loses the Raft quorum. This is why <a href="../../operations/nodes/#rebooting-a-node">Rebooting a node</a> has no Ceph check of its own: a second reboot during a backfill can take a placement group below its minimum replica count. Kured matches the alert name only, so Prometheus loads rules from <a href="../monitoring/#scrape-targets">platform namespaces only</a></td>
+<td>Only the listed firing names block. Keep <code>KuredMaintenanceNotReady</code> in that list</td>
 </tr>
 </tbody>
 </table>
-<div class="admonition note">
-<p class="admonition-title">The regex means the opposite of what it looks like</p>
-<p><code>alertFilterRegexp</code> normally lists alerts to <strong>ignore</strong>. With <code>alertFilterMatchOnly: true</code> these become the only alerts that block, because something is almost always firing in a homelab and blocking on any alert would mean never rebooting. An alert not on the list does not stop a reboot; read the flag twice before widening it. A name that no <code>PrometheusRule</code> defines blocks nothing and fails silently. Check every entry against the rules that exist, with the last command under <a href="#health-check">Health check</a>.</p>
-</div>
+<p>The local <code>maintenance-gate</code> sidecar adds <code>KuredMaintenanceNotReady</code> only to
+Kured's <code>ALERTS</code> query. Ordinary paging rules retain their delays. The query
+blocks on absent or stale readiness, including stopped rule evaluation;
+Kured blocks on query errors. <code>maintenance-rules.yaml</code> requires sustained:</p>
+<ul>
+<li>All expected etcd members scraped, with a leader they can see and exactly one reported leader.</li>
+<li>Ceph <code>HEALTH_OK</code> and all known pools' placement groups active and clean.</li>
+<li>All expected OpenBao replicas Ready and unsealed, plus an unsealed active scrape.</li>
+</ul>
+<p>Update the expected identities with changes to etcd membership or OpenBao
+replicas. Check <a href="../monitoring/#prometheus-placement-after-worker-loss">Prometheus placement</a>
+before rolling workers.</p>
 <h2 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">&para;</a></h2>
-<p>To stop Kured rebooting anything without uninstalling it, take its cluster
-lock by hand; it holds until the annotation is removed. Clearing the sentinel
-does not work, because <code>flatcar-reboot-sentinel.timer</code> in
-<code>ansible/templates/butane_node_config.yaml.j2</code> re-touches it while an update
-is staged, and a DaemonSet cannot be scaled.</p>
+<p>To pause reboots, take the free lock by hand; the Flatcar timer recreates
+cleared sentinels. Before releasing a real node's stuck lock, verify that
+its reboot and cordon state are resolved and the cluster has recovered.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kured<span class="w"> </span>annotate<span class="w"> </span>ds<span class="w"> </span>kured<span class="w"> </span>weave.works/kured-node-lock<span class="o">=</span><span class="s1">'{"nodeID":"manual"}'</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kured<span class="w"> </span>annotate<span class="w"> </span>ds<span class="w"> </span>kured<span class="w"> </span>weave.works/kured-node-lock-<span class="w">    </span><span class="c1"># release it</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kured<span class="w"> </span>annotate<span class="w"> </span>ds<span class="w"> </span>kured<span class="w"> </span>weave.works/kured-node-lock-<span class="w">    </span><span class="c1"># release the manual lock</span>
 </span></code></pre></div>
 <p>To reboot nodes on Kured's next pass:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>make<span class="w"> </span>reboot-all<span class="w"> </span><span class="nv">LIMIT</span><span class="o">=</span>&lt;node&gt;<span class="w">         </span><span class="c1"># no LIMIT: all nodes</span>
 </span></code></pre></div>
-<p><code>NodeRebootPending</code> in <code>payload/platform/monitoring/node-update-rules.yaml</code>
-fires when the sentinel outlasts the rule's <code>for</code>: a marker that old is a
-node blocked by the alert gate, not a queued one.</p>
+<p><code>NodeRebootPending</code> fires when a sentinel outlasts its rule's <code>for</code>.</p>
 <h2 id="health-check">Health check<a class="headerlink" href="#health-check" title="Permanent link">&para;</a></h2>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="c1"># Which nodes want a reboot: kured_reboot_required is the sentinel's presence, per node</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>monitoring<span class="w"> </span>port-forward<span class="w"> </span>svc/kube-prometheus-stack-prometheus<span class="w"> </span><span class="m">9090</span>:9090<span class="w"> </span><span class="p">&amp;</span>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>curl<span class="w"> </span>-s<span class="w"> </span>localhost:9090/api/v1/query<span class="w"> </span>--data-urlencode<span class="w"> </span><span class="s1">'query=kured_reboot_required == 1'</span><span class="w"> </span><span class="se">\</span>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">  </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span>-r<span class="w"> </span><span class="s1">'.data.result[].metric.node'</span>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>
-</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="c1"># Which node is being rebooted right now</span>
-</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>kubectl<span class="w"> </span>get<span class="w"> </span>nodes<span class="w"> </span>-o<span class="w"> </span>json<span class="w"> </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span>-r<span class="w"> </span><span class="s1">'.items[] | select(.metadata.annotations["weave.works/kured-reboot-in-progress"]) | .metadata.name'</span>
-</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>
-</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="c1"># Whether a node has staged anything</span>
-</span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>ssh<span class="w"> </span>core@&lt;node&gt;<span class="w"> </span><span class="s1">'ls -l /run/reboot-required; update_engine_client -status'</span>
-</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>
-</span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kured<span class="w"> </span>logs<span class="w"> </span>-l<span class="w"> </span>app.kubernetes.io/name<span class="o">=</span>kured<span class="w"> </span>--tail<span class="o">=</span><span class="m">50</span>
-</span><span id="__span-2-13"><a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a>
-</span><span id="__span-2-14"><a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a><span class="c1"># The alert names the gate may use: every entry in alertFilterRegexp must be here</span>
-</span><span id="__span-2-15"><a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a>kubectl<span class="w"> </span>get<span class="w"> </span>prometheusrule<span class="w"> </span>-A<span class="w"> </span>-o<span class="w"> </span>json<span class="w"> </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span>-r<span class="w"> </span><span class="s1">'.items[].spec.groups[].rules[] | select(.alert) | .alert'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>sort<span class="w"> </span>-u<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-E<span class="w"> </span><span class="s1">'Ceph|etcd|KubeNode|KubeAPI|OpenBao(Sealed|NoActiveNode)|VeleroBackupInProgress'</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kured<span class="w"> </span>get<span class="w"> </span>ds<span class="w"> </span>kured<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.metadata.annotations.weave\.works/kured-node-lock}'</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kured<span class="w"> </span>logs<span class="w"> </span>-l<span class="w"> </span>app.kubernetes.io/name<span class="o">=</span>kured<span class="w"> </span>-c<span class="w"> </span>kured<span class="w"> </span>--tail<span class="o">=</span><span class="m">50</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kured<span class="w"> </span>logs<span class="w"> </span>-l<span class="w"> </span>app.kubernetes.io/name<span class="o">=</span>kured<span class="w"> </span>-c<span class="w"> </span>maintenance-gate<span class="w"> </span>--tail<span class="o">=</span><span class="m">50</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>monitoring<span class="w"> </span>port-forward<span class="w"> </span>svc/kube-prometheus-stack-prometheus<span class="w"> </span><span class="m">9090</span>:9090
 </span></code></pre></div>
+<p>In Prometheus, query <code>kured_reboot_required == 1</code> for queued nodes,
+<code>kured:maintenance_check</code> for the failing component and
+<code>time() - timestamp(kured:maintenance_ready)</code> for the proof's age.
+A missing check means inspect scrape targets and the rule group, not assume
+health. A missing readiness sample with green checks means the recovery
+window is incomplete. For OpenBao, <a href="../../operations/nodes/#after-any-node-reboot-unseal-openbao">unseal after reboot</a>;
+for storage, check <code>ceph status</code>; for etcd, check every endpoint's health.</p>
+<p>Pause reboots during the gate rollout. Verify the DaemonSet has rolled
+and the rules are evaluating. Port-forward a new Kured pod on <code>9091</code> and
+query what Kured actually sees before releasing the manual lock:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>curl<span class="w"> </span>-fsS<span class="w"> </span>localhost:9091/api/v1/query<span class="w"> </span>--data-urlencode<span class="w"> </span><span class="s1">'query=ALERTS'</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span>-r<span class="w"> </span><span class="s1">'.data.result[] | select(.metric.alertstate=="firing") | .metric.alertname'</span>
+</span></code></pre></div>
+<p>In a controlled exercise, queue a second node while the first recovers.
+Verify that <code>KuredMaintenanceNotReady</code> (or an upstream query error) holds
+the second drain until telemetry and component health recover, then watch
+the next sentinel proceed. The proxy relies on exporters to report current
+state; a fresh scrape timestamp cannot detect an exporter silently replaying
+cached health.</p>
 
 
 
@@ -3008,7 +3016,7 @@ node blocked by the alert gate, not a queued one.</p>
       <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["content.action.copy","content.action.edit","content.action.view","content.code.copy","navigation.footer","navigation.indexes","navigation.instant","navigation.instant.prefetch","navigation.instant.progress","navigation.path","navigation.tabs","navigation.tabs.sticky","navigation.top","navigation.tracking","search.highlight","toc.follow"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.6e080b7b.min.js"></script>
+      <script src="../../assets/javascripts/bundle.40ef154a.min.js"></script>
       
       
         <script src="../../assets/javascripts/mermaid.min.js"></script>

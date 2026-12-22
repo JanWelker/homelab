@@ -32,7 +32,7 @@
       
       
       <link rel="icon" href="../../assets/images/logo.png">
-      <meta name="generator" content="zensical-0.1.6">
+      <meta name="generator" content="zensical-0.1.7">
     
     
       
@@ -43,7 +43,7 @@
       
         
       
-      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.66234c7e.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.eb881c21.min.css">
       
         
           
@@ -2920,9 +2920,10 @@ issuers do not set <code>hostedZoneID</code>. It lives in AWS, so a change is ap
 </span></code></pre></div>
 <p>List one <code>hostedzone/&lt;zone-id&gt;</code> ARN per zone a Certificate names.</p>
 <h3 id="issuer-scope">Issuer scope<a class="headerlink" href="#issuer-scope" title="Permanent link">&para;</a></h3>
-<p>Only Gateway and session names may use ClusterIssuers. Only cert-manager may
-create or change request, order and challenge specs before automatic
-approval; see <a href="../security-policies/#admission-policies">policies</a>.</p>
+<p>The <a href="../security-policies/#admission-policies">admission policies</a> scope
+ClusterIssuer certificates and intermediates. <code>approveSignerNames</code> grants
+auto-approval for both ACME signers and namespaced issuers, including
+<a href="../security-profiles-operator/">self-signed webhooks</a>.</p>
 <h3 id="pods-from-the-controllers">Pods from the controllers<a class="headerlink" href="#pods-from-the-controllers" title="Permanent link">&para;</a></h3>
 <p><code>controller-pod-limits</code> refuses cert-manager pods, which solve DNS-01 only,
 and CloudNativePG host access. Confining those to namespaces holding a
@@ -2936,8 +2937,8 @@ and CloudNativePG host access. Confining those to namespaces holding a
 <p>ESO creates the <code>route53-credentials</code> Secret within its <code>refreshInterval</code>, or
 <a href="../external-secrets/#adding-a-secret">immediately on request</a>.</p>
 <h2 id="health-check">Health check<a class="headerlink" href="#health-check" title="Permanent link">&para;</a></h2>
-<p>Work down the chain of custody; the answer is nearly always further back than
-the <code>Certificate</code>:</p>
+<p>For issuer changes, verify staging issuance and renewal through to
+<code>Ready=True</code> and a new certificate revision:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>kubectl<span class="w"> </span>describe<span class="w"> </span>certificate<span class="w"> </span>-n<span class="w"> </span>kube-system<span class="w"> </span>&lt;name&gt;
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>kubectl<span class="w"> </span>get<span class="w"> </span>certificaterequest,order,challenge<span class="w"> </span>-A
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>cert-manager<span class="w"> </span>logs<span class="w"> </span>deploy/cert-manager<span class="w"> </span>--tail<span class="o">=</span><span class="m">100</span>
@@ -3066,7 +3067,7 @@ _acme-challenge.&lt;host&gt;</code> settles which.</p>
       <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["content.action.copy","content.action.edit","content.action.view","content.code.copy","navigation.footer","navigation.indexes","navigation.instant","navigation.instant.prefetch","navigation.instant.progress","navigation.path","navigation.tabs","navigation.tabs.sticky","navigation.top","navigation.tracking","search.highlight","toc.follow"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.6e080b7b.min.js"></script>
+      <script src="../../assets/javascripts/bundle.40ef154a.min.js"></script>
       
       
         <script src="../../assets/javascripts/mermaid.min.js"></script>

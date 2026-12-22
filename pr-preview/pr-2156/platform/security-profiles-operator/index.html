@@ -32,7 +32,7 @@
       
       
       <link rel="icon" href="../../assets/images/logo.png">
-      <meta name="generator" content="zensical-0.1.6">
+      <meta name="generator" content="zensical-0.1.7">
     
     
       
@@ -43,7 +43,7 @@
       
         
       
-      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.66234c7e.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.eb881c21.min.css">
       
         
           
@@ -2952,12 +2952,10 @@ and <code>/etc/selinux</code>: <code>-n</code> builds without loading.</p>
 worker with <code>uv run ansible-playbook -i ansible/inventory.yaml ansible/playbooks/selinux-canary.yaml --limit &lt;worker&gt;</code>.
 Watch SSH, Cilium, CSI, pods and AVCs. Confirm automatic rollback after ten
 minutes with <code>getenforce</code>; <code>sudo setenforce 0</code> rolls back immediately.</p>
-<p>A profile is one entry in <code>profiles.yaml</code>, written from the denials Loki holds
-by the <code>selinux-denials</code> skill, which also says when <code>spc_t</code> or a host-path
-label needs no profile.</p>
 <ol>
-<li>Merge the profile and wait for <code>kubectl get selinuxprofile &lt;name&gt;</code> to show <code>Installed</code>.</li>
-<li>Then set <code>seLinuxOptions.type: &lt;name&gt;.process</code> on the pod, in a second merge: a pod whose type a node does not know cannot start, and a container with its own type gets its own level and loses the pod's volumes.</li>
+<li>Review Loki AVCs with <code>selinux-denials</code>. The operator rejects ARC's <code>mounton</code>, <code>relabelfrom</code> and <code>relabelto</code> despite successful dry runs.</li>
+<li>Merge <code>profiles.yaml</code>; verify <code>Installed</code> everywhere. <code>baseline</code> and <code>restricted</code> block custom types for ARC and Rex. Test kube-vip adoption: search cannot remove manifests.</li>
+<li>Merge <code>seLinuxOptions.type: &lt;name&gt;.process</code> pod-wide separately. Per-container levels can break shared volumes.</li>
 </ol>
 <h3 id="seccomp">Seccomp<a class="headerlink" href="#seccomp" title="Permanent link">&para;</a></h3>
 <p><code>runtime-default-log</code> in <code>seccomp-profiles.yaml</code> is the runtime's default
@@ -3132,7 +3130,7 @@ Authentik's server and worker and <a href="../logging/">Alloy</a> do.</p>
       <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["content.action.copy","content.action.edit","content.action.view","content.code.copy","navigation.footer","navigation.indexes","navigation.instant","navigation.instant.prefetch","navigation.instant.progress","navigation.path","navigation.tabs","navigation.tabs.sticky","navigation.top","navigation.tracking","search.highlight","toc.follow"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.6e080b7b.min.js"></script>
+      <script src="../../assets/javascripts/bundle.40ef154a.min.js"></script>
       
       
         <script src="../../assets/javascripts/mermaid.min.js"></script>
