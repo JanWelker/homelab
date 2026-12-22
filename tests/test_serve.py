@@ -3,6 +3,7 @@
 import http.client
 import json
 import logging
+import socket
 import threading
 
 import pytest
@@ -28,6 +29,7 @@ LABEL install
 
 ODIN_MENU = '01-fc-3f-db-0d-8f-5c'
 THOR_MENU = '01-ec-8e-b5-6e-16-e0'
+OLD_ODIN_MENU = '01-00-00-00-00-00-01'
 
 
 def ignition(unit_contents):
@@ -61,7 +63,7 @@ INVENTORY = """all:
         workers:
           hosts:
             thor:
-              ansible_host: 127.0.0.1
+              ansible_host: 10.0.0.12
             freya:
               ansible_host: 10.0.0.9
             nameless: {}
@@ -76,6 +78,7 @@ def pristine_module():
     for name, value in saved.items():
         setattr(serve, name, value)
     serve.hosts_by_ip.clear()
+    serve.menus_by_ip.clear()
     serve.roles_by_host.clear()
 
 
@@ -185,7 +188,7 @@ def test_configure_derives_every_path_from_root(checkout):
 
 def test_configure_reads_every_node_address_from_the_inventory(checkout):
     """Hosts at any depth of the group tree; one without ansible_host is left out."""
-    assert serve.NODE_ADDRESSES == {'odin': '127.0.0.1', 'thor': '127.0.0.1', 'freya': '10.0.0.9'}
+    assert serve.NODE_ADDRESSES == {'odin': '127.0.0.1', 'thor': '10.0.0.12', 'freya': '10.0.0.9'}
 
 
 def test_configure_defaults_the_bind_address_to_the_inventory(checkout):
@@ -316,21 +319,21 @@ def test_pxe_menus_is_empty_without_a_menu_directory(tmp_path):
 def test_switch_to_local_boot_rewrites_only_the_default_line(checkout):
     """Disarming keeps the install label so make reinstall can arm it again."""
     pxe = checkout / 'output' / 'tftp' / 'pxelinux.cfg'
-    assert serve.switch_to_local_boot('odin') is True
+    assert serve.switch_to_local_boot(ODIN_MENU, 'odin') is True
     assert (pxe / ODIN_MENU).read_text(encoding='utf-8') == MENU.format(
         default='localboot', host='odin'
     )
-    assert serve.armed_hosts() == []
+    assert serve.armed_menus(serve.pxe_menus()) == []
 
 
 def test_switch_to_local_boot_leaves_a_safe_or_unknown_menu_alone(checkout):
-    """False means nothing was armed, whether the host is on disk or not."""
     pxe = checkout / 'output' / 'tftp' / 'pxelinux.cfg'
     before = (pxe / THOR_MENU).read_text(encoding='utf-8')
-    assert serve.switch_to_local_boot('thor') is False
-    assert serve.switch_to_local_boot('loki') is False
+    assert serve.switch_to_local_boot(THOR_MENU, 'thor') is False
+    with pytest.raises(ValueError, match='menu owner'):
+        serve.switch_to_local_boot(ODIN_MENU, 'loki')
     assert (pxe / THOR_MENU).read_text(encoding='utf-8') == before
-    assert serve.armed_hosts() == ['odin']
+    assert serve.armed_menus(serve.pxe_menus()) == [('odin', ODIN_MENU)]
 
 
 # --- narration -------------------------------------------------------------
@@ -411,9 +414,9 @@ def test_announce_tftp_ties_the_client_to_its_menu(checkout, caplog):
     """A menu request is where the server first learns which node an IP is."""
     caplog.set_level(logging.INFO, logger='bootserver')
     pxe = checkout / 'output' / 'tftp' / 'pxelinux.cfg'
-    serve.announce_tftp('10.0.0.11', str(pxe / ODIN_MENU))
+    serve.announce_tftp('127.0.0.1', str(pxe / ODIN_MENU))
     serve.announce_tftp('10.0.0.12', str(pxe / THOR_MENU))
-    assert serve.hosts_by_ip == {'10.0.0.11': 'odin', '10.0.0.12': 'thor'}
+    assert serve.hosts_by_ip == {'127.0.0.1': 'odin', '10.0.0.12': 'thor'}
     assert [r.getMessage() for r in caplog.records] == [
         'collecting its boot menu -- armed, so it will install',
         'collecting its boot menu -- booting from its local disk',
@@ -501,13 +504,14 @@ def web(checkout, monkeypatch):
 
 def fetch(server, path):
     """GET a raw path, unnormalised, the way a hostile client would send it."""
-    connection = http.client.HTTPConnection(*server.server_address, timeout=5)
-    try:
-        connection.request('GET', path)
-        response = connection.getresponse()
-        return response.status, response.read()
-    finally:
-        connection.close()
+    with socket.create_connection(server.server_address, timeout=5) as connection:
+        connection.sendall(f'GET {path} HTTP/1.0\r\n\r\n'.encode())
+        with http.client.HTTPResponse(connection) as response:
+            response.begin()
+            body = response.read()
+            # The server closes the connection after any post-transfer menu update.
+            assert connection.recv(1) == b''
+            return response.status, body
 
 
 def test_bind_http_binds_the_boot_address_only(web):
@@ -533,9 +537,9 @@ def test_http_refuses_a_directory_listing(web, path):
 
 def test_http_serves_a_file_by_name(web):
     """The refusals above leave the one thing a node asks for."""
-    status, body = fetch(web, '/ignition-thor.json')
+    status, body = fetch(web, '/ignition-odin.json')
     assert status == 200
-    assert b'kubeadm join' in body
+    assert b'kubeadm init' in body
 
 
 @pytest.mark.parametrize(
@@ -602,7 +606,7 @@ def test_http_still_gives_the_installer_config_to_anyone(web):
 
 
 def test_http_serves_a_node_its_own_config(web):
-    """thor sits at 127.0.0.1 here, so the same client is thor and gets its file."""
+    """Odin sits at 127.0.0.1 here, so the client gets its own file."""
     status, body = fetch(web, '/ignition-odin.json')
     assert status == 200
     assert b'kubeadm init' in body
@@ -612,3 +616,78 @@ def test_http_serves_a_node_its_own_config(web):
 def test_http_handler_times_out_a_stalled_client():
     """A bounded read keeps one silent connection from holding a thread for ever."""
     assert 0 < serve.BootHandler.timeout <= 120
+
+
+@pytest.mark.parametrize(
+    'old_and_new_order',
+    [(OLD_ODIN_MENU, ODIN_MENU), (ODIN_MENU, OLD_ODIN_MENU)],
+    ids=['old-first', 'replacement-first'],
+)
+def test_replacement_reboots_from_its_own_menu(checkout, tftp, web, monkeypatch, old_and_new_order):
+    pxe = checkout / 'output' / 'tftp' / 'pxelinux.cfg'
+    (pxe / OLD_ODIN_MENU).write_text(MENU.format(default='localboot', host='odin'))
+    (pxe / THOR_MENU).write_text(MENU.format(default='install', host='thor'))
+    (checkout / 'output' / 'http' / serve.OS_IMAGE).write_bytes(b'test image')
+    listdir = serve.os.listdir
+    monkeypatch.setattr(
+        serve.os,
+        'listdir',
+        lambda path: [*old_and_new_order, THOR_MENU] if path == str(pxe) else listdir(path),
+    )
+
+    client = tftpy.TftpClient('127.0.0.1', tftp.listenport)
+    fetched = checkout / 'fetched'
+    client.download(f'pxelinux.cfg/{ODIN_MENU}', str(fetched), timeout=2, retries=0)
+    assert fetched.read_text().startswith('DEFAULT install\n')
+    assert fetch(web, f'/{serve.OS_IMAGE}') == (200, b'test image')
+    client.download(f'pxelinux.cfg/{ODIN_MENU}', str(fetched), timeout=2, retries=0)
+    assert fetched.read_text().startswith('DEFAULT localboot\n')
+    assert serve.pxe_default(pxe / OLD_ODIN_MENU) == 'localboot'
+    assert serve.pxe_default(pxe / THOR_MENU) == 'install'
+
+
+@pytest.mark.parametrize('ambiguous', [False, True])
+def test_image_without_a_matching_menu_leaves_armed_nodes_alone(checkout, web, caplog, ambiguous):
+    pxe = checkout / 'output' / 'tftp' / 'pxelinux.cfg'
+    (checkout / 'output' / 'http' / serve.OS_IMAGE).write_bytes(b'test image')
+    if ambiguous:
+        serve.NODE_ADDRESSES['thor'] = '127.0.0.1'
+        serve.announce_tftp('127.0.0.1', str(pxe / ODIN_MENU))
+    assert fetch(web, '/ignition-odin.json')[0] == 200
+    assert fetch(web, f'/{serve.OS_IMAGE}')[0] == 200
+    assert 'without an unambiguous PXE menu' in caplog.text
+    assert serve.pxe_default(pxe / ODIN_MENU) == 'install'
+
+
+def test_interrupted_image_transfer_leaves_menu_armed(checkout, web, monkeypatch, caplog):
+    pxe = checkout / 'output' / 'tftp' / 'pxelinux.cfg'
+    serve.announce_tftp('127.0.0.1', str(pxe / ODIN_MENU))
+    (checkout / 'output' / 'http' / serve.OS_IMAGE).write_bytes(b'test image')
+
+    def interrupted_copy(_handler, source, destination):
+        destination.write(source.read(1))
+        raise ConnectionResetError('client disconnected')
+
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(serve.BootHandler, 'copyfile', interrupted_copy)
+        with pytest.raises(http.client.IncompleteRead):
+            fetch(web, f'/{serve.OS_IMAGE}')
+    assert serve.pxe_default(pxe / ODIN_MENU) == 'install'
+    caplog.set_level(logging.INFO, logger='bootserver')
+    assert fetch(web, f'/{serve.OS_IMAGE}')[0] == 200
+    assert 'switched to local boot' in caplog.text
+    assert serve.pxe_default(pxe / ODIN_MENU) == 'localboot'
+
+
+def test_failed_disarm_names_the_exact_menu(checkout, web, monkeypatch, caplog):
+    pxe = checkout / 'output' / 'tftp' / 'pxelinux.cfg'
+    serve.announce_tftp('127.0.0.1', str(pxe / ODIN_MENU))
+    (checkout / 'output' / 'http' / serve.OS_IMAGE).write_bytes(b'test image')
+
+    def failed_replace(*_args):
+        raise PermissionError('read-only menu directory')
+
+    monkeypatch.setattr(serve.os, 'replace', failed_replace)
+    assert fetch(web, f'/{serve.OS_IMAGE}')[0] == 200
+    assert f'could not disarm odin ({ODIN_MENU})' in caplog.text
+    assert serve.pxe_default(pxe / ODIN_MENU) == 'install'
