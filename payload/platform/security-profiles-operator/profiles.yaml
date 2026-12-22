@@ -69,30 +69,3 @@ spec:
   allow:
     "@self":
       netlink_tcpdiag_socket: [nlmsg_read]
----
-# Only for ARC build jobs. Buildah re-execs in a user namespace; keep its
-# capabilities there. cp and mv preserve labels while staging runner files.
-apiVersion: security-profiles-operator.x-k8s.io/v1
-kind: SelinuxProfile
-metadata:
-  name: arc-buildah
-spec:
-  inherit:
-    - kind: System
-      name: container
-  allow:
-    "@self":
-      user_namespace: [create]
-      cap_userns: [fsetid, setpcap, sys_admin, sys_chroot]
-    fs_t:
-      filesystem: [mount, unmount]
-    container_file_t:
-      dir: [mounton, relabelfrom, relabelto]
-      lnk_file: [relabelfrom, relabelto]
-      filesystem: [remount, unmount]
-    container_tmpfs_t:
-      file: [execute_no_trans]
-    cgroup_t:
-      dir: [mounton]
-    sysfs_t:
-      dir: [mounton]
