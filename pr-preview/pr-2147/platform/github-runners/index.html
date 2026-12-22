@@ -32,7 +32,7 @@
       
       
       <link rel="icon" href="../../assets/images/logo.png">
-      <meta name="generator" content="zensical-0.1.6">
+      <meta name="generator" content="zensical-0.1.7">
     
     
       
@@ -43,7 +43,7 @@
       
         
       
-      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.66234c7e.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.eb881c21.min.css">
       
         
           
@@ -2896,11 +2896,11 @@ stay on GitHub.</p>
 <tbody>
 <tr>
 <td>Scale sets</td>
-<td><code>homelab</code> and <code>homelab-wait</code> (<code>AutoscalingRunnerSet</code>), Helm releases <code>shotapp</code> and <code>shotapp-wait</code></td>
+<td><code>homelab</code>, <code>homelab-wait</code> and <code>homelab-buildah</code></td>
 </tr>
 <tr>
 <td>Workflow label</td>
-<td><code>runs-on: homelab</code></td>
+<td><code>homelab</code> normally; <code>ARC_BUILDAH_ENABLED=true</code> routes image jobs to <code>homelab-buildah</code></td>
 </tr>
 <tr>
 <td>Depends on</td>
@@ -2916,11 +2916,11 @@ stay on GitHub.</p>
 </tr>
 <tr>
 <td>Namespaces</td>
-<td><code>arc-systems</code> for the controller and the listeners, <code>arc-runners</code> for the runner pods, <code>arc-jobs</code> for the job pods the container hook starts</td>
+<td><code>arc-systems</code> controller/listeners, <code>arc-runners</code> runners, <code>arc-jobs</code> ordinary jobs, <code>arc-builds</code> images</td>
 </tr>
 <tr>
 <td>Files</td>
-<td><a href="https://github.com/JanWelker/homelab/tree/main/payload/platform/arc-controller"><code>payload/platform/arc-controller/</code></a>, <a href="https://github.com/JanWelker/homelab/tree/main/payload/platform/arc-runners"><code>payload/platform/arc-runners/</code></a>, and the three namespaces' files under <code>payload/platform/security/</code></td>
+<td><a href="https://github.com/JanWelker/homelab/tree/main/payload/platform/arc-controller"><code>payload/platform/arc-controller/</code></a>, <a href="https://github.com/JanWelker/homelab/tree/main/payload/platform/arc-runners"><code>payload/platform/arc-runners/</code></a>, <code>payload/platform/security/</code></td>
 </tr>
 </tbody>
 </table>
@@ -2955,11 +2955,11 @@ stay on GitHub.</p>
 </tr>
 <tr>
 <td><code>containerMode: kubernetes-novolume</code></td>
-<td>A job with <code>services:</code> or <code>container:</code> gets its own pod, started by the container hook through the API server. No privileged Docker daemon and no PVC per job. Where that pod runs, and with which token: <a href="#job-pods">Job pods</a></td>
+<td>The hook creates <a href="#job-pods">job pods</a> without Docker or PVCs</td>
 </tr>
 <tr>
-<td><code>ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER: "false"</code></td>
-<td>A job without <code>container:</code> runs in the runner pod itself, as on a hosted runner</td>
+<td><code>ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER</code></td>
+<td>The builder requires a job container; the ordinary set also runs steps directly</td>
 </tr>
 <tr>
 <td><code>arc-runners</code> and <code>arc-jobs</code> enforce <code>baseline</code></td>
@@ -3021,10 +3021,12 @@ configuration.</p>
 </tr>
 </tbody>
 </table>
-<p>Jobs can read their peers' pods and Secrets; separate trust levels by scale
-set, namespace and Role. Before budget changes, run concurrent builds with
-services and cleanup overlap. Compare <code>kubectl -n arc-jobs describe quota</code>
-with measured node scratch use: the quota counts requests, not bytes written.</p>
+<p>Shared jobs can access peers' pods and Secrets. <code>arc-builds</code> admits one
+Buildah job from <code>arc-image-builder</code> with runner initialization, scratch
+volumes and public HTTPS. Its Role excludes <code>arc-jobs</code>. Baseline blocks
+custom SELinux types. Repository scope permits multiple workflows.</p>
+<p>Before changing budgets compare quota requests with actual scratch use
+during concurrent jobs, service startup and cleanup.</p>
 <h3 id="controller">Controller<a class="headerlink" href="#controller" title="Permanent link">&para;</a></h3>
 <p>The <code>arc-controller</code> values:</p>
 <table>
@@ -3061,7 +3063,7 @@ namespace, instead of the pod's <code>arc-systems</code>.</p>
 panels read the scale set from the listener pod's name, as the job metrics lack it. Upstream's sample dashboard is not vendored: it
 filters on a scale set label this version does not export.</p>
 <h3 id="network-policy">Network policy<a class="headerlink" href="#network-policy" title="Permanent link">&para;</a></h3>
-<p>Every rule in <code>arc-runners.yaml</code> and <code>arc-jobs.yaml</code> under
+<p>Runner rules in <code>arc-runners.yaml</code>, <code>arc-builds.yaml</code> and <code>arc-jobs.yaml</code> under
 <code>payload/platform/security/network-policies/</code>. Unlike other namespaces,
 egress is every public address, not a list of names.</p>
 <table>
@@ -3153,9 +3155,7 @@ no language toolchains. A job installs what it needs, pinned, or uses a
 <li>In <code>job-pods-rbac.yaml</code>, a ServiceAccount, Role and binding for the set's
    hook, or <code>homelab-runner</code> again when the jobs share its trust level, see
    <a href="#job-pods">Job pods</a>.</li>
-<li>In <code>payload/platform/security/network-policies/arc-runners.yaml</code>, the
-   <code>container-hook</code> policy selects <code>actions.github.com/scale-set-name</code>
-   <code>homelab</code> only; a set that runs a hook needs the same rule for its name.</li>
+<li>Add the set to <code>container-hook</code> in <code>payload/platform/security/network-policies/arc-runners.yaml</code> only if it needs API access.</li>
 <li>A repository that runs <code>ci-ok</code> needs a <code>-wait</code> twin of the set, like
    <code>homelab-wait</code>, for the reason in <a href="#configuration">Configuration</a>.</li>
 <li>Workflows opt in with <code>runs-on: &lt;runnerScaleSetName&gt;</code>.</li>
@@ -3297,7 +3297,7 @@ means the listener is not getting it; its log and the controller's say why.</p>
       <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["content.action.copy","content.action.edit","content.action.view","content.code.copy","navigation.footer","navigation.indexes","navigation.instant","navigation.instant.prefetch","navigation.instant.progress","navigation.path","navigation.tabs","navigation.tabs.sticky","navigation.top","navigation.tracking","search.highlight","toc.follow"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.6e080b7b.min.js"></script>
+      <script src="../../assets/javascripts/bundle.40ef154a.min.js"></script>
       
       
         <script src="../../assets/javascripts/mermaid.min.js"></script>
