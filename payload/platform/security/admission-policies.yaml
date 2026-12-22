@@ -345,7 +345,7 @@ spec:
   policyName: namespace-name-guard
   validationActions: ["Deny"]
 ---
-# Only an offline build probe is permitted in this first stage.
+# Only the runner hook may create a Buildah job and stage its runner tools.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -371,7 +371,15 @@ spec:
         object.spec.serviceAccountName == 'default' &&
         object.spec.?automountServiceAccountToken.orValue(true) == false &&
         object.spec.?volumes.orValue([]).all(v, has(v.emptyDir)) &&
-        object.spec.?initContainers.orValue([]).size() == 0 &&
+        object.spec.?initContainers.orValue([]).size() == 1 &&
+        object.spec.initContainers.all(c,
+          c.name == 'fs-init' &&
+          c.image.matches('^ghcr[.]io/actions/actions-runner:[a-zA-Z0-9_.-]+@sha256:[0-9a-f]{64}$') &&
+          c.securityContext.runAsUser == 1001 &&
+          !c.securityContext.?seLinuxOptions.hasValue() &&
+          c.?envFrom.orValue([]).size() == 0 &&
+          c.?env.orValue([]).size() == 0) &&
+        !object.spec.?securityContext.?seLinuxOptions.hasValue() &&
         object.spec.?ephemeralContainers.orValue([]).size() == 0 &&
         object.spec.containers.size() == 1 &&
         object.spec.containers.all(c,
@@ -381,7 +389,7 @@ spec:
           !c.?securityContext.?seLinuxOptions.hasValue() &&
           c.?envFrom.orValue([]).size() == 0 &&
           c.?env.orValue([]).all(e, !has(e.valueFrom)))
-      message: Require one digest-pinned Buildah container with ARC seccomp, no token, literal env and scratch volumes only.
+      message: Require pinned runner fs-init and Buildah, ARC seccomp, no token, literal env and scratch volumes only.
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

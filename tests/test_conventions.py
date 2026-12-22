@@ -290,31 +290,41 @@ def test_every_namespace_with_pods_has_its_deny_pair(rendered):
     )
 
 
-def test_arc_builds_stays_isolated_until_activation(rendered):
+def test_arc_builds_stays_isolated(rendered):
     namespaces = {obj['metadata']['name']: obj for _, obj in objects(rendered, 'Namespace')}
     for name in ('arc-jobs', 'arc-builds'):
         assert (
             namespaces[name]['metadata']['labels']['pod-security.kubernetes.io/enforce']
             == 'baseline'
         )
-    for _, binding in objects(rendered, 'RoleBinding', 'ClusterRoleBinding'):
-        assert binding['metadata'].get('namespace') != 'arc-builds'
-        assert not any(
-            subject.get('name') == 'arc-image-builder' for subject in binding.get('subjects') or []
-        )
+    bindings = [
+        obj
+        for _, obj in objects(rendered, 'RoleBinding', 'ClusterRoleBinding')
+        if obj['metadata'].get('namespace') == 'arc-builds'
+        or any(s.get('name') == 'arc-image-builder' for s in obj.get('subjects') or [])
+    ]
+    (binding,) = bindings
+    assert binding['metadata']['namespace'] == 'arc-builds'
+    assert binding['roleRef']['kind'] == 'Role'
+    assert binding['roleRef']['name'] == 'arc-image-builder'
+    assert binding['subjects'] == [
+        {'kind': 'ServiceAccount', 'name': 'arc-image-builder', 'namespace': 'arc-runners'}
+    ]
     policies = {
         obj['metadata']['name']: obj['spec']
         for _, obj in objects(rendered, 'CiliumNetworkPolicy')
         if obj['metadata'].get('namespace') == 'arc-builds'
     }
-    assert policies['default-ingress'] == {
-        'endpointSelector': {},
-        'ingressDeny': [{'fromEntities': ['all']}],
-    }
-    assert policies['default-egress'] == {
-        'endpointSelector': {},
-        'egressDeny': [{'toEntities': ['all']}],
-    }
+    assert policies['default-ingress']['ingressDeny'] == [{'fromEntities': ['all']}]
+    (egress,) = policies['default-egress']['egress']
+    assert egress['toPorts'] == [{'ports': [{'port': '443', 'protocol': 'TCP'}]}]
+    assert {
+        '10.0.0.0/8',
+        '172.16.0.0/12',
+        '192.168.0.0/16',
+        '169.254.0.0/16',
+        '100.64.0.0/10',
+    } <= set(egress['toCIDRSet'][0]['except'])
     guards = {
         obj['kind']: obj['spec']
         for _, obj in objects(

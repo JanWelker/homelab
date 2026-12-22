@@ -54,12 +54,13 @@ metadata:
   namespace: arc-runners
 spec:
   description: >-
-    The homelab runners reach the API server for the container hook, which
-    starts the job pod in arc-jobs and execs every step into it. The
+    Both container hooks reach the API to start and exec into their own job pods. The
     homelab-wait runners run no hook and get no API access.
   endpointSelector:
-    matchLabels:
-      actions.github.com/scale-set-name: homelab
+    matchExpressions:
+      - key: actions.github.com/scale-set-name
+        operator: In
+        values: [homelab, homelab-buildah]
   egress:
     - toEntities:
         - kube-apiserver
