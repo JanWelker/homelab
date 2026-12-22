@@ -44,7 +44,7 @@ The chart's own ServiceAccount for `kubernetes-novolume` may read every Secret i
 | Hook template `job-pod-template.yaml` | The kubelet's `RuntimeDefault` refuses buildah its user namespace and `baseline` forbids `Unconfined`, so the job container runs the [`arc-jobs` profile](<https://homelab.wlkr.ch/platform/security-profiles-operator/index.md#seccomp>) |
 | A sized `emptyDir` at `/var/lib/containers`, an `ephemeral-storage` request | buildah's vfs store, otherwise an image `VOLUME` the kubelet ignores, filled nodes to `DiskPressure` |
 
-Shared jobs can access each other's pods and Secrets. `arc-builds` stages offline probes only: baseline admission, no network, unbound `arc-image-builder`. Before registration restrict the runner group to trusted workflows, require job containers, verify hook initialization and isolate exec rights. Baseline blocks custom SELinux types; Tetragon blocks user namespaces here.
+Shared jobs can access each other's pods and Secrets. `arc-builds` admits one Buildah job from `arc-image-builder` with runner initialization, scratch volumes and public HTTPS. Its Role excludes `arc-jobs`. Baseline still blocks custom SELinux types. Repository scope does not restrict workflow selection.
 
 ### Controller
 
@@ -117,7 +117,7 @@ The runner image is GitHub's minimal [`actions-runner`](<https://github.com/acti
 1. Install the [GitHub App](<#github-app>) on the repository.
 2. In `payload/platform/arc-runners/application.yaml`, copy a chart source with its own `helm.releaseName`, `githubConfigUrl` and `runnerScaleSetName`; a set that runs job pods keeps `containerMode`, `serviceAccountName` and `ACTIONS_RUNNER_KUBERNETES_NAMESPACE`.
 3. In `job-pods-rbac.yaml`, a ServiceAccount, Role and binding for the set's hook, or `homelab-runner` again when the jobs share its trust level, see [Job pods](<#job-pods>).
-4. In `payload/platform/security/network-policies/arc-runners.yaml`, the `container-hook` policy selects `actions.github.com/scale-set-name` `homelab` only; a set that runs a hook needs the same rule for its name.
+4. Add the set to `container-hook` in `payload/platform/security/network-policies/arc-runners.yaml` only if it needs API access.
 5. A repository that runs `ci-ok` needs a `-wait` twin of the set, like `homelab-wait`, for the reason in [Configuration](<#configuration>).
 6. Workflows opt in with `runs-on: <runnerScaleSetName>`.
 

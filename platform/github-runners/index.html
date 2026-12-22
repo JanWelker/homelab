@@ -3022,11 +3022,10 @@ and a step without <code>container:</code> runs in the runner pod with that toke
 </tr>
 </tbody>
 </table>
-<p>Shared jobs can access each other's pods and Secrets. <code>arc-builds</code> stages
-offline probes only: baseline admission, no network, unbound <code>arc-image-builder</code>.
-Before registration restrict the runner group to trusted workflows, require job
-containers, verify hook initialization and isolate exec rights. Baseline blocks
-custom SELinux types; Tetragon blocks user namespaces here.</p>
+<p>Shared jobs can access each other's pods and Secrets. <code>arc-builds</code> admits
+one Buildah job from <code>arc-image-builder</code> with runner initialization, scratch
+volumes and public HTTPS. Its Role excludes <code>arc-jobs</code>. Baseline still
+blocks custom SELinux types. Repository scope does not restrict workflow selection.</p>
 <h3 id="controller">Controller<a class="headerlink" href="#controller" title="Permanent link">&para;</a></h3>
 <p>The <code>arc-controller</code> values:</p>
 <table>
@@ -3155,9 +3154,7 @@ no language toolchains. A job installs what it needs, pinned, or uses a
 <li>In <code>job-pods-rbac.yaml</code>, a ServiceAccount, Role and binding for the set's
    hook, or <code>homelab-runner</code> again when the jobs share its trust level, see
    <a href="#job-pods">Job pods</a>.</li>
-<li>In <code>payload/platform/security/network-policies/arc-runners.yaml</code>, the
-   <code>container-hook</code> policy selects <code>actions.github.com/scale-set-name</code>
-   <code>homelab</code> only; a set that runs a hook needs the same rule for its name.</li>
+<li>Add the set to <code>container-hook</code> in <code>payload/platform/security/network-policies/arc-runners.yaml</code> only if it needs API access.</li>
 <li>A repository that runs <code>ci-ok</code> needs a <code>-wait</code> twin of the set, like
    <code>homelab-wait</code>, for the reason in <a href="#configuration">Configuration</a>.</li>
 <li>Workflows opt in with <code>runs-on: &lt;runnerScaleSetName&gt;</code>.</li>
