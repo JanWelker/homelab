@@ -5,6 +5,7 @@ metadata:
   name: default-ingress
   namespace: arc-builds
 spec:
+  description: Build jobs serve no incoming connections.
   endpointSelector: {}
   ingressDeny:
     - fromEntities: [all]
@@ -15,6 +16,19 @@ metadata:
   name: default-egress
   namespace: arc-builds
 spec:
+  description: Checkout, dependency downloads, base images and registry pushes over public HTTPS.
   endpointSelector: {}
-  egressDeny:
-    - toEntities: [all]
+  egress:
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
+            - 100.64.0.0/10
+            - 169.254.0.0/16
+            - 127.0.0.0/8
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
