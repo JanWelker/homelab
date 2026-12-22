@@ -70,6 +70,24 @@ worker's enforcing mode independently before and after the run, and match
 the logged process context to the AVCs. A successful smoke build still
 needs the real no-push workflow to cover runner setup and file staging.
 
+### ARC review fixtures
+
+Keep `arc-guard.yaml` and `arc-domain.yaml` outside `payload/` during review.
+The worker trial in [#1696](https://github.com/JanWelker/homelab/issues/1696)
+reached only user-namespace creation. The sysctl read followed that failure.
+Do not grant mounts or relabelling from permissive logs alone.
+
+1. Isolate trusted builds from the shared `homelab-runner` identity and its
+   pod exec rights. The proposed `arc-image-builder` identity does not exist.
+   A workflow selecting a runner label alone is insufficient authorization.
+2. Keep baseline admission. It currently rejects custom types even for the
+   proposed identity. Resolve this before activation; the guard only denies.
+3. In isolation, test the guard first: reject shared creators, other
+   namespaces, container overrides, image changes and ephemeral injection.
+   Check ordinary pods and metadata-only updates still work.
+4. Only after those checks, stage the profile separately, verify Installed,
+   then repeat the bounded test. Keep the operator denylist intact.
+
 Compare the same workload and paths after sync, including a startup. With
 operator approval use the bounded one-worker canary in
 `docs/platform/security-profiles-operator.md#usage`. Watch SSH, Cilium, CSI,
