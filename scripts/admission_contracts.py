@@ -107,6 +107,39 @@ def issuer_contracts(check):
     )
 
 
+def startup_contracts(check):
+    # Only run in the disposable cluster: the negative case attempts a real create.
+    probe = resource(
+        'cert-manager.io/v1',
+        'CertificateRequest',
+        {'request': 'Y29udHJhY3Q=', 'issuerRef': {'name': 'probe'}},
+        namespace='cert-manager',
+        name='cmapichecker-valid-contract',
+    )
+    for dry_run in (True, False):
+        args = ['create', '-f', '-']
+        if dry_run:
+            args.append('--dry-run=server')
+        result = check.cluster.run(
+            args,
+            stdin=yaml.safe_dump(probe),
+            service_account=('cert-manager', 'cert-manager-startupapicheck'),
+        )
+        passed = (
+            result.returncode == 0
+            if dry_run
+            else (
+                result.returncode != 0
+                and "ValidatingAdmissionPolicy 'certificate-request-scope'" in result.stderr
+                and 'denied request' in result.stderr
+            )
+        )
+        label = f'startup API check dry-run={dry_run}'
+        if not passed:
+            check.problems.append(f'{label}: {result.stderr or "unexpected admission"}')
+        print(f'{label}: {"pass" if passed else "fail"}')
+
+
 def issuance_contracts(check):
     # The API server validates the CRD shape; the cert-manager webhook/controller
     # is not installed in this suite, so the CSR field only needs to be base64.
@@ -337,6 +370,10 @@ def check_contracts(cluster, apps):
         obj
         for obj in apps.get('cert-manager', [])
         if obj['kind'] in {'ClusterRole', 'ClusterRoleBinding'}
+        or (
+            obj['kind'] in {'Role', 'RoleBinding'}
+            and obj['metadata']['name'] == 'cert-manager-startupapicheck:create-cert'
+        )
     ]
     if not rbac:
         return ['the full platform render must include cert-manager RBAC']
@@ -346,6 +383,7 @@ def check_contracts(cluster, apps):
     cluster.must(['create', 'namespace', NAMESPACE])
     check = Contracts(cluster)
     issuer_contracts(check)
+    startup_contracts(check)
     issuance_contracts(check)
     approval_contracts(check)
     workload_contracts(check)
