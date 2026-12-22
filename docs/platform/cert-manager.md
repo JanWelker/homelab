@@ -76,9 +76,10 @@ List one `hostedzone/<zone-id>` ARN per zone a Certificate names.
 
 ### Issuer scope
 
-Only Gateway and session names may use ClusterIssuers. Only cert-manager may
-create or change request, order and challenge specs before automatic
-approval; see [policies](security-policies.md#admission-policies).
+The [admission policies](security-policies.md#admission-policies) scope
+ClusterIssuer certificates and intermediates. `approveSignerNames` grants
+auto-approval for both ACME signers and namespaced issuers, including
+[self-signed webhooks](security-profiles-operator.md).
 
 ### Pods from the controllers
 
@@ -101,8 +102,8 @@ ESO creates the `route53-credentials` Secret within its `refreshInterval`, or
 
 ## Health check
 
-Work down the chain of custody; the answer is nearly always further back than
-the `Certificate`:
+For issuer changes, verify staging issuance and renewal through to
+`Ready=True` and a new certificate revision:
 
 ```bash
 kubectl describe certificate -n kube-system <name>
