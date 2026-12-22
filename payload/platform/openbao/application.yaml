@@ -7,8 +7,6 @@ metadata:
   annotations:
     argocd.argoproj.io/manifest-generate-paths: .
     link.argocd.argoproj.io/external-link: https://vault.infra.k8s.wlkr.ch
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
 spec:
   project: infra
   sources:
@@ -52,6 +50,8 @@ spec:
                           value: "strict-origin-when-cross-origin"
             # Keep uid/gid: this block replaces the chart's. See openbao docs.
             statefulSet:
+              annotations:
+                argocd.argoproj.io/sync-options: Prune=false,Delete=false
               securityContext:
                 pod:
                   runAsNonRoot: true
@@ -130,6 +130,9 @@ spec:
               size: 10Gi
               storageClass: rook-ceph-block
               accessMode: ReadWriteOnce
+            persistentVolumeClaimRetentionPolicy:
+              whenDeleted: Retain
+              whenScaled: Retain
             auditStorage:
               enabled: true
               size: 10Gi

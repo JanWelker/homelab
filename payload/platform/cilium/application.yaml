@@ -8,8 +8,6 @@ metadata:
     argocd.argoproj.io/manifest-generate-paths: .
     link.argocd.argoproj.io/external-link: https://hubble.infra.k8s.wlkr.ch
     argocd-diff-preview/ignore: "true"
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
 spec:
   project: infra
   sources:

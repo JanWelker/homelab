@@ -1,4 +1,4 @@
-.PHONY: help setup artifacts download config ignition-check serve clean clean-artifacts kubeconfig check-context untaint taint fonts fonts-check mermaid mermaid-check bootstrap install-cilium install-argo bootstrap-apps storage-check reinstall reinstall-cancel reprovision node-drift reboot-all kube-upgrade kube-certs uptime os-release bao-init bao-unseal bao-policies bao-secrets bao-rotate-root claude-session-pat
+.PHONY: help setup artifacts download config ignition-check serve clean clean-artifacts kubeconfig check-context untaint taint fonts fonts-check mermaid mermaid-check bootstrap seed-priority-classes install-cilium install-argo bootstrap-apps storage-check reinstall reinstall-cancel reprovision node-drift reboot-all kube-upgrade kube-certs uptime os-release bao-init bao-unseal bao-policies bao-secrets bao-rotate-root claude-session-pat
 
 # Every target that touches the cluster reads the kubeconfig make kubeconfig
 # wrote, so a bootstrap never lands in whatever ~/.kube/config points at.
@@ -75,12 +75,18 @@ mermaid-check: ## Check the vendored mermaid.js is current
 
 ##@ Bootstrap
 # Everything ArgoCD needs to run, and nothing it can install itself.
-bootstrap: install-cilium install-argo bootstrap-apps ## Install Cilium and ArgoCD and hand over to ArgoCD
+bootstrap: ## Install Cilium and ArgoCD and hand over to ArgoCD
+	$(MAKE) install-cilium
+	$(MAKE) install-argo
+	$(MAKE) bootstrap-apps
+
+seed-priority-classes: check-context
+	kubectl apply --server-side -f payload/platform/security/priority-classes.yaml
 
 # ServiceMonitors off: their CRDs arrive with the prometheus-operator-crds
 # Application, and ArgoCD adds the monitors when it adopts the release. The
 # flags leave cilium-config untouched.
-install-cilium: check-context ## Install the Gateway API CRDs and Cilium
+install-cilium: seed-priority-classes ## Install the Gateway API CRDs and Cilium
 	$(call require,GATEWAY_API_VERSION,payload/platform/gateway-api-crds/application.yaml)
 	$(call require,GATEWAY_API_SHA256,payload/platform/gateway-api-crds/application.yaml)
 	$(call require,CILIUM_VERSION,payload/platform/cilium/application.yaml)
@@ -100,7 +106,7 @@ install-cilium: check-context ## Install the Gateway API CRDs and Cilium
 	@echo "Waiting for Cilium to be ready..."
 	kubectl -n kube-system rollout status ds/cilium
 
-install-argo: check-context ## Install ArgoCD
+install-argo: seed-priority-classes ## Install ArgoCD
 	$(call require,ARGOCD_VERSION,payload/argocd/application.yaml)
 	helm upgrade --install argocd argo-cd \
 		--repo https://argoproj.github.io/argo-helm \

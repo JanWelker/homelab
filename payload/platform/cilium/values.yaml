@@ -76,6 +76,8 @@ serviceAccounts:
 
 # The chart creates cilium-secrets, so its Pod Security labels are set here;
 # see docs/platform/security-policies.md#pod-security-admission
+secretsNamespaceAnnotations:
+  argocd.argoproj.io/sync-options: Prune=false,Delete=false
 secretsNamespaceLabels:
   pod-security.kubernetes.io/enforce: restricted
   pod-security.kubernetes.io/audit: restricted

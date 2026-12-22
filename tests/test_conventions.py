@@ -12,6 +12,8 @@ import importlib.util
 import json
 import os
 import pathlib
+import shutil
+import subprocess
 
 import pytest
 import yaml
@@ -26,6 +28,26 @@ render = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(render)
 
 WORKLOADS = {'Pod', 'Deployment', 'StatefulSet', 'DaemonSet', 'ReplicaSet', 'Job', 'CronJob'}
+PRIORITY_CLASSES = 'payload/platform/security/priority-classes.yaml'
+CRITICAL_OWNERS = {
+    'argocd',
+    'argocd-projects',
+    'authentik',
+    'backup',
+    'cilium',
+    'cloudnative-pg',
+    'kube-prometheus-stack',
+    'logging',
+    'loki',
+    'openbao',
+    'rook-ceph',
+    'rook-ceph-cluster',
+    'rook-ceph-operator',
+    'security',
+    'velero',
+    'workloads',
+}
+SYNC_OPTIONS = 'argocd.argoproj.io/sync-options'
 
 # Exceptions, by the identifier each check prints, with the reason.
 ALLOWED = {
@@ -107,6 +129,48 @@ def containers(spec):
 # --- Applications -----------------------------------------------------------
 
 
+@pytest.mark.skipif(not shutil.which('make'), reason='make is available in the server dry-run job')
+@pytest.mark.parametrize(
+    ('target', 'helm_releases'),
+    [
+        ('install-cilium', ['cilium']),
+        ('install-argo', ['argocd']),
+        ('bootstrap', ['cilium', 'argocd']),
+    ],
+)
+def test_bootstrap_seeds_priority_classes_before_helm(target, helm_releases):
+    commands = subprocess.run(
+        ['make', '-n', '-j4', target, 'KUBECONFIG=/dev/null'],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    seed = f'kubectl apply --server-side -f {PRIORITY_CLASSES}'
+    position = 0
+    for release in helm_releases:
+        seeded = commands.index(seed, position)
+        position = commands.index(f'helm upgrade --install {release} ', seeded)
+        assert commands.count(f'helm upgrade --install {release} ') == 1
+    if target == 'bootstrap':
+        assert position < commands.index('kubectl apply -f payload/argocd/application.yaml')
+
+
+def test_platform_application_retirement_is_explicit():
+    appset = yaml.safe_load((ROOT / 'payload/argocd/applicationset-platform.yaml').read_text())
+    policy = appset['spec']['syncPolicy']
+    assert policy['applicationsSync'] == 'create-update'
+    assert policy['preserveResourcesOnDeletion'] is True
+    assert 'get .metadata "finalizers" | default list | toJson' in appset['spec']['templatePatch']
+
+    apps = {app['metadata']['name']: app for _, app in render.applications(render.default_globs())}
+    assert CRITICAL_OWNERS <= apps.keys(), 'review retirement before dropping a critical identity'
+    for name in CRITICAL_OWNERS:
+        finalizers = apps[name]['metadata'].get('finalizers') or []
+        keys = {finalizer.partition('/')[0] for finalizer in finalizers}
+        assert 'resources-finalizer.argocd.argoproj.io' not in keys, name
+
+
 def test_every_application_has_the_same_sync_policy():
     found = {}
     for path, app in render.applications(render.default_globs()):
@@ -128,6 +192,86 @@ def test_every_application_has_the_same_sync_policy():
 
 
 # --- Rendered objects -------------------------------------------------------
+
+
+def test_bootstrap_pod_priorities_are_available_including_helm_hooks(rendered):
+    seeded = {
+        obj['metadata']['name']
+        for obj in yaml.safe_load_all((ROOT / PRIORITY_CLASSES).read_text())
+        if obj['kind'] == 'PriorityClass'
+    }
+    assert seeded == {
+        obj['metadata']['name']
+        for app, obj in objects(rendered, 'PriorityClass')
+        if app == 'security'
+    }
+    available = seeded | {'system-cluster-critical', 'system-node-critical', None, ''}
+    hooks = set()
+    for app in ('argocd', 'cilium'):
+        for _, obj in objects({app: rendered[app]}, *WORKLOADS):
+            priority = pod_spec(obj).get('priorityClassName')
+            assert priority in available, f'{ref(app, obj)}: unseeded PriorityClass {priority}'
+            hook = obj['metadata'].get('annotations', {}).get('helm.sh/hook', '')
+            if obj['kind'] == 'Job' and 'pre-install' in hook.split(','):
+                hooks.add(app)
+    assert 'argocd' in hooks
+
+
+def test_render_enables_platform_retirement_policy(rendered):
+    params = next(
+        obj['data']
+        for _, obj in objects({'argocd': rendered['argocd']}, 'ConfigMap')
+        if obj['metadata']['name'] == 'argocd-cmd-params-cm'
+    )
+    key = 'applicationsetcontroller.enable.policy.override'
+    assert params[key] == 'true'
+    deployment = next(
+        obj
+        for _, obj in objects({'argocd': rendered['argocd']}, 'Deployment')
+        if obj['metadata']['name'] == 'argocd-applicationset-controller'
+    )
+    assert any(
+        var.get('valueFrom', {}).get('configMapKeyRef', {}).get('key') == key
+        for container in pod_spec(deployment)['containers']
+        for var in container.get('env', [])
+        if var['name'] == 'ARGOCD_APPLICATIONSET_CONTROLLER_ENABLE_POLICY_OVERRIDE'
+    )
+
+
+def test_rendered_namespaces_and_state_have_both_retention_guards(rendered):
+    namespaces = {obj['metadata']['name'] for _, obj in objects(rendered, 'Namespace')}
+    assert {
+        'argocd',
+        'authentik',
+        'backup',
+        'cilium-secrets',
+        'logging',
+        'monitoring',
+        'openbao',
+        'rook-ceph',
+    } <= namespaces
+    kinds = {'AppProject', 'Cluster', 'Namespace', 'ObjectBucketClaim', 'PersistentVolumeClaim'}
+    retained = list(objects(rendered, *kinds, 'Alertmanager', 'Prometheus'))
+    stateful = [
+        (app, obj) for app, obj in objects(rendered, 'StatefulSet') if app in {'loki', 'openbao'}
+    ]
+    assert {app for app, _ in stateful} == {'loki', 'openbao'}
+    assert kinds | {'Alertmanager', 'Prometheus'} <= {obj['kind'] for _, obj in retained}
+    for app, obj in retained + stateful:
+        annotations = obj['metadata'].get('annotations') or {}
+        options = annotations.get(SYNC_OPTIONS, '').split(',')
+        assert {'Prune=false', 'Delete=false'} <= set(options), ref(app, obj)
+    for app, obj in stateful:
+        policy = obj['spec'].get('persistentVolumeClaimRetentionPolicy', {})
+        assert policy.get('whenDeleted', 'Retain') == 'Retain', ref(app, obj)
+        assert policy.get('whenScaled', 'Retain') == 'Retain', ref(app, obj)
+
+
+def test_rook_pool_and_store_require_explicit_prune_approval(rendered):
+    app = yaml.safe_load((ROOT / 'payload/platform/rook-ceph-cluster/application.yaml').read_text())
+    assert {'Prune=confirm', 'Delete=false'} <= set(app['spec']['syncPolicy']['syncOptions'])
+    kinds = {obj['kind'] for obj in rendered['rook-ceph-cluster']}
+    assert {'CephCluster', 'CephBlockPool', 'CephObjectStore'} <= kinds
 
 
 def cpu_limits(value, path=''):
