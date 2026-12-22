@@ -1,0 +1,49 @@
+---
+# Review fixture only. Install and test the guard before staging the domain.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: arc-buildah-domain
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods", "pods/ephemeralcontainers"]
+  matchConditions:
+    - name: creation-or-spec-change
+      expression: request.operation == 'CREATE' || object.spec != oldObject.spec
+    - name: requests-build-domain
+      expression: >-
+        object.spec.?securityContext.?seLinuxOptions.?type.orValue('') == 'arc-buildah.process' ||
+        object.spec.containers.exists(c, c.?securityContext.?seLinuxOptions.?type.orValue('') == 'arc-buildah.process') ||
+        object.spec.?initContainers.orValue([]).exists(c, c.?securityContext.?seLinuxOptions.?type.orValue('') == 'arc-buildah.process') ||
+        object.spec.?ephemeralContainers.orValue([]).exists(c, c.?securityContext.?seLinuxOptions.?type.orValue('') == 'arc-buildah.process')
+  validations:
+    - expression: >-
+        request.operation == 'CREATE' && request.namespace == 'arc-builds' &&
+        request.userInfo.username == 'system:serviceaccount:arc-runners:arc-image-builder'
+      message: Only the dedicated build runner may create ARC build-domain pods.
+    - expression: >-
+        object.spec.?securityContext.?seLinuxOptions.?type.orValue('') == 'arc-buildah.process' &&
+        object.spec.containers.size() == 1 &&
+        object.spec.?initContainers.orValue([]).size() == 0 &&
+        object.spec.?ephemeralContainers.orValue([]).size() == 0 &&
+        !object.spec.containers[0].?securityContext.?seLinuxOptions.hasValue() &&
+        object.spec.containers[0].?securityContext.?seccompProfile.?type.orValue('') == 'Localhost' &&
+        object.spec.containers[0].?securityContext.?seccompProfile.?localhostProfile.orValue('') == 'operator/arc-jobs.json' &&
+        object.spec.containers[0].image.matches('^quay[.]io/buildah/stable(:[a-zA-Z0-9_.-]+)?@sha256:[0-9a-f]{64}$') &&
+        object.spec.serviceAccountName == 'default' &&
+        object.spec.?automountServiceAccountToken.orValue(true) == false &&
+        object.spec.?volumes.orValue([]).all(v, has(v.emptyDir))
+      message: Require one digest-pinned Buildah container, pod-level domain, emptyDir storage and no token.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: arc-buildah-domain
+spec:
+  policyName: arc-buildah-domain
+  validationActions: ["Deny"]

@@ -12,6 +12,11 @@ config:
   gatewayAPI:
     enabled: true
 
+approveSignerNames:
+  - issuers.cert-manager.io/*
+  - clusterissuers.cert-manager.io/letsencrypt-prod
+  - clusterissuers.cert-manager.io/letsencrypt-staging
+
 # Rendered unconditionally; waits for kube-prometheus-stack CRDs, see docs.
 prometheus:
   enabled: true

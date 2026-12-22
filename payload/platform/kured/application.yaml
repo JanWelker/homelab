@@ -62,10 +62,16 @@ spec:
                 - name: maintenance-gate
                   mountPath: /gate
                   readOnly: true
+                # ServiceAccount admission skips containers with this path already mounted.
+                - name: no-api-token
+                  mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+                  readOnly: true
           volumes:
             - name: maintenance-gate
               configMap:
                 name: kured-maintenance-gate
+            - name: no-api-token
+              emptyDir: {}
 
           metrics:
             create: true

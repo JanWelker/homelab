@@ -28,16 +28,16 @@ to what; [why Cilium](../architecture/decisions.md#cilium-as-cni-replacing-kube-
 | `k8sServiceHost` as a literal IP | With `kube-proxy` gone Cilium cannot reach the API server through a Service, so it names the [control-plane VIP](../operations/control-plane-vip.md) — see [Pitfalls](#pitfalls) |
 | Gateway API | Replaces an Ingress controller — see [Gateway API](gateway-api.md) |
 | `lb-pools.yaml` | One address each for the apps and infra Gateways, announced over L2 ARP so the LAN can find them |
-| `bgp.yaml` | The same two addresses as `/32` routes over eBGP from every control-plane node to the router. The router sends traffic from other VLANs, VPN clients and port forwards to all three nodes and drops a dead one after the hold time, where L2 moves one lease. L2 stays because LAN hosts ARP for the addresses and never ask the router. The ASNs and timers are in `bgp.yaml`. The router side is FRR on the UDM Pro: `make config` renders it from the inventory's `router_*` variables into `output/router/frr-bgp.conf`, so a firmware reset is recovered by pasting that file with the [password](#bgp-session-password) added |
+| `bgp.yaml` | Control planes advertise both Gateway `/32`s to the router for VLANs, VPN and port forwards. BGP drops a failed peer after the hold time; LAN clients instead use ARP and the L2 lease. After a UDM Pro reset, run `make config` and restore FRR from `output/router/frr-bgp.conf` with the [password](#bgp-session-password) |
 | `encryption.type: wireguard` | Pod-to-pod only; `nodeEncryption` is deprecated |
 | Hubble, behind the [Authentik](authentik.md) proxy outpost | Hubble has no authentication of its own; the HTTPRoute points at the outpost through a ReferenceGrant in `payload/platform/authentik/` |
 | Hubble metrics labelled by namespace | The chart's Hubble dashboards show nothing without them; namespace keeps the series count to the square of the namespace count. The HTTP metric adds workloads, but only for the Gateway's proxied traffic. |
-| `hubble.export.static` | Every flow with a `DROPPED`, `ERROR` or `AUDIT` verdict, and every HTTP request a policy proxies at L7, goes to a file on the node that [Alloy](logging.md) tails into Loki, with a field mask that keeps identities, ports and the request line. Hubble's own buffer is minutes deep; this is the record the L7 rules are tightened from. Other forwarded flows are too many to export. |
-| `hubble.redact` | Before export or Relay, remove URL queries and passwords and redact headers except `User-Agent` and `Content-Type`. Signed URLs and callbacks carry credentials outside headers. The method and path remain; redaction affects telemetry, not policy matching |
+| `hubble.export.static` | Export `DROPPED`, `ERROR`, `AUDIT` and L7 HTTP flows with identities, ports and request line; [Alloy](logging.md) tails the node file into Loki |
+| `hubble.redact` | Strip URL queries and passwords, redact headers except `User-Agent` and `Content-Type`, and keep method and path. Policy matching is unchanged; see [verification](#hubble-query-redaction) |
 | `hostFirewall.enabled: true` | Filters traffic to the node's own addresses, which is every host-networked port, through `CiliumClusterwideNetworkPolicy` objects that select nodes. Nothing is denied on IPv4 until a policy selects the node; IPv6 differs, see [Pitfalls](#pitfalls). Rollout and policy in [Host firewall](security-policies.md#host-firewall) |
 | `policyAuditMode: false` | Policies are enforced. On, verdicts are logged and not enforced for a rollout's observation week — see [Security Policies](security-policies.md#rollout). Cluster-wide, and blind to L7 rules |
-| `rollOutCiliumPods` and the four `rollOutPods` | The agent, Envoy, the operator, Relay and the UI read their ConfigMap once, at startup. With a checksum of it on the pod template, a merged value rolls the pods and is live within minutes, and a value the agent refuses fails at merge time, not at the next unrelated restart. The price is that every change to `cilium-config` rolls the CNI on every node: running pods keep their networking, policy updates pause per node while its agent is down, and the [`k8sServiceHost` pitfall](#pitfalls) bites at merge, not later |
-| `updateStrategy.rollingUpdate.maxUnavailable: 1` | The chart default restarts the agent on two nodes at once, which can be two of the three control planes that hold the L2 leases and BGP sessions; one at a time keeps every Gateway address announced |
+| `rollOutCiliumPods` and `rollOutPods` | ConfigMap checksums restart components when startup settings change. Running pods keep networking during agent restarts; node-local policy updates pause |
+| Agent and Envoy `updateStrategy` | Independent limits reduce concurrent disruption without withdrawing routes. A strategy-only change does not restart pods; see [Envoy rollout checks](gateway-api.md#envoy-rollout-checks) |
 | `operator.replicas` above one | The operator owns Gateway API reconciliation, LoadBalancer IP allocation and the `cilium-secrets` sync: with one replica, a drain or crash of its node stalls all three until the reschedule. The chart's hostname anti-affinity keeps the replicas apart, so the standby is already running — see the [operator pitfall](#pitfalls) |
 | The operator's cluster-wide Secret read | The chart grants `get`, `list` and `watch` on all Secrets whenever Gateway API or `bgpControlPlane` is on, with no value to narrow it: the operator copies the certificate Secrets a Gateway names, in any namespace, into `cilium-secrets`. The [log alert](logging.md#alerting) allowlists it |
 | `lb-pools.yaml` on `cilium.io/v2` | The storage version for `CiliumLoadBalancerIPPool`; `v2alpha1` is served as deprecated and warns on every sync. `CiliumL2AnnouncementPolicy` has no `v2` yet and stays |
@@ -105,6 +105,17 @@ The same verdicts, for the whole Loki retention window, in Grafana:
 ```logql
 {job="hubble", verdict="DROPPED"} | json | flow_drop_reason_desc="POLICY_DENIED"
 ```
+
+### Hubble query redaction
+
+1. After sync and agent rollout, send `GET /hubble-<id>?probe=query-<id>`
+   through an allowed plaintext HTTP L7 policy with a fresh synthetic ID.
+2. Find fresh events in Relay (`hubble observe --since 2m --protocol http -o jsonpb`),
+   the [node export and Loki](logging.md#sources). Each must show `GET` and the
+   path in `flow.l7.http`, with neither query nor marker. Missing samples fail.
+3. Record counts, cutover, historical read access and expiry for rotated files,
+   [Loki](logging.md#storage) and downstream copies in [#2069](https://github.com/JanWelker/homelab/issues/2069).
+   Source redaction does not change older records.
 
 ## Pitfalls
 

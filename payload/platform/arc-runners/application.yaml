@@ -27,14 +27,14 @@ spec:
           minRunners: 0
           maxRunners: 10
 
-          controllerServiceAccount:
+          controllerServiceAccount: &runnerController
             namespace: arc-systems
             name: arc-controller-gha-rs-controller
 
           containerMode:
             type: kubernetes-novolume
 
-          listenerTemplate:
+          listenerTemplate: &restrictedListener
             spec:
               securityContext:
                 runAsNonRoot: true
@@ -132,6 +132,55 @@ spec:
                       memory: 128Mi
                     limits:
                       memory: 512Mi
+    # A single runner matches the one-pod quota in arc-builds.
+    - repoURL: ghcr.io/actions/actions-runner-controller-charts
+      chart: gha-runner-scale-set
+      targetRevision: 0.15.1
+      helm:
+        releaseName: shotapp-buildah
+        valuesObject:
+          githubConfigUrl: https://github.com/somuch-cloud/extractor.cafe
+          githubConfigSecret: github-app
+          runnerScaleSetName: homelab-buildah
+          minRunners: 0
+          maxRunners: 1
+          controllerServiceAccount: *runnerController
+          listenerTemplate: *restrictedListener
+          containerMode:
+            type: kubernetes-novolume
+          template:
+            spec:
+              priorityClassName: batch
+              serviceAccountName: arc-image-builder
+              automountServiceAccountToken: true
+              securityContext:
+                seccompProfile:
+                  type: RuntimeDefault
+              containers:
+                - name: runner
+                  image: ghcr.io/actions/actions-runner:2.339.1@sha256:c42d2486c3e48af611257202bf1616cceaa916d5b56d5a1c84a5a138d206e84f
+                  command: ["/home/runner/run.sh"]
+                  env:
+                    - name: ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER
+                      value: "true"
+                    - name: ACTIONS_RUNNER_KUBERNETES_NAMESPACE
+                      value: arc-builds
+                    - name: ACTIONS_RUNNER_CONTAINER_HOOK_TEMPLATE
+                      value: /home/runner/hook/template.yaml
+                  volumeMounts:
+                    - name: hook-template
+                      mountPath: /home/runner/hook
+                      readOnly: true
+                  resources:
+                    requests:
+                      cpu: 500m
+                      memory: 1Gi
+                    limits:
+                      memory: 4Gi
+              volumes:
+                - name: hook-template
+                  configMap:
+                    name: build-pod-template
     - repoURL: https://github.com/JanWelker/homelab.git
       targetRevision: HEAD
       path: payload/platform/arc-runners
