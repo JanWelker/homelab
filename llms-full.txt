@@ -1840,7 +1840,7 @@ List one `hostedzone/<zone-id>` ARN per zone a Certificate names.
 
 ### Issuer scope
 
-Only Gateway and session names may use ClusterIssuers. Only cert-manager may create or change request, order and challenge specs before automatic approval; see [policies](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>).
+The [admission policies](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>) scope ClusterIssuer certificates and intermediates. `approveSignerNames` grants auto-approval for both ACME signers and namespaced issuers, including [self-signed webhooks](<https://homelab.wlkr.ch/platform/security-profiles-operator/index.md>).
 
 ### Pods from the controllers
 
@@ -1860,7 +1860,7 @@ ESO creates the `route53-credentials` Secret within its `refreshInterval`, or [i
 
 ## Health check
 
-Work down the chain of custody; the answer is nearly always further back than the `Certificate`:
+For issuer changes, verify staging issuance and renewal through to `Ready=True` and a new certificate revision:
 
 ```bash
 kubectl describe certificate -n kube-system <name>
@@ -6129,14 +6129,14 @@ uv run ruff check . && uv run ruff format --check .   # python only
 uv run scripts/render-charts.py --out output/rendered   # payload only
 uv run pytest -q                              # python, payload conventions
 (cd ansible && uv run ansible-lint)           # ansible only
-uv run scripts/server-dry-run.py output/rendered        # payload only, kind
+uv run scripts/server-dry-run.py --check-contracts output/rendered  # payload, kind
 make ignition-check                           # ansible only, not in pre-commit
 shellcheck -x --severity=warning scripts/*.sh scripts/lib/*.sh   # shell only
 actionlint && uvx zizmor .github/workflows   # workflows only
 uv run scripts/docs-length.py origin/main   # docs only: no page grows
 ```
 
-The dry run writes CRDs and policies to its context, so it refuses any but `kind-*`.
+Admission conformance installs prerequisites and fixtures in disposable `kind-*`.
 
 `--strict` is what CI uses. A page not registered in `nav` in `zensical.toml` fails the build, deliberately. On a pull request, the `argo-diff-preview` workflow comments the rendered manifest diff; read it, since a three-line values change can render as two hundred lines of different objects. All workflows: [Maintenance](<https://homelab.wlkr.ch/development/maintenance/index.md#ci-workflows>).
 
