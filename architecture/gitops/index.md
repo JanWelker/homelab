@@ -1,6 +1,6 @@
 # GitOps Strategy
 
-ArgoCD manages the cluster state declaratively: if it is not in Git, it is not in the cluster, and if you put it there anyway the next reconcile puts it back.
+ArgoCD reconciles the cluster to Git.
 
 ## Structure
 
@@ -21,7 +21,7 @@ flowchart LR
     APPS --> |"homelab-apps: */application.yaml"| WL[Every workload]
 ```
 
-`argocd` is applied by hand once, at bootstrap, and the `platform` ApplicationSet it deploys then adopts it from `payload/argocd/application.yaml`, so a merged chart bump reaches the cluster like any other. It syncs the chart that runs ArgoCD and, through a second source, the `platform` ApplicationSet, so changes to the generator arrive through Git. Its chart values and the recovery commands are in [Platform → ArgoCD](<https://homelab.wlkr.ch/platform/argocd/index.md>).
+The bootstrap `argocd` Application syncs its chart and the `platform` ApplicationSet, which then adopts it. See [ArgoCD](<https://homelab.wlkr.ch/platform/argocd/index.md>) for chart values and recovery.
 
 Everything else is a component directory with one `application.yaml`, including ArgoCD's own supporting resources:
 
@@ -30,7 +30,7 @@ Everything else is a component directory with one `application.yaml`, including 
 | `argocd-projects` | the `apps`, `sessions`, `infra` and `system` AppProjects, and a locked `default` so an Application naming no project can do nothing |
 | `argocd-config` | the `ExternalSecret` for ArgoCD's OIDC client, and its Grafana dashboard; the routes are the chart's, in `payload/argocd/values.yaml` |
 
-An Application naming a project that does not exist is rejected, so `payload/platform/argocd-projects/projects.yaml` is applied once at bootstrap, ahead of the `argocd` Application that names `system`, and `argocd-projects` adopts it on its first sync. A broken project definition is fixed with `kubectl apply`, not a sync.
+Bootstrap seeds [AppProjects](<https://github.com/JanWelker/homelab/blob/main/payload/platform/argocd-projects/projects.yaml>) before `argocd` references `system`; `argocd-projects` adopts them. Repair a broken project with `kubectl apply`.
 
 Each `application.yaml` is a complete Application: the generator copies its labels, annotations, finalizers and `spec` unchanged.
 
@@ -38,20 +38,31 @@ Each `application.yaml` is a complete Application: the generator copies its labe
 
 Every Application, generated or not, carries the same `syncPolicy`: automated sync with `prune` and `selfHeal`, and a `retry` block:
 
-- **A commit is live within one polling interval.** ArgoCD runs on a private address, so no GitHub webhook can reach it; the intervals are in [Platform → ArgoCD](<https://homelab.wlkr.ch/platform/argocd/index.md#configuration>).
-- **Drift is reverted.** A resource edited or deleted by hand is put back on the next reconcile, in the platform as much as in the workloads.
-- **A failed sync retries itself.** ArgoCD never re-attempts a failed sync of the same revision unless the Application has a `retry` block, which is why every `application.yaml` carries one. Once its attempts run out the Application stays OutOfSync until its revision changes or it is synced by hand:
+- **Changes arrive by polling.** The [intervals](<https://homelab.wlkr.ch/platform/argocd/index.md#configuration>) cover commits and drift on the private ArgoCD instance.
+- **Failed syncs retry.** Once retries run out, change the revision or sync by hand:
 
   ```bash
   argocd app sync <application>
   ```
-- **Patching a generated Application's `spec` achieves nothing.** The next ApplicationSet reconcile copies the file back over it. That includes switching automated sync off: the only rollback is a revert commit — see [Rolling back a bad sync](<https://homelab.wlkr.ch/operations/troubleshooting/index.md#rolling-back-a-bad-sync>).
-- **`argocd` carries no finalizer.** The ApplicationSet deletes a generated Application whose file or generator path goes away, and with the resources finalizer that would delete ArgoCD itself; without it the objects stay.
-- **One exception to `prune`, and one annotation.** `kube-vip` syncs with `prune: false`, because its objects are the only thing holding the API VIP; copy the `syncPolicy` from any other sibling. Elsewhere a resource whose deletion would take more than itself carries a per-resource `argocd.argoproj.io/sync-options: Prune=false` instead: a Namespace, an AppProject, a CloudNativePG `Cluster` and its backup bucket. A removed policy or manifest still prunes; the container it lived in stays.
+- **Generated specs revert live edits.** See [Rolling back a bad sync](<https://homelab.wlkr.ch/operations/troubleshooting/index.md#rolling-back-a-bad-sync>).
+- **`kube-vip` disables pruning** to keep the API VIP. Retained resources use `Prune=false,Delete=false`: pruning and Application deletion are separate. The Rook cluster chart lacks per-resource options for its pool and store, so its Application requires prune confirmation and disables cascade deletion of all its resources.
+
+### Retiring platform Applications
+
+`platform` uses `create-update`: a missing identity stays live. Kubernetes can still garbage-collect Applications if their ApplicationSet is deleted; orphan its children for a set replacement. Critical owners omit the Argo CD resources finalizer. Before changing identities, verify the controller rollout and check live finalizers (including `/foreground` or `/background` variants):
+
+```bash
+kubectl -n argocd get applications \
+  -o custom-columns=NAME:.metadata.name,FINALIZERS:.metadata.finalizers,DELETING:.metadata.deletionTimestamp
+```
+
+1. Review dependents, backups and retention before removing an identity from generation. Keep its resource manifests during a handoff.
+2. For a rename, suspend automated sync on the excluded Application before adding the new identity. Verify adoption and data before retiring the old one.
+3. Delete the excluded Application with `argocd app delete <name> --cascade=false`. Retire its resources separately. Delete a namespace only after its contents are accounted for: namespace deletion bypasses ArgoCD protection and RBD can delete backing volumes with their claims.
 
 ## Bootstrap convergence
 
-Nothing orders the Applications. On a fresh cluster the ApplicationSet generates all of them at once and they converge on their own: a sync that fails because a kind does not exist yet is retried once the chart that ships it has landed, and a resource that applies but cannot go Ready waits without failing anything. What each component waits for is in [Platform → Rollout order](<https://homelab.wlkr.ch/platform/index.md#rollout-order>).
+Both bootstrap Helm targets seed the [PriorityClasses](<https://github.com/JanWelker/homelab/blob/main/payload/platform/security/priority-classes.yaml>) before pod admission; `security` adopts the same definitions. The ApplicationSet then generates Applications concurrently. Missing kinds retry; resources that apply wait for readiness. See [Rollout order](<https://homelab.wlkr.ch/platform/index.md#rollout-order>).
 
 | While it is missing | The dependent Application | Resolves when |
 | --- | --- | --- |
@@ -93,9 +104,9 @@ On a fresh cluster the workloads therefore start syncing before the platform und
 
 ## Moving a resource to another Application
 
-Moving a manifest between directories is not a move to ArgoCD: the old Application sees a tracked resource vanish and, with `prune: true`, deletes it; the new one recreates it, possibly seconds later. For a `ClusterSecretStore` that is an outage of every secret; for a child `Application` with the resources finalizer, of everything it deployed. A move takes two merges:
+Moving a manifest between owners can prune it before the new Application adopts it. Review dependencies first and use two merges:
 
-1. Annotate the resource where it is, and let that sync:
+1. Add these annotations in place, preserving existing sync options, and sync:
 
    ```yaml
    annotations:
@@ -103,9 +114,9 @@ Moving a manifest between directories is not a move to ArgoCD: the old Applicati
      argocd.argoproj.io/compare-options: IgnoreExtraneous
    ```
 
-   Both are read off the **live** object. `Prune=false` stops whichever Application prunes first; `IgnoreExtraneous` keeps the old Application Synced while it still sees the resource. 2. Move the file, keeping the annotations. The new Application takes over the tracking annotation. If the old one stays OutOfSync with a `SharedResourceWarning`, it is rendering the file from its manifest cache; hard-refresh it.
+   Both are read off the live object: one blocks pruning and the other keeps the old Application Synced. 2. Move the file with the annotations and verify that tracking follows it. Hard-refresh the old owner if a cached manifest causes `SharedResourceWarning`.
 
-The annotations can go once the second change has synced.
+Remove temporary annotations after the second sync; keep retention options.
 
 ## Version pins
 

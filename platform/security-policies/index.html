@@ -3130,8 +3130,8 @@ is enforced now; <a href="#rollout">Rollout</a> is how new network policies get 
 <td>See <a href="#health-check">Health check</a></td>
 </tr>
 <tr>
-<td>Pruning</td>
-<td>Enabled, except for the Namespaces: each carries <code>argocd.argoproj.io/sync-options: Prune=false</code>, because pruning a Namespace deletes everything inside it, PVCs included.</td>
+<td>Retention</td>
+<td>Namespaces are retained on prune and Application deletion; see <a href="../../architecture/gitops/#retiring-platform-applications">GitOps Strategy</a>.</td>
 </tr>
 <tr>
 <td>Files</td>

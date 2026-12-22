@@ -914,6 +914,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Sync policy">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#retiring-platform-applications" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Retiring platform Applications
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2595,6 +2612,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Sync policy">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#retiring-platform-applications" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Retiring platform Applications
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2804,8 +2838,7 @@
 
 
 <h1 id="gitops-strategy">GitOps Strategy<a class="headerlink" href="#gitops-strategy" title="Permanent link">&para;</a></h1>
-<p>ArgoCD manages the cluster state declaratively: if it is not in Git, it is not
-in the cluster, and if you put it there anyway the next reconcile puts it back.</p>
+<p>ArgoCD reconciles the cluster to Git.</p>
 <h2 id="structure">Structure<a class="headerlink" href="#structure" title="Permanent link">&para;</a></h2>
 <pre class="mermaid"><code>flowchart LR
     subgraph "Bootstrap (once, by hand)"
@@ -2821,12 +2854,9 @@ in the cluster, and if you put it there anyway the next reconcile puts it back.<
     AS --&gt; |"payload/workloads/application.yaml"| WA[Application workloads]
     WA --&gt; |"payload/workloads/applicationset.yaml"| APPS[ApplicationSet apps]
     APPS --&gt; |"homelab-apps: */application.yaml"| WL[Every workload]</code></pre>
-<p><code>argocd</code> is applied by hand once, at bootstrap, and the <code>platform</code>
-ApplicationSet it deploys then adopts it from <code>payload/argocd/application.yaml</code>,
-so a merged chart bump reaches the cluster like any other. It syncs the chart
-that runs ArgoCD and, through a second source, the <code>platform</code> ApplicationSet,
-so changes to the generator arrive through Git. Its chart values and the
-recovery commands are in <a href="../../platform/argocd/">Platform &rarr; ArgoCD</a>.</p>
+<p>The bootstrap <code>argocd</code> Application syncs its chart and the <code>platform</code>
+ApplicationSet, which then adopts it. See <a href="../../platform/argocd/">ArgoCD</a>
+for chart values and recovery.</p>
 <p>Everything else is a component directory with one <code>application.yaml</code>,
 including ArgoCD's own supporting resources:</p>
 <table>
@@ -2847,55 +2877,57 @@ including ArgoCD's own supporting resources:</p>
 </tr>
 </tbody>
 </table>
-<p>An Application naming a project that does not exist is rejected, so
-<code>payload/platform/argocd-projects/projects.yaml</code> is applied once at bootstrap,
-ahead of the <code>argocd</code> Application that names <code>system</code>, and <code>argocd-projects</code>
-adopts it on its first sync. A broken project definition is fixed with
-<code>kubectl apply</code>, not a sync.</p>
+<p>Bootstrap seeds <a href="https://github.com/JanWelker/homelab/blob/main/payload/platform/argocd-projects/projects.yaml">AppProjects</a>
+before <code>argocd</code> references <code>system</code>; <code>argocd-projects</code> adopts them. Repair
+a broken project with <code>kubectl apply</code>.</p>
 <p>Each <code>application.yaml</code> is a complete Application: the generator copies its
 labels, annotations, finalizers and <code>spec</code> unchanged.</p>
 <h2 id="sync-policy">Sync policy<a class="headerlink" href="#sync-policy" title="Permanent link">&para;</a></h2>
 <p>Every Application, generated or not, carries the same <code>syncPolicy</code>: automated
 sync with <code>prune</code> and <code>selfHeal</code>, and a <code>retry</code> block:</p>
 <ul>
-<li><strong>A commit is live within one polling interval.</strong> ArgoCD runs on a private
-  address, so no GitHub webhook can reach it; the intervals are in
-  <a href="../../platform/argocd/#configuration">Platform &rarr; ArgoCD</a>.</li>
-<li><strong>Drift is reverted.</strong> A resource edited or deleted by hand is put back on
-  the next reconcile, in the platform as much as in the workloads.</li>
+<li><strong>Changes arrive by polling.</strong> The <a href="../../platform/argocd/#configuration">intervals</a>
+  cover commits and drift on the private ArgoCD instance.</li>
 <li>
-<p><strong>A failed sync retries itself.</strong> ArgoCD never re-attempts a failed sync of
-  the same revision unless the Application has a <code>retry</code> block, which is why
-  every <code>application.yaml</code> carries one. Once its attempts run out the
-  Application stays OutOfSync until its revision changes or it is synced by
-  hand:</p>
+<p><strong>Failed syncs retry.</strong> Once retries run out, change the revision or sync
+  by hand:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>argocd<span class="w"> </span>app<span class="w"> </span>sync<span class="w"> </span>&lt;application&gt;
 </span></code></pre></div>
 </li>
 <li>
-<p><strong>Patching a generated Application's <code>spec</code> achieves nothing.</strong> The next
-  ApplicationSet reconcile copies the file back over it. That includes
-  switching automated sync off: the only rollback is a revert commit — see
+<p><strong>Generated specs revert live edits.</strong> See
   <a href="../../operations/troubleshooting/#rolling-back-a-bad-sync">Rolling back a bad sync</a>.</p>
 </li>
-<li><strong><code>argocd</code> carries no finalizer.</strong> The ApplicationSet deletes a generated
-  Application whose file or generator path goes away, and with the resources
-  finalizer that would delete ArgoCD itself; without it the objects stay.</li>
-<li><strong>One exception to <code>prune</code>, and one annotation.</strong> <code>kube-vip</code> syncs with
-  <code>prune: false</code>, because its objects are the only thing holding the API VIP;
-  copy the <code>syncPolicy</code> from any other sibling. Elsewhere a resource whose
-  deletion would take more than itself carries a per-resource
-  <code>argocd.argoproj.io/sync-options: Prune=false</code> instead: a Namespace, an
-  AppProject, a CloudNativePG <code>Cluster</code> and its backup bucket. A removed policy
-  or manifest still prunes; the container it lived in stays.</li>
+<li><strong><code>kube-vip</code> disables pruning</strong> to keep the API VIP. Retained resources use
+  <code>Prune=false,Delete=false</code>: pruning and Application deletion are separate.
+  The Rook cluster chart lacks per-resource options for its pool and store,
+  so its Application requires prune confirmation and disables cascade deletion
+  of all its resources.</li>
 </ul>
+<h3 id="retiring-platform-applications">Retiring platform Applications<a class="headerlink" href="#retiring-platform-applications" title="Permanent link">&para;</a></h3>
+<p><code>platform</code> uses <code>create-update</code>: a missing identity stays live. Kubernetes can
+still garbage-collect Applications if their ApplicationSet is deleted; orphan
+its children for a set replacement. Critical owners omit the Argo CD resources
+finalizer. Before changing identities, verify the controller rollout and check
+live finalizers (including <code>/foreground</code> or <code>/background</code> variants):</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>argocd<span class="w"> </span>get<span class="w"> </span>applications<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span>-o<span class="w"> </span>custom-columns<span class="o">=</span>NAME:.metadata.name,FINALIZERS:.metadata.finalizers,DELETING:.metadata.deletionTimestamp
+</span></code></pre></div>
+<ol>
+<li>Review dependents, backups and retention before removing an identity from
+   generation. Keep its resource manifests during a handoff.</li>
+<li>For a rename, suspend automated sync on the excluded Application before
+   adding the new identity. Verify adoption and data before retiring the old one.</li>
+<li>Delete the excluded Application with <code>argocd app delete &lt;name&gt; --cascade=false</code>.
+   Retire its resources separately. Delete a namespace only after its contents
+   are accounted for: namespace deletion bypasses ArgoCD protection and RBD
+   can delete backing volumes with their claims.</li>
+</ol>
 <h2 id="bootstrap-convergence">Bootstrap convergence<a class="headerlink" href="#bootstrap-convergence" title="Permanent link">&para;</a></h2>
-<p>Nothing orders the Applications. On a fresh cluster the ApplicationSet
-generates all of them at once and they converge on their own: a sync that
-fails because a kind does not exist yet is retried once the chart that ships
-it has landed, and a resource that applies but cannot go Ready waits without
-failing anything. What each component waits for is in
-<a href="../../platform/#rollout-order">Platform &rarr; Rollout order</a>.</p>
+<p>Both bootstrap Helm targets seed the <a href="https://github.com/JanWelker/homelab/blob/main/payload/platform/security/priority-classes.yaml">PriorityClasses</a>
+before pod admission; <code>security</code> adopts the same definitions. The ApplicationSet
+then generates Applications concurrently. Missing kinds retry; resources
+that apply wait for readiness. See <a href="../../platform/#rollout-order">Rollout order</a>.</p>
 <table>
 <thead>
 <tr>
@@ -3002,28 +3034,22 @@ Ordering <em>within</em> a workload uses resource-level sync waves — the Cloud
 <code>Cluster</code> is in an earlier wave, and ArgoCD's built-in health check for
 <code>postgresql.cnpg.io/Cluster</code> waits for it before applying the application.</p>
 <h2 id="moving-a-resource-to-another-application">Moving a resource to another Application<a class="headerlink" href="#moving-a-resource-to-another-application" title="Permanent link">&para;</a></h2>
-<p>Moving a manifest between directories is not a move to ArgoCD: the old
-Application sees a tracked resource vanish and, with <code>prune: true</code>, deletes
-it; the new one recreates it, possibly seconds later. For a <code>ClusterSecretStore</code>
-that is an outage of every secret; for a child <code>Application</code> with the resources
-finalizer, of everything it deployed. A move takes two merges:</p>
+<p>Moving a manifest between owners can prune it before the new Application
+adopts it. Review dependencies first and use two merges:</p>
 <ol>
 <li>
-<p>Annotate the resource where it is, and let that sync:</p>
-<div class="language-yaml highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nt">annotations</span><span class="p">:</span>
-</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="nt">argocd.argoproj.io/sync-options</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Prune=false</span>
-</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span><span class="nt">argocd.argoproj.io/compare-options</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">IgnoreExtraneous</span>
+<p>Add these annotations in place, preserving existing sync options, and sync:</p>
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nt">annotations</span><span class="p">:</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="nt">argocd.argoproj.io/sync-options</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Prune=false</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">  </span><span class="nt">argocd.argoproj.io/compare-options</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">IgnoreExtraneous</span>
 </span></code></pre></div>
-<p>Both are read off the <strong>live</strong> object. <code>Prune=false</code> stops whichever
-Application prunes first; <code>IgnoreExtraneous</code> keeps the old Application
-Synced while it still sees the resource.
-2. Move the file, keeping the annotations. The new Application takes over the
-   tracking annotation. If the old one stays OutOfSync with a
-   <code>SharedResourceWarning</code>, it is rendering the file from its manifest cache;
-   hard-refresh it.</p>
+<p>Both are read off the live object: one blocks pruning and the other
+keeps the old Application Synced.
+2. Move the file with the annotations and verify that tracking follows it.
+   Hard-refresh the old owner if a cached manifest causes <code>SharedResourceWarning</code>.</p>
 </li>
 </ol>
-<p>The annotations can go once the second change has synced.</p>
+<p>Remove temporary annotations after the second sync; keep retention options.</p>
 <h2 id="version-pins">Version pins<a class="headerlink" href="#version-pins" title="Permanent link">&para;</a></h2>
 <p>Each chart version is pinned once, in the <code>application.yaml</code> that owns the
 component, or in the <code>kustomization.yaml</code> beside it for a chart that needs a

@@ -10,7 +10,7 @@ Five cluster-wide controls: Pod Security Admission, default-deny network policy 
 | Depends on | [Cilium](<https://homelab.wlkr.ch/platform/cilium/index.md>) to enforce the network policies |
 | If it is down | Nothing at the time; the labels and policies stay applied and only stop being corrected |
 | Health check | See [Health check](<#health-check>) |
-| Pruning | Enabled, except for the Namespaces: each carries `argocd.argoproj.io/sync-options: Prune=false`, because pruning a Namespace deletes everything inside it, PVCs included. |
+| Retention | Namespaces are retained on prune and Application deletion; see [GitOps Strategy](<https://homelab.wlkr.ch/architecture/gitops/index.md#retiring-platform-applications>). |
 | Files | [`payload/platform/security/`](<https://github.com/JanWelker/homelab/tree/main/payload/platform/security>), the network policies one file per namespace under `network-policies/` — see [Components](<https://homelab.wlkr.ch/platform/index.md#components>) |
 
 ## Configuration
