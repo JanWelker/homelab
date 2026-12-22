@@ -92,8 +92,12 @@ spec:
     included, reads its Cluster from the API server; the instance manager
     reports its status there and its liveness check fails without it.
   endpointSelector:
-    matchLabels:
-      cnpg.io/cluster: authentik-db
+    matchExpressions:
+      - key: cnpg.io/cluster
+        operator: In
+        values:
+          - authentik-db
+          - authentik-db-restore
   egress:
     - toEntities:
         - kube-apiserver

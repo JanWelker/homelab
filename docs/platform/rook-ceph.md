@@ -4,10 +4,8 @@ description: "Rook-Ceph distributed storage: block volumes, the S3 object store,
 
 # Rook-Ceph
 
-Distributed block storage using [Rook](https://rook.io/) as the Kubernetes
-operator for [Ceph](https://ceph.io/), the component that still has your data
-after a node dies; [why Ceph](../architecture/decisions.md#rook-ceph-not-longhorn-or-local-volumes).
-Never ignore a `WARN`.
+[Rook](https://rook.io/) runs [Ceph](https://ceph.io/) for
+[replicated storage](../architecture/decisions.md#rook-ceph-not-longhorn-or-local-volumes).
 
 ## At a glance
 
@@ -24,19 +22,11 @@ Never ignore a `WARN`.
 
 ### Disks
 
-Each worker has a raw partition labelled `rook-osd`, created by Ignition as the
-**last** partition with whatever the root leaves, which Rook adds as an OSD;
-block data is replicated across them. `placement.all` leaves the
-control-plane taint untolerated, so no Ceph daemon runs beside etcd: their
-fsyncs on one disk stall each other. Its contents are wherever Ceph last
-wrote them, so inserting a partition ahead of it shifts its offset and takes
-the OSD data with it: changing the partition table is a
-[reinstall](../operations/nodes.md), not an edit.
-
-Ignition declares it with `format: none` and `wipe_filesystem: true`, because
-`ceph-volume` reads the BlueStore *signature*, not the partition table, and a
-reinstalled node would present an OSD from a cluster that no longer exists.
-Ceph declines any device that already carries a filesystem; see
+Each worker has a raw `rook-osd` partition. Moving its offset destroys
+access to the OSD data. `placement.all` keeps monitors and OSDs off
+control-plane disks to avoid competing with etcd's fsyncs.
+Ignition wipes filesystem signatures on reinstall; Ceph skips devices
+with stale BlueStore labels. See
 [No OSDs after reprovisioning](#no-osds-after-reprovisioning).
 
 ### Storage classes
@@ -48,20 +38,10 @@ Ceph declines any device that already carries a filesystem; see
 
 ### Object storage
 
-A `CephObjectStore` provides an S3 endpoint at
-`http://rook-ceph-rgw-object-store.rook-ceph.svc`, so backups and log chunks
-live somewhere other than the block pool they protect. The infra Gateway
-publishes the same endpoint as `https://s3.infra.k8s.wlkr.ch` for
-[Velero](velero.md#configuration), whose S3 client only signs cleanly over
-TLS. More than one RGW instance (`gateway.instances`) keeps
-a node reboot from stalling a backup, which only holds on separate nodes:
-`gateway.placement` carries the spread constraint, because `placement.all`
-belongs to the `CephCluster` and never reaches this CR. It is a hard one:
-every gateway is daemon `a`, so on one node Prometheus drops their counters,
-and the descheduler never evicts a `system-cluster-critical` pod to fix that.
-The data pool is erasure coded (`dataChunks` and `codingChunks`): less
-overhead than three replicas, safe at `failureDomain: host` only with more
-workers than chunks.
+The infra Gateway serves RGW as `https://s3.infra.k8s.wlkr.ch` for
+[Velero](velero.md#configuration). The store's own `gateway.placement`
+spreads RGW instances across nodes so a reboot cannot stall backups.
+The erasure-coded data pool needs more workers than chunks for redundancy.
 
 ### Off-cluster reader
 
@@ -279,47 +259,49 @@ kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph status
 
 ## Recovery
 
+### Choosing a recovery path
+
+| Failure | First action |
+| --- | --- |
+| etcd quorum lost, control-plane disks intact | Preserve member data and PKI; follow [etcd restore](../operations/backups.md#etcd-restore) once quorum cannot be recovered. |
+| Control-plane disks lost, Ceph workers survive | [Preserve and assess the workers](#surviving-workers); restore the original Kubernetes identity if possible. |
+| One OSD lost, other OSDs and mons healthy | Check PG availability and remaining redundancy; follow [Rook's OSD replacement](https://rook.io/docs/rook/latest/Storage-Configuration/Advanced/ceph-osd-mgmt/). Never purge until Ceph reports that OSD safe to destroy. |
+| Ceph storage confirmed lost | Recover from the [off-cluster copy](../operations/backups.md#restoring-from-the-copy); hold consumers and backup writers until data is validated ([#2119](https://github.com/JanWelker/homelab/issues/2119)). |
+| Site lost | Establish which independent copy is actually reachable; the local NAS is [not off-site](../architecture/limitations.md). Restore onto new storage if a usable copy exists. |
+
+### Surviving workers
+
+1. Fence old controllers and keep normal GitOps suspended. Before PXE,
+   fresh Rook reconciliation or disk changes, inventory worker monitor
+   stores under `dataDirHostPath`, OSD devices by serial and BlueStore
+   identity, and the original Ceph FSID. Compare views from survivors and
+   saved maps; preserve disk images and monitor state before repair.
+2. Verify the matching etcd snapshot, host PKI (including CA and service
+   account keys), API encryption configuration and keys if used,
+   Rook metadata/keyrings, and an independent, readable backup copy.
+   If identity, monitor state, OSD coverage or recovery material is
+   uncertain, stop and retain the originals. A snapshot alone cannot
+   restore the control-plane files.
+3. Prefer the original API and etcd identity with its Rook and PV/PVC
+   metadata. If that is unavailable, evaluate [Rook adoption](https://rook.io/docs/rook/latest/Troubleshooting/disaster-recovery/#adopt-an-existing-rook-ceph-cluster-into-a-new-kubernetes-cluster)
+   on isolated copies only, with a usable monitor store and sufficient
+   OSDs; recovering Ceph alone does not recover the Kubernetes bindings.
+4. Rehearse separately from a clean rebuild: seed a file and save its hash
+   and PV handle; lose only the control plane in an isolated copy. Verify
+   original FSID, monitor quorum, OSD/PG health, and mount that existing
+   volume read-only to compare its hash before enabling consumers. If
+   evidence fails, preserve disks and test restoration onto new storage.
+
 ### No OSDs after reprovisioning
 
-A node whose `rook-osd` partition still carries a previous cluster's BlueStore
-signature gets no OSD: the `CephCluster` reports `Ready` with `HEALTH_WARN`,
-`kubectl -n rook-ceph get pods -l app=rook-ceph-osd` is empty, and the first
-PVC — `data-openbao-0` on a fresh bootstrap — stays `Pending`.
+A stale BlueStore signature can block provisioning on a confirmed clean rebuild.
+A different FSID is evidence of an older cluster, not permission to erase it.
 
-!!! danger "The old cluster's data is already gone"
-    Once the mons that held the cluster map left with the old control plane, those OSDs cannot be re-adopted by anything. Take a backup off the disks *before* a rebuild if you need one.
-
-1. Confirm the cause:
-
-    ```bash
-    kubectl -n rook-ceph logs job/rook-ceph-osd-prepare-<node> | tail -3
-    # skipping device "nvme0n1p10" because it contains a filesystem "ceph_bluestore"
-    # skipping osd.3: "..." belonging to a different ceph cluster "..."
-    ```
-
-2. Rebuild the node, steps 3 to 7 of
-   [Rebuilding or repartitioning a node](../operations/nodes.md#rebuilding-or-repartitioning-a-node):
-   `make reinstall` only arms the PXE menu, and the
-   [installer](../architecture/boot-process.md) wipes the disk when the node
-   network-boots.
-
-3. If the node cannot be rebuilt now, wipe the partition by hand over SSH.
-   `wipefs` removes the signature Rook skips on; the `dd` removes the
-   BlueStore label behind it. Address it by label, as Ignition does, rather
-   than by the device name in the log:
-
-    ```bash
-    sudo wipefs -a /dev/disk/by-partlabel/rook-osd
-    sudo dd if=/dev/zero of=/dev/disk/by-partlabel/rook-osd bs=1M count=200
-    ```
-
-4. Restart the operator so it recreates the `osd-prepare` jobs:
-
-    ```bash
-    kubectl -n rook-ceph rollout restart deploy/rook-ceph-operator
-    ```
-
-5. Confirm an OSD per node and a binding PVC:
+1. Inspect `job/rook-ceph-osd-prepare-<node>` logs for device and FSID.
+2. Once the [assessment](#surviving-workers) rules out reuse, obtain explicit
+   approval for the identified disk and follow
+   [node reprovisioning](../operations/nodes.md#rebuilding-or-repartitioning-a-node).
+3. Confirm the replacement OSD and a binding PVC:
 
     ```bash
     make storage-check
