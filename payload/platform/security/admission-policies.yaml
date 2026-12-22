@@ -734,6 +734,11 @@ spec:
   validations:
     - expression: >-
         request.userInfo.username == 'system:serviceaccount:cert-manager:cert-manager' ||
+        (request.operation == 'CREATE' && request.dryRun == true &&
+          request.namespace == 'cert-manager' &&
+          request.resource.group == 'cert-manager.io' &&
+          request.resource.resource == 'certificaterequests' &&
+          request.userInfo.username == 'system:serviceaccount:cert-manager:cert-manager-startupapicheck') ||
         (request.operation == 'UPDATE' && object.spec == oldObject.spec)
       message: Only cert-manager may create or change an issuance request, order or challenge.
       reason: Forbidden
