@@ -2638,13 +2638,13 @@ Linux jobs of a private repository run here instead of on GitHub's hosted runner
 
 |  |  |
 | --- | --- |
-| Scale sets | `homelab` and `homelab-wait` (`AutoscalingRunnerSet`), Helm releases `shotapp` and `shotapp-wait` |
-| Workflow label | `runs-on: homelab` |
+| Scale sets | `homelab`, `homelab-wait` and `homelab-buildah` |
+| Workflow label | `homelab` normally; `ARC_BUILDAH_ENABLED=true` routes image jobs to `homelab-buildah` |
 | Depends on | [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md>) for the GitHub App in `kv/arc-runners/github-app` |
 | If it is down | Jobs on `runs-on: homelab` queue on GitHub until a runner registers; nothing else notices |
 | Health check | `kubectl -n arc-systems get pods` → the controller and one listener per scale set Running |
-| Namespaces | `arc-systems` for the controller and the listeners, `arc-runners` for the runner pods, `arc-jobs` for the job pods the container hook starts |
-| Files | [`payload/platform/arc-controller/`](<https://github.com/JanWelker/homelab/tree/main/payload/platform/arc-controller>), [`payload/platform/arc-runners/`](<https://github.com/JanWelker/homelab/tree/main/payload/platform/arc-runners>), and the three namespaces' files under `payload/platform/security/` |
+| Namespaces | `arc-systems` controller/listeners, `arc-runners` runners, `arc-jobs` ordinary jobs, `arc-builds` images |
+| Files | [`payload/platform/arc-controller/`](<https://github.com/JanWelker/homelab/tree/main/payload/platform/arc-controller>), [`payload/platform/arc-runners/`](<https://github.com/JanWelker/homelab/tree/main/payload/platform/arc-runners>), `payload/platform/security/` |
 
 ## Configuration
 
@@ -2656,7 +2656,7 @@ Linux jobs of a private repository run here instead of on GitHub's hosted runner
 | `controllerServiceAccount` spelled out | The chart finds the controller with Helm `lookup`, which Argo CD does not run |
 | `minRunners` and `maxRunners` | Scale to zero between pushes and bound concurrent builds |
 | `containerMode: kubernetes-novolume` | The hook creates [job pods](<#job-pods>) without Docker or PVCs |
-| `ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER: "false"` | A job without `container:` runs in the runner pod itself, as on a hosted runner |
+| `ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER` | The builder requires a job container; the ordinary set also runs steps directly |
 | `arc-runners` and `arc-jobs` enforce `baseline` | The runner image uses `sudo`, and a service container such as PostgreSQL starts as root; neither passes `restricted` |
 | `arc-jobs` is exempt from the user-namespace kill | buildah builds the images as root without `CAP_SYS_ADMIN`, which `baseline` forbids, so it re-executes itself in a user namespace; [Tetragon](<https://homelab.wlkr.ch/platform/tetragon/index.md#enforcement>) records those instead of killing them, and its [alerts](<https://homelab.wlkr.ch/platform/tetragon/index.md#policies>) leave out buildah's and `go`'s expected events |
 | The runner image as a full reference with a digest | Renovate tracks it; the chart passes the same image to the hook for the job pod's init container |
@@ -2696,7 +2696,7 @@ The **GitHub Actions Runners** dashboard in `payload/platform/arc-controller/gra
 
 ### Network policy
 
-Every rule in `arc-runners.yaml` and `arc-jobs.yaml` under `payload/platform/security/network-policies/`. Unlike other namespaces, egress is every public address, not a list of names.
+Runner rules in `arc-runners.yaml`, `arc-builds.yaml` and `arc-jobs.yaml` under `payload/platform/security/network-policies/`. Unlike other namespaces, egress is every public address, not a list of names.
 
 | Rule | Why |
 | --- | --- |

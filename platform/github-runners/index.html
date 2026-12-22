@@ -2896,11 +2896,11 @@ stay on GitHub.</p>
 <tbody>
 <tr>
 <td>Scale sets</td>
-<td><code>homelab</code> and <code>homelab-wait</code> (<code>AutoscalingRunnerSet</code>), Helm releases <code>shotapp</code> and <code>shotapp-wait</code></td>
+<td><code>homelab</code>, <code>homelab-wait</code> and <code>homelab-buildah</code></td>
 </tr>
 <tr>
 <td>Workflow label</td>
-<td><code>runs-on: homelab</code></td>
+<td><code>homelab</code> normally; <code>ARC_BUILDAH_ENABLED=true</code> routes image jobs to <code>homelab-buildah</code></td>
 </tr>
 <tr>
 <td>Depends on</td>
@@ -2916,11 +2916,11 @@ stay on GitHub.</p>
 </tr>
 <tr>
 <td>Namespaces</td>
-<td><code>arc-systems</code> for the controller and the listeners, <code>arc-runners</code> for the runner pods, <code>arc-jobs</code> for the job pods the container hook starts</td>
+<td><code>arc-systems</code> controller/listeners, <code>arc-runners</code> runners, <code>arc-jobs</code> ordinary jobs, <code>arc-builds</code> images</td>
 </tr>
 <tr>
 <td>Files</td>
-<td><a href="https://github.com/JanWelker/homelab/tree/main/payload/platform/arc-controller"><code>payload/platform/arc-controller/</code></a>, <a href="https://github.com/JanWelker/homelab/tree/main/payload/platform/arc-runners"><code>payload/platform/arc-runners/</code></a>, and the three namespaces' files under <code>payload/platform/security/</code></td>
+<td><a href="https://github.com/JanWelker/homelab/tree/main/payload/platform/arc-controller"><code>payload/platform/arc-controller/</code></a>, <a href="https://github.com/JanWelker/homelab/tree/main/payload/platform/arc-runners"><code>payload/platform/arc-runners/</code></a>, <code>payload/platform/security/</code></td>
 </tr>
 </tbody>
 </table>
@@ -2958,8 +2958,8 @@ stay on GitHub.</p>
 <td>The hook creates <a href="#job-pods">job pods</a> without Docker or PVCs</td>
 </tr>
 <tr>
-<td><code>ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER: "false"</code></td>
-<td>A job without <code>container:</code> runs in the runner pod itself, as on a hosted runner</td>
+<td><code>ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER</code></td>
+<td>The builder requires a job container; the ordinary set also runs steps directly</td>
 </tr>
 <tr>
 <td><code>arc-runners</code> and <code>arc-jobs</code> enforce <code>baseline</code></td>
@@ -3062,7 +3062,7 @@ namespace, instead of the pod's <code>arc-systems</code>.</p>
 panels read the scale set from the listener pod's name, as the job metrics lack it. Upstream's sample dashboard is not vendored: it
 filters on a scale set label this version does not export.</p>
 <h3 id="network-policy">Network policy<a class="headerlink" href="#network-policy" title="Permanent link">&para;</a></h3>
-<p>Every rule in <code>arc-runners.yaml</code> and <code>arc-jobs.yaml</code> under
+<p>Runner rules in <code>arc-runners.yaml</code>, <code>arc-builds.yaml</code> and <code>arc-jobs.yaml</code> under
 <code>payload/platform/security/network-policies/</code>. Unlike other namespaces,
 egress is every public address, not a list of names.</p>
 <table>
