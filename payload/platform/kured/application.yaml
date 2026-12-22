@@ -21,30 +21,57 @@ spec:
             rebootSentinel: /var/run/reboot-required
             rebootCommand: /bin/systemctl reboot
 
-            # period and drainTimeout from measured reboots; see docs/platform/kured.md
             period: 5m
-            # No startTime/endTime on purpose: reboots may happen at any hour.
             concurrency: 1
-
-            lockTtl: 1h
-            # Holds only the next node; the uncordon is immediate. See docs/platform/kured.md
             lockReleaseDelay: 5m
-
             drainTimeout: 5m
             drainGracePeriod: 120
             forceReboot: false
 
-            prometheusUrl: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
+            prometheusUrl: http://127.0.0.1:9091
             alertFiringOnly: true
-            # Inverts the regex: listed alerts are the only ones that block.
-            # Names must exist in a PrometheusRule; see docs/platform/kured.md
             alertFilterMatchOnly: true
-            # yamllint disable-line rule:line-length
-            alertFilterRegexp: '^(CephHealthError|CephHealthWarning|CephOSDDown|CephOSDHostDown|CephMonDown|CephMonDownQuorumAtRisk|CephPGsInactive|CephPGsUnclean|CephPGRecoveryAtRisk|CephPGBackfillAtRisk|CephPGUnavailableBlockingIO|etcdMembersDown|etcdInsufficientMembers|etcdNoLeader|KubeNodeNotReady|KubeNodeUnreachable|KubeAPIDown|OpenBaoSealed|OpenBaoNoActiveNode|VeleroBackupInProgress)$'
+            alertFilterRegexp: '^(KuredMaintenanceNotReady|CephHealthError|CephHealthWarning|CephOSDDown|CephOSDHostDown|CephMonDown|CephMonDownQuorumAtRisk|CephPGsInactive|CephPGsUnclean|CephPGRecoveryAtRisk|CephPGBackfillAtRisk|CephPGUnavailableBlockingIO|etcdMembersDown|etcdInsufficientMembers|etcdNoLeader|KubeNodeNotReady|KubeNodeUnreachable|KubeAPIDown|OpenBaoSealed|OpenBaoNoActiveNode|VeleroBackupInProgress)$'
 
             preferNoScheduleTaint: weave.works/kured-node-reboot
             annotateNodes: true
             logFormat: text
+
+          initContainers:
+            - name: maintenance-gate
+              restartPolicy: Always
+              image: gcr.io/distroless/python3-debian13:nonroot@sha256:ea9e345788506e3b546f48ac256f461ab4c98bd08360878ae27fb1ec500304f0
+              command: ["/usr/bin/python3", "-u", "/gate/query.py"]
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 65534
+                runAsGroup: 65534
+                seccompProfile:
+                  type: RuntimeDefault
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 5m
+                  memory: 24Mi
+                limits:
+                  memory: 64Mi
+              volumeMounts:
+                - name: maintenance-gate
+                  mountPath: /gate
+                  readOnly: true
+                # ServiceAccount admission skips containers with this path already mounted.
+                - name: no-api-token
+                  mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+                  readOnly: true
+          volumes:
+            - name: maintenance-gate
+              configMap:
+                name: kured-maintenance-gate
+            - name: no-api-token
+              emptyDir: {}
 
           metrics:
             create: true

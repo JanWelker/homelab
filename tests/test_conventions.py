@@ -371,6 +371,21 @@ def test_buildah_runner_requires_isolated_job_container(rendered):
     assert job['containers'][0]['name'] == '$job'
 
 
+def test_kured_gate_excludes_service_account_token(rendered):
+    (spec,) = [
+        pod_spec(obj)
+        for _, obj in objects(rendered, 'DaemonSet')
+        if obj['metadata'].get('namespace') == 'kured' and obj['metadata']['name'] == 'kured'
+    ]
+    path = '/var/run/secrets/kubernetes.io/serviceaccount'
+    (gate,) = [c for c in spec['initContainers'] if c['name'] == 'maintenance-gate']
+    (mask,) = [m for m in gate['volumeMounts'] if m['mountPath'] == path]
+    assert mask['readOnly']
+    assert {'name': mask['name'], 'emptyDir': {}} in spec['volumes']
+    (daemon,) = [c for c in spec['containers'] if c['name'] == 'kured']
+    assert all(m['mountPath'] != path for m in daemon.get('volumeMounts', []))
+
+
 def test_network_policy_files_hold_their_own_namespace():
     directory = ROOT / 'payload/platform/security/network-policies'
     violations = []
