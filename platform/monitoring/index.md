@@ -36,7 +36,7 @@ ESO renders Alertmanager's email configuration into its `configSecret`. Only the
 | Grouping by `namespace`, with `group_interval` and `repeat_interval` in hours and a shorter pair for `critical`; resolved notifications sent | mailbox.org caps what an account may send, and a namespace's alerts usually share a cause |
 | `Watchdog` routed to `null` | It fires continuously as proof the pipeline is alive; mailed, it would be filtered |
 | `VeleroBackupInProgress` routed to `null` | It fires for every nightly backup as [Kured's gate](<https://homelab.wlkr.ch/platform/kured/index.md#configuration>), not as a problem |
-| `KubeJobFailed` disabled in the chart (`defaultRules.disabled`) and redefined in `job-rules.yaml`, bound to Jobs started in the last day | The chart's rule fires as long as a failed Job object exists, so one old failure reads as an outage for weeks. Failed Jobs carry no failure time, so the bound counts from the start |
+| `KubeJobFailed` replaced by `job-rules.yaml` | Old failures stop alerting; Jobs have a start time and no failure timestamp |
 | Inhibit rules repeated from the chart defaults, plus `PrometheusScrapeOutage` over `TargetDown` and `OpenBaoNoActiveNode` | A supplied config replaces the whole document; the two only report a missing metric |
 | Every templated value through `toJson` | A password with `:`, `#` or a quote cannot break the file |
 | `externalUrl` on both `prometheusSpec` and `alertmanagerSpec` in `application.yaml` | A mail's "Source" and Alertmanager links are built from these; unset, they point at the in-cluster Service |
@@ -47,6 +47,8 @@ Rules written here; the thresholds are in each file:
 | --- | --- |
 | `CertificateNotReady`, `CertificateExpiringSoon` | A Certificate is not Ready, or is close to expiry |
 | `ArgoCDApplicationUnhealthy`, `ArgoCDApplicationOutOfSync` | An Application stays Degraded, Missing or OutOfSync longer than the [retries](<https://homelab.wlkr.ch/architecture/gitops/index.md#sync-policy>) run |
+| `ArgoCDApplicationSetReconciliationError` | The ApplicationSet controller reports a reconcile problem |
+| `ArgoCDExpectedApplicationMissing`, `ArgoCDExpectedInventoryStale` | An Application declared in either Git repository is absent, or the independent inventory cannot refresh or be scraped |
 | `ExternalSecretNotReady`, `PushSecretNotReady` | One is not Ready; after an OpenBao restart every one fires until it is unsealed |
 | `NodeRebootPending`, `NodeOsVersionDrift`, `NodeKubeletVersionDrift`, `ControlPlaneVersionLag` | A staged update waits for its reboot, or nodes or API server disagree on versions — see [OS updates](<https://homelab.wlkr.ch/operations/upgrades/index.md#os-updates>) |
 | `PrometheusScrapeOutage` | Targets in several namespaces are down at once: Prometheus is cut off, or nodes are gone |

@@ -1002,7 +1002,7 @@ Everything else is a component directory with one `application.yaml`, including 
 
 Bootstrap seeds [AppProjects](<https://github.com/JanWelker/homelab/blob/main/payload/platform/argocd-projects/projects.yaml>) before `argocd` references `system`; `argocd-projects` adopts them. Repair a broken project with `kubectl apply`.
 
-Each `application.yaml` is a complete Application: the generator copies its labels, annotations, finalizers and `spec` unchanged.
+CI uses pinned Argo CD and a shared workload checkout to compare generated identities, labels, annotations, finalizers and specs with `application.yaml`. Record removals, renames and transfers in `.github/application-retirements.yaml` under `ownerNamespace/ownerName:appNamespace/appName`.
 
 ## Sync policy
 
@@ -1041,7 +1041,7 @@ Both bootstrap Helm targets seed the [PriorityClasses](<https://github.com/JanWe
 | A working `ClusterSecretStore` | is Degraded on every `ExternalSecret` | OpenBao is unsealed and holds the key |
 | A Gateway to attach to | is Progressing on every `HTTPRoute` | `gateway-api` holds its certificates |
 
-Two placement rules keep this convergence short. **A resource lives with what it needs, not with what it configures:** the `ClusterSecretStore` is in `openbao`, not `external-secrets`, and cert-manager's issuers and certificates are their own `certificates` Application, so the controllers report Healthy on their own and the resources that wait for OpenBao are the ones that say so. **A resource that fails to apply for longer than the retry budget belongs elsewhere:** the budget covers a chart arriving minutes late, not a human.
+Place resources with their dependencies. `ClusterSecretStore` lives in `openbao`; issuers and certificates have their own Application. The controllers can then report Healthy while dependent resources wait. Move resources whose dependencies take longer than the retry budget to appear.
 
 ### Bootstrap pauses at OpenBao
 
@@ -3113,7 +3113,7 @@ ESO renders Alertmanager's email configuration into its `configSecret`. Only the
 | Grouping by `namespace`, with `group_interval` and `repeat_interval` in hours and a shorter pair for `critical`; resolved notifications sent | mailbox.org caps what an account may send, and a namespace's alerts usually share a cause |
 | `Watchdog` routed to `null` | It fires continuously as proof the pipeline is alive; mailed, it would be filtered |
 | `VeleroBackupInProgress` routed to `null` | It fires for every nightly backup as [Kured's gate](<https://homelab.wlkr.ch/platform/kured/index.md#configuration>), not as a problem |
-| `KubeJobFailed` disabled in the chart (`defaultRules.disabled`) and redefined in `job-rules.yaml`, bound to Jobs started in the last day | The chart's rule fires as long as a failed Job object exists, so one old failure reads as an outage for weeks. Failed Jobs carry no failure time, so the bound counts from the start |
+| `KubeJobFailed` replaced by `job-rules.yaml` | Old failures stop alerting; Jobs have a start time and no failure timestamp |
 | Inhibit rules repeated from the chart defaults, plus `PrometheusScrapeOutage` over `TargetDown` and `OpenBaoNoActiveNode` | A supplied config replaces the whole document; the two only report a missing metric |
 | Every templated value through `toJson` | A password with `:`, `#` or a quote cannot break the file |
 | `externalUrl` on both `prometheusSpec` and `alertmanagerSpec` in `application.yaml` | A mail's "Source" and Alertmanager links are built from these; unset, they point at the in-cluster Service |
@@ -3124,6 +3124,8 @@ Rules written here; the thresholds are in each file:
 | --- | --- |
 | `CertificateNotReady`, `CertificateExpiringSoon` | A Certificate is not Ready, or is close to expiry |
 | `ArgoCDApplicationUnhealthy`, `ArgoCDApplicationOutOfSync` | An Application stays Degraded, Missing or OutOfSync longer than the [retries](<https://homelab.wlkr.ch/architecture/gitops/index.md#sync-policy>) run |
+| `ArgoCDApplicationSetReconciliationError` | The ApplicationSet controller reports a reconcile problem |
+| `ArgoCDExpectedApplicationMissing`, `ArgoCDExpectedInventoryStale` | An Application declared in either Git repository is absent, or the independent inventory cannot refresh or be scraped |
 | `ExternalSecretNotReady`, `PushSecretNotReady` | One is not Ready; after an OpenBao restart every one fires until it is unsealed |
 | `NodeRebootPending`, `NodeOsVersionDrift`, `NodeKubeletVersionDrift`, `ControlPlaneVersionLag` | A staged update waits for its reboot, or nodes or API server disagree on versions — see [OS updates](<https://homelab.wlkr.ch/operations/upgrades/index.md#os-updates>) |
 | `PrometheusScrapeOutage` | Targets in several namespaces are down at once: Prometheus is cut off, or nodes are gone |

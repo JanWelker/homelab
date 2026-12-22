@@ -3038,8 +3038,8 @@ Only the password supports a file; login and recipient also stay outside Git.</p
 <td>It fires for every nightly backup as <a href="../kured/#configuration">Kured's gate</a>, not as a problem</td>
 </tr>
 <tr>
-<td><code>KubeJobFailed</code> disabled in the chart (<code>defaultRules.disabled</code>) and redefined in <code>job-rules.yaml</code>, bound to Jobs started in the last day</td>
-<td>The chart's rule fires as long as a failed Job object exists, so one old failure reads as an outage for weeks. Failed Jobs carry no failure time, so the bound counts from the start</td>
+<td><code>KubeJobFailed</code> replaced by <code>job-rules.yaml</code></td>
+<td>Old failures stop alerting; Jobs have a start time and no failure timestamp</td>
 </tr>
 <tr>
 <td>Inhibit rules repeated from the chart defaults, plus <code>PrometheusScrapeOutage</code> over <code>TargetDown</code> and <code>OpenBaoNoActiveNode</code></td>
@@ -3071,6 +3071,14 @@ Only the password supports a file; login and recipient also stay outside Git.</p
 <tr>
 <td><code>ArgoCDApplicationUnhealthy</code>, <code>ArgoCDApplicationOutOfSync</code></td>
 <td>An Application stays Degraded, Missing or OutOfSync longer than the <a href="../../architecture/gitops/#sync-policy">retries</a> run</td>
+</tr>
+<tr>
+<td><code>ArgoCDApplicationSetReconciliationError</code></td>
+<td>The ApplicationSet controller reports a reconcile problem</td>
+</tr>
+<tr>
+<td><code>ArgoCDExpectedApplicationMissing</code>, <code>ArgoCDExpectedInventoryStale</code></td>
+<td>An Application declared in either Git repository is absent, or the independent inventory cannot refresh or be scraped</td>
 </tr>
 <tr>
 <td><code>ExternalSecretNotReady</code>, <code>PushSecretNotReady</code></td>

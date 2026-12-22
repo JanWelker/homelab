@@ -2880,8 +2880,10 @@ including ArgoCD's own supporting resources:</p>
 <p>Bootstrap seeds <a href="https://github.com/JanWelker/homelab/blob/main/payload/platform/argocd-projects/projects.yaml">AppProjects</a>
 before <code>argocd</code> references <code>system</code>; <code>argocd-projects</code> adopts them. Repair
 a broken project with <code>kubectl apply</code>.</p>
-<p>Each <code>application.yaml</code> is a complete Application: the generator copies its
-labels, annotations, finalizers and <code>spec</code> unchanged.</p>
+<p>CI uses pinned Argo CD and a shared workload checkout to compare generated
+identities, labels, annotations, finalizers and specs with <code>application.yaml</code>.
+Record removals, renames and transfers in <code>.github/application-retirements.yaml</code>
+under <code>ownerNamespace/ownerName:appNamespace/appName</code>.</p>
 <h2 id="sync-policy">Sync policy<a class="headerlink" href="#sync-policy" title="Permanent link">&para;</a></h2>
 <p>Every Application, generated or not, carries the same <code>syncPolicy</code>: automated
 sync with <code>prune</code> and <code>selfHeal</code>, and a <code>retry</code> block:</p>
@@ -2959,13 +2961,10 @@ that apply wait for readiness. See <a href="../../platform/#rollout-order">Rollo
 </tr>
 </tbody>
 </table>
-<p>Two placement rules keep this convergence short. <strong>A resource lives with what
-it needs, not with what it configures:</strong> the <code>ClusterSecretStore</code> is in
-<code>openbao</code>, not <code>external-secrets</code>, and cert-manager's issuers and certificates
-are their own <code>certificates</code> Application, so the controllers report Healthy on
-their own and the resources that wait for OpenBao are the ones that say so.
-<strong>A resource that fails to apply for longer than the retry budget belongs
-elsewhere:</strong> the budget covers a chart arriving minutes late, not a human.</p>
+<p>Place resources with their dependencies. <code>ClusterSecretStore</code> lives in
+<code>openbao</code>; issuers and certificates have their own Application. The controllers
+can then report Healthy while dependent resources wait. Move resources whose
+dependencies take longer than the retry budget to appear.</p>
 <h3 id="bootstrap-pauses-at-openbao">Bootstrap pauses at OpenBao<a class="headerlink" href="#bootstrap-pauses-at-openbao" title="Permanent link">&para;</a></h3>
 <p>A fresh cluster looks stuck at OpenBao by design. OpenBao's pods report Ready
 while sealed, but its <code>ClusterSecretStore</code>, and every <code>ExternalSecret</code>, stays
