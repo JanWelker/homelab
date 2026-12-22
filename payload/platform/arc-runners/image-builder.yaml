@@ -1,0 +1,41 @@
+---
+# No runner registration or RoleBinding until the admission and workflow
+# controls have been verified. See docs/platform/github-runners.md#job-pods.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: arc-image-builder
+  namespace: arc-runners
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: arc-image-builder
+  namespace: arc-builds
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["get", "create"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "create", "delete"]
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: build-budget
+  namespace: arc-builds
+spec:
+  hard:
+    pods: "1"
+    secrets: "2"
+    limits.memory: 5Gi
+    requests.ephemeral-storage: 6Gi
+    limits.ephemeral-storage: 16Gi

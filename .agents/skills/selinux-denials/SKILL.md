@@ -78,7 +78,7 @@ reached only user-namespace creation. The sysctl read followed that failure.
 Do not grant mounts or relabelling from permissive logs alone.
 
 1. Isolate trusted builds from the shared `homelab-runner` identity and its
-   pod exec rights. The proposed `arc-image-builder` identity does not exist.
+   pod exec rights. Keep `arc-image-builder` unbound until admission is tested.
    A workflow selecting a runner label alone is insufficient authorization.
 2. Keep baseline admission. It currently rejects custom types even for the
    proposed identity. Resolve this before activation; the guard only denies.

@@ -23,7 +23,7 @@ spec:
         object.spec.?ephemeralContainers.orValue([]).exists(c, c.?securityContext.?seLinuxOptions.?type.orValue('') == 'arc-buildah.process')
   validations:
     - expression: >-
-        request.operation == 'CREATE' && request.namespace == 'arc-jobs' &&
+        request.operation == 'CREATE' && request.namespace == 'arc-builds' &&
         request.userInfo.username == 'system:serviceaccount:arc-runners:arc-image-builder'
       message: Only the dedicated build runner may create ARC build-domain pods.
     - expression: >-

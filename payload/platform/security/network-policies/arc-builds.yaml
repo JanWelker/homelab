@@ -1,0 +1,20 @@
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: default-ingress
+  namespace: arc-builds
+spec:
+  endpointSelector: {}
+  ingressDeny:
+    - fromEntities: [all]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: default-egress
+  namespace: arc-builds
+spec:
+  endpointSelector: {}
+  egressDeny:
+    - toEntities: [all]
