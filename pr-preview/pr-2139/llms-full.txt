@@ -629,7 +629,7 @@ Ansible never edits a node's files: it renders Ignition configs on the deploymen
 | --- | --- |
 | `config.yaml` | Generates the bootstrap token, certificate key, etcd encryption keys and each node's SSH host key into `output/credentials/` (mode `0700`), and `output/known_hosts` from the host keys; renders the Ignition configs via Butane into `output/http` (mode `0600`, the node config first: the installer config pins its sha512) and the reprovision configs with each node's checksum into `output/reprovision`, the per-MAC PXE menus into `output/tftp/pxelinux.cfg/`, the router's FRR config into `output/router/frr-bgp.conf`, and a kubeadm config copy into `output/tmp/` |
 | `download.yaml` | Fetches the Flatcar kernel, initrd and OS image, checked against the `.DIGESTS.asc` that `gpgv` verifies; the Kubernetes sysext; and the syslinux files, checked against `sha256sums.asc`. The signing keys are trusted through fingerprints pinned in the playbook |
-| `reinstall.yaml` | Rewrites `DEFAULT` in the generated PXE menus — `install` to arm, `localboot` to disarm. `make reinstall` and `make reinstall-cancel` are the two directions, both taking `LIMIT=<host>`. Arming refuses while `bootstrap_cluster` is `true` and the API VIP answers, or when an [endpoint name](<https://homelab.wlkr.ch/operations/control-plane-vip/index.md#endpoint-name>) is not the one the cluster publishes. `make config` keeps each menu's `DEFAULT`, so an armed node stays armed. See [Switching back to local boot](<https://homelab.wlkr.ch/architecture/boot-process/index.md#switching-back-to-local-boot>) |
+| `reinstall.yaml` | Rewrites `DEFAULT`: `make reinstall` arms and `make reinstall-cancel` disarms, both taking `LIMIT=<host>`. Arming refuses while `bootstrap_cluster` is `true` and the API VIP answers, or when an [endpoint name](<https://homelab.wlkr.ch/operations/control-plane-vip/index.md#endpoint-name>) differs from the published one. See [Switching back to local boot](<https://homelab.wlkr.ch/architecture/boot-process/index.md#switching-back-to-local-boot>) |
 | `reprovision.yaml` | `make reprovision LIMIT=<host>`: stages [`flatcar-reset`](<https://homelab.wlkr.ch/operations/nodes/index.md#reprovisioning-a-node>) with its reprovision config and sets Kured's sentinel |
 | `kube-upgrade.yaml` | `make kube-upgrade`: [`kubeadm upgrade`](<https://homelab.wlkr.ch/operations/upgrades/index.md#kubernetes>) after a new sysext |
 | `kube-certs.yaml` | `make kube-certs`: [certificate renewal](<https://homelab.wlkr.ch/operations/upgrades/index.md#control-plane-certificates>) |
@@ -847,9 +847,9 @@ The node boots from its own disk; the boot server should be off.
 
 > [!NOTE]
 >
-> **Two boot paths, and the menu picks the safe one**
+> **The menu picks the boot path**
 >
-> `PROMPT 0` boots whatever `DEFAULT` names. A new menu says `DEFAULT localboot`, so a node that network-boots lands on its own disk; `make config` keeps whatever a menu already says, so an armed node stays armed. `make reinstall` rewrites that one line to arm it; see [Rebuilding or repartitioning a node](<https://homelab.wlkr.ch/operations/nodes/index.md#rebuilding-or-repartitioning-a-node>). Holding Shift or Alt at boot forces the prompt, the escape hatch for a node armed by mistake.
+> `make config` removes inventory-obsolete MAC menus and preserves `DEFAULT` only for the same host and MAC. New menus default to `localboot`; `make reinstall` arms them. See [Rebuilding or repartitioning a node](<https://homelab.wlkr.ch/operations/nodes/index.md#rebuilding-or-repartitioning-a-node>). Shift or Alt at boot forces the prompt if a node was armed by mistake.
 
 ## Boot server
 
@@ -874,7 +874,7 @@ Leave it in the foreground. It opens by naming what it serves and which nodes ar
 20:34:17  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  collecting its boot menu -- armed, so it will install
 20:34:48  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  collecting its Ignition config
 20:34:48  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  collecting the OS image (1.2 GB) -- this is the long one
-20:36:12  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  OS image delivered -- switching to local boot, so the reboot lands on the disk
+20:36:12  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  OS image delivered -- 01-fc-3f-db-0d-8f-5c switched to local boot
 20:38:40  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  collecting the kubernetes sysext (61.4 MB)
 ```
 
@@ -882,9 +882,9 @@ A node is identified by MAC from the `01-<mac>` menu it fetches, and after the i
 
 ## Switching back to local boot
 
-`make reinstall` writes `DEFAULT install` into a node's menu and nothing in the generated files writes it back, so firmware that network-boots first would reinstall forever. The boot server therefore disarms the node the moment it has delivered the whole OS image — the same edit `make reinstall-cancel` makes. A node that never fetched an Ignition config cannot be identified by name; the server says so and tells you to run `make reinstall-cancel` yourself.
+After sending the whole OS image, the boot server disarms the exact MAC menu requested from the node's unique inventory address. If the server missed that request, the identity changed, or the write failed, it logs a warning or error: check `DEFAULT` before rebooting. Use `make reinstall-cancel LIMIT=<node>` for the current inventory menu; run `make config` with the server stopped to remove obsolete menus.
 
-Arming survives the boot server, because the menu is a file on disk. `Ctrl-C` therefore checks: if anything is still armed it offers `Disarm 2 node(s) now? [Y/n]`. Enter accepts; anything else leaves them armed and repeats the cancel command. Without a terminal on stdin it warns and leaves them armed.
+Arming survives the boot server, because the menu is a file on disk. `Ctrl-C` therefore checks: if anything is still armed it offers `Disarm 2 menu(s) now? [Y/n]`. Enter accepts; anything else leaves them armed and repeats the cancel command. Without a terminal on stdin it warns and leaves them armed.
 
 > [!WARNING]
 >
@@ -1129,14 +1129,14 @@ One surface faces the Internet: the router forwards ports 80 and 443 to `apps-ga
 
 ## Provisioning
 
-Provisioning is the least protected phase: it runs before any of the cluster's own security exists.
+Provisioning runs before cluster security is in place.
 
 | Property | Detail |
 | --- | --- |
 | Ignition travels over HTTP | Isolate provisioning: per-address restrictions and the installer's hash authenticate neither the first download nor the LAN |
 | Those configs embed join credentials | The bootstrap `token`, and on control-plane nodes the `certificateKey`, together enough to join a new control-plane node. Only the init host has them in its kubeadm config; the others get a `0600` environment file that `bootstrap-k8s.service` names by variable. The service deletes both files once the node has joined, so neither `systemctl show` nor the disk keeps them |
 | The control-plane configs embed the etcd encryption key | `/etc/kubernetes/enc/encryption-config.yaml` is inlined with the key that encrypts every Secret at rest. It has no TTL: whoever fetched a control-plane config can read Secrets out of any etcd backup for the life of the cluster |
-| Join trust | `make config` pins the CA public key from `output/kubeconfig`. Only a missing file selects unpinned discovery; preserve it after bootstrap |
+| Join trust | Only a missing `output/kubeconfig` permits unpinned discovery. Preserve it after bootstrap so `make config` pins the CA key; validate a disposable join before rollout |
 | Sysext updates set `Verify=false` | On first boot Ignition checks each image against the sha256 the boot server was given, so a substituted image fails. Later sysupdate downloads travel over HTTPS with signature verification off; the transfer config naming their source is inlined from Git, not fetched |
 | The PXE kernel, initrd and bootloader are signature-checked | `make download` takes their sums only from a clearsigned file that `gpgv` verifies against a pinned key fingerprint: Flatcar's image signing key for `.DIGESTS.asc`, kernel.org's autosigner for syslinux's `sha256sums.asc` |
 | The OS image is signature-checked | `flatcar-install` is given `-b`/`-V`, so the node downloads the image and its detached signature and checks both against Flatcar's key before writing anything |
@@ -1851,7 +1851,7 @@ List one `hostedzone/<zone-id>` ARN per zone a Certificate names.
 
 ### Issuer scope
 
-Only Gateway and session names may use ClusterIssuers. Only cert-manager may create or change request, order and challenge specs before automatic approval; see [policies](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>).
+The [admission policies](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>) scope ClusterIssuer certificates and intermediates. `approveSignerNames` grants auto-approval for both ACME signers and namespaced issuers, including [self-signed webhooks](<https://homelab.wlkr.ch/platform/security-profiles-operator/index.md>).
 
 ### Pods from the controllers
 
@@ -1871,7 +1871,7 @@ ESO creates the `route53-credentials` Secret within its `refreshInterval`, or [i
 
 ## Health check
 
-Work down the chain of custody; the answer is nearly always further back than the `Certificate`:
+For issuer changes, verify staging issuance and renewal through to `Ready=True` and a new certificate revision:
 
 ```bash
 kubectl describe certificate -n kube-system <name>
@@ -1912,16 +1912,16 @@ Cilium is the CNI: it replaces `kube-proxy`, terminates ingress through Gateway 
 | `k8sServiceHost` as a literal IP | With `kube-proxy` gone Cilium cannot reach the API server through a Service, so it names the [control-plane VIP](<https://homelab.wlkr.ch/operations/control-plane-vip/index.md>) — see [Pitfalls](<#pitfalls>) |
 | Gateway API | Replaces an Ingress controller — see [Gateway API](<https://homelab.wlkr.ch/platform/gateway-api/index.md>) |
 | `lb-pools.yaml` | One address each for the apps and infra Gateways, announced over L2 ARP so the LAN can find them |
-| `bgp.yaml` | The same two addresses as `/32` routes over eBGP from every control-plane node to the router. The router sends traffic from other VLANs, VPN clients and port forwards to all three nodes and drops a dead one after the hold time, where L2 moves one lease. L2 stays because LAN hosts ARP for the addresses and never ask the router. The ASNs and timers are in `bgp.yaml`. The router side is FRR on the UDM Pro: `make config` renders it from the inventory's `router_*` variables into `output/router/frr-bgp.conf`, so a firmware reset is recovered by pasting that file with the [password](<#bgp-session-password>) added |
+| `bgp.yaml` | Control planes advertise both Gateway `/32`s to the router for VLANs, VPN and port forwards. BGP drops a failed peer after the hold time; LAN clients instead use ARP and the L2 lease. After a UDM Pro reset, run `make config` and restore FRR from `output/router/frr-bgp.conf` with the [password](<#bgp-session-password>) |
 | `encryption.type: wireguard` | Pod-to-pod only; `nodeEncryption` is deprecated |
 | Hubble, behind the [Authentik](<https://homelab.wlkr.ch/platform/authentik/index.md>) proxy outpost | Hubble has no authentication of its own; the HTTPRoute points at the outpost through a ReferenceGrant in `payload/platform/authentik/` |
 | Hubble metrics labelled by namespace | The chart's Hubble dashboards show nothing without them; namespace keeps the series count to the square of the namespace count. The HTTP metric adds workloads, but only for the Gateway's proxied traffic. |
-| `hubble.export.static` | Every flow with a `DROPPED`, `ERROR` or `AUDIT` verdict, and every HTTP request a policy proxies at L7, goes to a file on the node that [Alloy](<https://homelab.wlkr.ch/platform/logging/index.md>) tails into Loki, with a field mask that keeps identities, ports and the request line. Hubble's own buffer is minutes deep; this is the record the L7 rules are tightened from. Other forwarded flows are too many to export. |
-| `hubble.redact` | Before export or Relay, remove URL queries and passwords and redact headers except `User-Agent` and `Content-Type`. Signed URLs and callbacks carry credentials outside headers. The method and path remain; redaction affects telemetry, not policy matching |
+| `hubble.export.static` | Export `DROPPED`, `ERROR`, `AUDIT` and L7 HTTP flows with identities, ports and request line; [Alloy](<https://homelab.wlkr.ch/platform/logging/index.md>) tails the node file into Loki |
+| `hubble.redact` | Strip URL queries and passwords, redact headers except `User-Agent` and `Content-Type`, and keep method and path. Policy matching is unchanged; see [verification](<#hubble-query-redaction>) |
 | `hostFirewall.enabled: true` | Filters traffic to the node's own addresses, which is every host-networked port, through `CiliumClusterwideNetworkPolicy` objects that select nodes. Nothing is denied on IPv4 until a policy selects the node; IPv6 differs, see [Pitfalls](<#pitfalls>). Rollout and policy in [Host firewall](<https://homelab.wlkr.ch/platform/security-policies/index.md#host-firewall>) |
 | `policyAuditMode: false` | Policies are enforced. On, verdicts are logged and not enforced for a rollout's observation week — see [Security Policies](<https://homelab.wlkr.ch/platform/security-policies/index.md#rollout>). Cluster-wide, and blind to L7 rules |
-| `rollOutCiliumPods` and the four `rollOutPods` | The agent, Envoy, the operator, Relay and the UI read their ConfigMap once, at startup. With a checksum of it on the pod template, a merged value rolls the pods and is live within minutes, and a value the agent refuses fails at merge time, not at the next unrelated restart. The price is that every change to `cilium-config` rolls the CNI on every node: running pods keep their networking, policy updates pause per node while its agent is down, and the [`k8sServiceHost` pitfall](<#pitfalls>) bites at merge, not later |
-| `updateStrategy.rollingUpdate.maxUnavailable: 1` | The chart default restarts the agent on two nodes at once, which can be two of the three control planes that hold the L2 leases and BGP sessions; one at a time keeps every Gateway address announced |
+| `rollOutCiliumPods` and `rollOutPods` | ConfigMap checksums restart components when startup settings change. Running pods keep networking during agent restarts; node-local policy updates pause |
+| Agent and Envoy `updateStrategy` | Independent limits reduce concurrent disruption without withdrawing routes. A strategy-only change does not restart pods; see [Envoy rollout checks](<https://homelab.wlkr.ch/platform/gateway-api/index.md#envoy-rollout-checks>) |
 | `operator.replicas` above one | The operator owns Gateway API reconciliation, LoadBalancer IP allocation and the `cilium-secrets` sync: with one replica, a drain or crash of its node stalls all three until the reschedule. The chart's hostname anti-affinity keeps the replicas apart, so the standby is already running — see the [operator pitfall](<#pitfalls>) |
 | The operator's cluster-wide Secret read | The chart grants `get`, `list` and `watch` on all Secrets whenever Gateway API or `bgpControlPlane` is on, with no value to narrow it: the operator copies the certificate Secrets a Gateway names, in any namespace, into `cilium-secrets`. The [log alert](<https://homelab.wlkr.ch/platform/logging/index.md#alerting>) allowlists it |
 | `lb-pools.yaml` on `cilium.io/v2` | The storage version for `CiliumLoadBalancerIPPool`; `v2alpha1` is served as deprecated and warns on every sync. `CiliumL2AnnouncementPolicy` has no `v2` yet and stays |
@@ -1973,6 +1973,12 @@ The same verdicts, for the whole Loki retention window, in Grafana:
 ```text
 {job="hubble", verdict="DROPPED"} | json | flow_drop_reason_desc="POLICY_DENIED"
 ```
+
+### Hubble query redaction
+
+1. After sync and agent rollout, send `GET /hubble-<id>?probe=query-<id>` through an allowed plaintext HTTP L7 policy with a fresh synthetic ID.
+2. Find fresh events in Relay (`hubble observe --since 2m --protocol http -o jsonpb`), the [node export and Loki](<https://homelab.wlkr.ch/platform/logging/index.md#sources>). Each must show `GET` and the path in `flow.l7.http`, with neither query nor marker. Missing samples fail.
+3. Record counts, cutover, historical read access and expiry for rotated files, [Loki](<https://homelab.wlkr.ch/platform/logging/index.md#storage>) and downstream copies in [\#2069](<https://github.com/JanWelker/homelab/issues/2069>). Source redaction does not change older records.
 
 ## Pitfalls
 
@@ -2502,7 +2508,7 @@ kubectl describe externalsecret -n <namespace> <name>
 
 # Gateway API
 
-The [Kubernetes Gateway API](<https://gateway-api.sigs.k8s.io/>), implemented by Cilium for load balancing and TLS termination, is [used instead of Ingress](<https://homelab.wlkr.ch/architecture/decisions/index.md#gateway-api-not-ingress>) for its split in ownership: the cluster owns the `Gateway` — addresses, certificates, ports — and each app its `HTTPRoute`.
+[Gateway API](<https://gateway-api.sigs.k8s.io/>) separates the cluster's `Gateway` (addresses, certificates and ports) from each app's `HTTPRoute`. Cilium implements it for [load balancing and TLS termination](<https://homelab.wlkr.ch/architecture/decisions/index.md#gateway-api-not-ingress>).
 
 ## At a glance
 
@@ -2516,41 +2522,42 @@ The [Kubernetes Gateway API](<https://gateway-api.sigs.k8s.io/>), implemented by
 
 ## Configuration
 
-Two Gateways in `kube-system`, defined in `gateways.yaml`, each with an address from its own Cilium pool, announced over L2 and BGP ([Cilium](<https://homelab.wlkr.ch/platform/cilium/index.md#configuration>)). `apps-gateway` serves user-facing workloads under the router's public address; `infra-gateway` serves the platform UIs, LAN only. A route names a listener by `sectionName`:
+`gateways.yaml` defines `apps-gateway` for public workloads and `infra-gateway` for LAN-only platform UIs. Routes select listeners by `sectionName`:
 
 | Gateway | Listener | Hostnames | Certificate |
 | --- | --- | --- | --- |
 | `apps-gateway` | `https` | `*.k8s.wlkr.ch` | `apps-gateway-tls` |
 | `apps-gateway` | `https-wollbi` | `*.wollbi.ch`, the neighbourhood sites | `wollbi-gateway-tls` |
+| `apps-gateway` | `https-apex` | `wlkr.ch`, the landing page; a hand-made record | `wlkr-apex-tls` |
 | `apps-gateway` | `ssh` | `*.ssh.wlkr.ch`, passthrough; see [SSH listener](<#ssh-listener>) | None here |
 | `infra-gateway` | `https` | `*.infra.k8s.wlkr.ch` | `infra-gateway-tls` |
 
-A listener pins one hostname pattern and a wildcard certificate covers one zone, so a new domain is three files, never a name added to an existing listener:
+For a new domain, add:
 
 1. A `Certificate` in `payload/platform/certificates/certificates.yaml`.
 2. An HTTPS listener in `gateways.yaml` referencing it.
 3. The zone in external-dns's `domainFilters`; see [external-dns](<https://homelab.wlkr.ch/platform/external-dns/index.md#configuration>).
 
-The HTTPS listeners terminate TLS with cert-manager's wildcard certificates, so a new hostname needs no certificate of its own and nothing to renew. Each HTTPS listener pins its hostname pattern, so a route can only claim a name inside its Gateway's tree. Port 80 and `infra-gateway` admit named namespaces only; port 80 exists for the rule in `http-redirect.yaml`. `apps-gateway` carries the annotation that makes [external-dns](<https://homelab.wlkr.ch/platform/external-dns/index.md#configuration>) publish the router's public address instead of the Gateway's LAN one; the router forwards ports 80 and 443 to that LAN address.
+HTTPS listeners use cert-manager certificates for their hostname patterns. Port 80 and `infra-gateway` admit named namespaces only; `http-redirect.yaml` owns the redirect. The `apps-gateway` annotation tells [external-dns](<https://homelab.wlkr.ch/platform/external-dns/index.md#configuration>) to publish the router's public address, which forwards ports 80 and 443 to the Gateway.
 
-`payload/platform/cilium/rbac-gateway-fix.yaml` grants the operator read access to Ingresses and IngressClasses: its Gateway API controller lists them too, and the chart grants that only with the Ingress controller enabled. Retry removing it on a chart major.
+`payload/platform/cilium/rbac-gateway-fix.yaml` supplies Ingress and IngressClass read access missing with the Ingress controller disabled. Retry removing it on a chart major.
 
 ### Backend protocol
 
-Envoy speaks HTTP/1.1 to every backend unless the Service port says otherwise: Cilium's `gatewayAPI.enableAppProtocol` makes it honour `appProtocol: kubernetes.io/h2c` and open HTTP/2 cleartext instead. A `GRPCRoute` needs that, because the Gateway translates gRPC-web into native gRPC, which only an HTTP/2 backend answers; Argo CD's `http2` port is the one user, see [Argo CD → CLI access](<https://homelab.wlkr.ch/platform/argocd/index.md#cli-access>).
+`gatewayAPI.enableAppProtocol` lets Envoy use h2c instead of HTTP/1.1 for Service ports declaring `appProtocol: kubernetes.io/h2c`. The Gateway translates gRPC-web to native gRPC for the [Argo CD CLI](<https://homelab.wlkr.ch/platform/argocd/index.md#cli-access>) `GRPCRoute`.
 
-The CRDs arrive twice from one tag: `make install-cilium` applies the release bundle `standard-install.yaml` before ArgoCD exists, and the `gateway-api-crds` Application applies `config/crd/standard`, the directory that bundle is generated from. The Makefile reads the tag out of the Application, so the two cannot drift apart.
+`make install-cilium` applies `standard-install.yaml` before Argo CD starts. It reads the tag from `gateway-api-crds`, which applies `config/crd/standard`.
 
 ### SSH listener
 
-The in-cluster Claude Code agents are reached over SSH in TLS on port 443, the only port the router forwards to `apps-gateway`. Each chart ships a `TLSRoute` for `<session>.ssh.wlkr.ch` pointing at its SSH Service.
+Each agent chart ships a `TLSRoute` for `<session>.ssh.wlkr.ch`, carrying SSH over TLS on port 443.
 
 | Setting | Why |
 | --- | --- |
-| `mode: Passthrough` | Cilium rejects a `TLS` listener in `Terminate` mode: the listener goes `Accepted=False` with "Using TLSRoute with TLS.mode Terminate is unsupported", and no route attaches. The Gateway forwards the stream by SNI and the agent pod ends the TLS with its own certificate |
-| No `Certificate` here | A Secret cannot be referenced across namespaces, and a passthrough listener has no use for one. The chart requests one per session from `letsencrypt-prod` in the agent's namespace |
-| `allowedRoutes.kinds: TLSRoute` | The listener serves nothing else, and `HTTPRoute`s cannot attach to it by accident |
-| `TLSRoute` `v1` | Installed in the standard channel of the Gateway API CRDs; `v1alpha2` is no longer served. After the CRDs change, restart `cilium-operator` ([why](<https://homelab.wlkr.ch/platform/cilium/index.md#pitfalls>)) |
+| `mode: Passthrough` | Cilium rejects `TLSRoute` with `Terminate`; passthrough forwards by SNI |
+| Certificate in the session namespace | The pod terminates TLS using its `letsencrypt-prod` certificate |
+| `allowedRoutes.kinds: TLSRoute` | Rejects accidental `HTTPRoute` attachments |
+| `TLSRoute` `v1` | Standard CRD; replaces unserved `v1alpha2`. Restart `cilium-operator` after CRD changes ([why](<https://homelab.wlkr.ch/platform/cilium/index.md#pitfalls>)) |
 
 DNS needs no record by hand: [external-dns](<https://homelab.wlkr.ch/platform/external-dns/index.md#configuration>) reads the `TLSRoute` hostnames and publishes the router's public address, as for an `HTTPRoute`. A client connects with a TLS tunnel as its `ProxyCommand`, for example `openssl s_client -quiet -connect %h:443 -servername %h`.
 
@@ -2591,12 +2598,12 @@ A platform route uses `infra-gateway` and always carries the security headers as
 | --- | --- |
 | Infrastructure names | Explicit owners on `infra-gateway` only; no wildcard routes |
 | `<session>.ssh.wlkr.ch`, listed workers | `claude-<session>` |
-| `auth.k8s.wlkr.ch`, `vault.infra.k8s.wlkr.ch`, `advent.wollbi.ch`, `fest.wollbi.ch` | `authentik`, `openbao`, `advent-wollbi`, `fest-wollbi`; a new name extends `owners` |
+| `auth.k8s.wlkr.ch`, `vault.infra.k8s.wlkr.ch`, `advent.wollbi.ch`, `fest.wollbi.ch`, `wlkr.ch` | `authentik`, `openbao`, `advent-wollbi`, `fest-wollbi`, `wlkr-ch`; a new name extends `owners` |
 | No hostname | `kube-system` |
 
 ## Health check
 
-Check that each Gateway's HTTP listener carries only the redirect — `http` should show exactly `1` on both:
+Expect `http=1` (redirect only) on both.
 
 ```bash
 for gw in apps-gateway infra-gateway; do
@@ -2604,6 +2611,21 @@ for gw in apps-gateway infra-gateway; do
     -o jsonpath='{.metadata.name}: {range .status.listeners[*]}{.name}={.attachedRoutes} {end}{"\n"}'
 done
 ```
+
+### Envoy rollout checks
+
+[Cilium sends Gateway traffic to local Envoy](<https://docs.cilium.io/en/v1.20/network/servicemesh/gateway-api/gateway-api/#externaltrafficpolicy-for-loadbalancer-or-nodeport-services>). With `externalTrafficPolicy: Cluster`, [BGP can keep advertising](<https://docs.cilium.io/en/v1.20/network/bgp-control-plane/bgp-control-plane-configuration/#externaltrafficpolicy-internaltrafficpolicy>); `Local` is [incompatible with L2 announcements](<https://docs.cilium.io/en/v1.20/network/l2-announcements/#limitations>), and its Gateway health-check port does not measure Envoy readiness.
+
+1. In an isolated lab matching the pinned chart and speaker topology, check Service VIPs, policies, DaemonSet strategies, L2 leases and router next hops. Agree the observation window, maximum loss and recovery time per Gateway and path.
+2. With synchronized clocks, sample both VIPs from on-link and BGP-routed clients, from baseline through recovery. Use stable, unauthenticated `200` routes. The sampler preserves hostname and TLS verification while bypassing DNS and proxies.
+
+   ```bash
+   python3 scripts/probe-gateway.py "$HOST" "$VIP" /healthz --seconds 120 > "$GATEWAY-$PATH_LABEL.csv"
+   ```
+3. Restart one lab Envoy at a time: each current L2 holder, then a BGP advertising node. Confirm ingress with neighbor MACs and router flow/next-hop evidence (CSV timestamps and source ports when available). If ECMP misses the target, rerun with lab routing selecting it. Log restart, lease/route changes and replacement readiness; restore baseline before continuing.
+4. Record failed/total probes (non-200 or curl error), longest failure window and time from restart to sustained success in [\#2125](<https://github.com/JanWelker/homelab/issues/2125>). Note whether traffic moved or the same proxy recovered. If traffic still reaches unavailable Envoy, gate rollout on readiness or tested route withdrawal, then repeat. Measure speaker loss separately from proxy restart.
+
+Public listener hybrid TLS remains gated on stable Cilium 1.21 and Renovate ([\#1919](<https://github.com/JanWelker/homelab/issues/1919>)).
 
 ## Pitfalls
 
@@ -2627,13 +2649,13 @@ Linux jobs of a private repository run here instead of on GitHub's hosted runner
 
 |  |  |
 | --- | --- |
-| Scale sets | `homelab` and `homelab-wait` (`AutoscalingRunnerSet`), Helm releases `shotapp` and `shotapp-wait` |
-| Workflow label | `runs-on: homelab` |
+| Scale sets | `homelab`, `homelab-wait` and `homelab-buildah` |
+| Workflow label | `homelab` normally; `ARC_BUILDAH_ENABLED=true` routes image jobs to `homelab-buildah` |
 | Depends on | [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md>) for the GitHub App in `kv/arc-runners/github-app` |
 | If it is down | Jobs on `runs-on: homelab` queue on GitHub until a runner registers; nothing else notices |
 | Health check | `kubectl -n arc-systems get pods` → the controller and one listener per scale set Running |
-| Namespaces | `arc-systems` for the controller and the listeners, `arc-runners` for the runner pods, `arc-jobs` for the job pods the container hook starts |
-| Files | [`payload/platform/arc-controller/`](<https://github.com/JanWelker/homelab/tree/main/payload/platform/arc-controller>), [`payload/platform/arc-runners/`](<https://github.com/JanWelker/homelab/tree/main/payload/platform/arc-runners>), and the three namespaces' files under `payload/platform/security/` |
+| Namespaces | `arc-systems` controller/listeners, `arc-runners` runners, `arc-jobs` ordinary jobs, `arc-builds` images |
+| Files | [`payload/platform/arc-controller/`](<https://github.com/JanWelker/homelab/tree/main/payload/platform/arc-controller>), [`payload/platform/arc-runners/`](<https://github.com/JanWelker/homelab/tree/main/payload/platform/arc-runners>), `payload/platform/security/` |
 
 ## Configuration
 
@@ -2644,8 +2666,8 @@ Linux jobs of a private repository run here instead of on GitHub's hosted runner
 | `githubConfigSecret: github-app` | A GitHub App rather than a PAT: no expiry and a token scoped to the installed repository — see [GitHub App](<#github-app>) |
 | `controllerServiceAccount` spelled out | The chart finds the controller with Helm `lookup`, which Argo CD does not run |
 | `minRunners` and `maxRunners` | Scale to zero between pushes and bound concurrent builds |
-| `containerMode: kubernetes-novolume` | A job with `services:` or `container:` gets its own pod, started by the container hook through the API server. No privileged Docker daemon and no PVC per job. Where that pod runs, and with which token: [Job pods](<#job-pods>) |
-| `ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER: "false"` | A job without `container:` runs in the runner pod itself, as on a hosted runner |
+| `containerMode: kubernetes-novolume` | The hook creates [job pods](<#job-pods>) without Docker or PVCs |
+| `ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER` | The builder requires a job container; the ordinary set also runs steps directly |
 | `arc-runners` and `arc-jobs` enforce `baseline` | The runner image uses `sudo`, and a service container such as PostgreSQL starts as root; neither passes `restricted` |
 | `arc-jobs` is exempt from the user-namespace kill | buildah builds the images as root without `CAP_SYS_ADMIN`, which `baseline` forbids, so it re-executes itself in a user namespace; [Tetragon](<https://homelab.wlkr.ch/platform/tetragon/index.md#enforcement>) records those instead of killing them, and its [alerts](<https://homelab.wlkr.ch/platform/tetragon/index.md#policies>) leave out buildah's and `go`'s expected events |
 | The runner image as a full reference with a digest | Renovate tracks it; the chart passes the same image to the hook for the job pod's init container |
@@ -2654,7 +2676,7 @@ Linux jobs of a private repository run here instead of on GitHub's hosted runner
 
 ### Job pods
 
-The chart's own ServiceAccount for `kubernetes-novolume` may read every Secret in `arc-runners`, where the GitHub App key and each runner's JIT config live, and a step without `container:` runs in the runner pod with that token. The `homelab` set therefore runs its hook one namespace over.
+The chart grants its hook access to every Secret in the hook's namespace. `homelab` puts hooks in `arc-jobs`, away from GitHub App keys and runner JIT configuration.
 
 | Setting | Why |
 | --- | --- |
@@ -2665,7 +2687,9 @@ The chart's own ServiceAccount for `kubernetes-novolume` may read every Secret i
 | Hook template `job-pod-template.yaml` | The kubelet's `RuntimeDefault` refuses buildah its user namespace and `baseline` forbids `Unconfined`, so the job container runs the [`arc-jobs` profile](<https://homelab.wlkr.ch/platform/security-profiles-operator/index.md#seccomp>) |
 | A sized `emptyDir` at `/var/lib/containers`, an `ephemeral-storage` request | buildah's vfs store, otherwise an image `VOLUME` the kubelet ignores, filled nodes to `DiskPressure` |
 
-All jobs share `arc-jobs` and one Role, so a job can reach the pods and Secrets of any job beside it. That holds while no repository with other contributors uses these runners; otherwise each trust level needs its own scale set, namespace and Role.
+Shared jobs can access peers' pods and Secrets. `arc-builds` admits one Buildah job from `arc-image-builder` with runner initialization, scratch volumes and public HTTPS. Its Role excludes `arc-jobs`. Baseline blocks custom SELinux types. Repository scope permits multiple workflows.
+
+Before changing budgets compare quota requests with actual scratch use during concurrent jobs, service startup and cleanup.
 
 ### Controller
 
@@ -2685,7 +2709,7 @@ The **GitHub Actions Runners** dashboard in `payload/platform/arc-controller/gra
 
 ### Network policy
 
-Every rule in `arc-runners.yaml` and `arc-jobs.yaml` under `payload/platform/security/network-policies/`. Unlike other namespaces, egress is every public address, not a list of names.
+Runner rules in `arc-runners.yaml`, `arc-builds.yaml` and `arc-jobs.yaml` under `payload/platform/security/network-policies/`. Unlike other namespaces, egress is every public address, not a list of names.
 
 | Rule | Why |
 | --- | --- |
@@ -2738,7 +2762,7 @@ The runner image is GitHub's minimal [`actions-runner`](<https://github.com/acti
 1. Install the [GitHub App](<#github-app>) on the repository.
 2. In `payload/platform/arc-runners/application.yaml`, copy a chart source with its own `helm.releaseName`, `githubConfigUrl` and `runnerScaleSetName`; a set that runs job pods keeps `containerMode`, `serviceAccountName` and `ACTIONS_RUNNER_KUBERNETES_NAMESPACE`.
 3. In `job-pods-rbac.yaml`, a ServiceAccount, Role and binding for the set's hook, or `homelab-runner` again when the jobs share its trust level, see [Job pods](<#job-pods>).
-4. In `payload/platform/security/network-policies/arc-runners.yaml`, the `container-hook` policy selects `actions.github.com/scale-set-name` `homelab` only; a set that runs a hook needs the same rule for its name.
+4. Add the set to `container-hook` in `payload/platform/security/network-policies/arc-runners.yaml` only if it needs API access.
 5. A repository that runs `ci-ok` needs a `-wait` twin of the set, like `homelab-wait`, for the reason in [Configuration](<#configuration>).
 6. Workflows opt in with `runs-on: <runnerScaleSetName>`.
 
@@ -2768,7 +2792,7 @@ A job waiting on `runs-on: homelab` with no runner pod in `arc-runners` means th
 |  |  |
 | --- | --- |
 | Namespace | `kured` |
-| Depends on | [Monitoring](<https://homelab.wlkr.ch/platform/monitoring/index.md>) for the alerts it gates on |
+| Depends on | [Prometheus](<https://homelab.wlkr.ch/platform/monitoring/index.md>) for maintenance checks and blocking alerts |
 | If it is down | Nothing visible: staged OS and sysext updates never get applied |
 | Health check | `kubectl -n kured logs -l app.kubernetes.io/name=kured --tail=50` |
 | Files | [`payload/platform/kured/application.yaml`](<https://github.com/JanWelker/homelab/blob/main/payload/platform/kured/application.yaml>); [`payload/platform/security/network-policies/kured.yaml`](<https://github.com/JanWelker/homelab/blob/main/payload/platform/security/network-policies/kured.yaml>) for the Prometheus egress the alert gate needs |
@@ -2790,9 +2814,9 @@ flowchart TD
     SEN["/run/reboot-required<br/>sentinel, on tmpfs"] --> TICK{"Kured checks<br/>every period"}
 
     TICK -->|"no sentinel"| SLEEP["Nothing to do until<br/>an update stages one"]
-    TICK -->|"sentinel present"| ALERT{"Blocking alert firing?<br/>Ceph, etcd, node, API, Velero"}
-    ALERT -->|"yes"| HELD["Reboot deferred while<br/>the cluster is unhealthy"]
-    ALERT -->|"no"| LOCK{"Cluster lock free?"}
+    TICK -->|"sentinel present"| ALERT{"Fresh readiness and<br/>no blocking alerts?"}
+    ALERT -->|"no"| HELD["Reboot deferred"]
+    ALERT -->|"yes"| LOCK{"Cluster lock free?"}
     LOCK -->|"another node<br/>is rebooting"| TAINT["Taint PreferNoSchedule,<br/>wait for the lock"]
     LOCK -->|"acquired"| DRAIN["Cordon and drain"]
     DRAIN -->|"drain fails"| GIVEUP["No reboot: uncordon,<br/>release the lock, retry"]
@@ -2807,29 +2831,30 @@ The reasoning behind the values in `application.yaml`:
 
 | Setting | Why |
 | --- | --- |
-| No reboot window | Kured acts as soon as it sees a sentinel; the guards below make that safe, not the clock |
-| `concurrency` and `lockReleaseDelay` | One node down at a time. The rebooted node is uncordoned as soon as Kured's pod is back; the delay only holds the *next* node, long enough for the OSD to rejoin and the few minutes of backfill a reboot leaves, and as long as `CephOSDDown`'s `for`, so an OSD that did not come back is a firing alert before the next drain |
-| `period` | How often each node checks its sentinel and retries a blocked reboot. Every wait before a drain is a multiple of it, and the lock is handed on only at the next check after the hold, so it sets most of a rollout's length; a check is one file test and one Prometheus query per node |
-| `drainTimeout` | Above the slowest successful drain, which is `drainGracePeriod` plus a CloudNativePG switchover; a drain that runs longer is blocked by a PodDisruptionBudget, usually Ceph's while another OSD is down, and is retried at the next check instead of holding the lock |
-| `forceReboot: false` | A node that will not drain is a node worth looking at |
+| No reboot window | Sentinels can trigger at any hour |
+| `concurrency` and `lockReleaseDelay` | Kured checks readiness before acquiring the lock. On return it uncordons before the release delay; the delay alone never proves recovery. The lock has no TTL, so a lost holder needs operator recovery |
+| `period` | How often each node checks its sentinel and retries a blocked reboot |
+| `drainTimeout` and `forceReboot: false` | Allow a CloudNativePG switchover after `drainGracePeriod`; retry a failed drain instead of rebooting |
 | `preferNoScheduleTaint` | A node pending reboot stops attracting pods about to be evicted again |
 | `annotateNodes: true` | `kubectl get node -o yaml` shows why a node is cordoned |
-| `VeleroBackupInProgress` on the alert list | Velero marks any backup it finds running at startup as Failed, and draining its node restarts it. The rule in `payload/platform/velero/application.yaml` compares attempts with outcomes per live Velero pod over a window longer than Velero's default limit on asynchronous operations; a backup that hangs drops out of the window, so it holds reboots for that long at most. A backup that starts in a Velero pod's first scrape interval has no zero sample to increase from and does not hold the gate. It routes to the `null` receiver because it fires every night |
-| `alertFilterRegexp` with `alertFilterMatchOnly: true` | Kured asks Prometheus before taking a node down and refuses while any Ceph, etcd, node, API or OpenBao alert on the list fires. OpenBao unseals by hand, so a rollout waits for `make bao-unseal` after each node that held a pod; a second sealed pod loses the Raft quorum. This is why [Rebooting a node](<https://homelab.wlkr.ch/operations/nodes/index.md#rebooting-a-node>) has no Ceph check of its own: a second reboot during a backfill can take a placement group below its minimum replica count. Kured matches the alert name only, so Prometheus loads rules from [platform namespaces only](<https://homelab.wlkr.ch/platform/monitoring/index.md#scrape-targets>) |
+| `VeleroBackupInProgress` | A restart fails running backups. The attempts/outcomes window in Velero's rule bounds the hold, and a backup in the first scrape interval may be missed |
+| `alertFilterRegexp` with `alertFilterMatchOnly: true` | Only the listed firing names block. Keep `KuredMaintenanceNotReady` in that list |
 
-> [!NOTE]
->
-> **The regex means the opposite of what it looks like**
->
-> `alertFilterRegexp` normally lists alerts to **ignore**. With `alertFilterMatchOnly: true` these become the only alerts that block, because something is almost always firing in a homelab and blocking on any alert would mean never rebooting. An alert not on the list does not stop a reboot; read the flag twice before widening it. A name that no `PrometheusRule` defines blocks nothing and fails silently. Check every entry against the rules that exist, with the last command under [Health check](<#health-check>).
+The local `maintenance-gate` sidecar adds `KuredMaintenanceNotReady` only to Kured's `ALERTS` query. Ordinary paging rules retain their delays. The query blocks on absent or stale readiness, including stopped rule evaluation; Kured blocks on query errors. `maintenance-rules.yaml` requires sustained:
+
+- All expected etcd members scraped, with a leader they can see and exactly one reported leader.
+- Ceph `HEALTH_OK` and all known pools' placement groups active and clean.
+- All expected OpenBao replicas Ready and unsealed, plus an unsealed active scrape.
+
+Update the expected identities with changes to etcd membership or OpenBao replicas. Check [Prometheus placement](<https://homelab.wlkr.ch/platform/monitoring/index.md#prometheus-placement-after-worker-loss>) before rolling workers.
 
 ## Usage
 
-To stop Kured rebooting anything without uninstalling it, take its cluster lock by hand; it holds until the annotation is removed. Clearing the sentinel does not work, because `flatcar-reboot-sentinel.timer` in `ansible/templates/butane_node_config.yaml.j2` re-touches it while an update is staged, and a DaemonSet cannot be scaled.
+To pause reboots, take the free lock by hand; the Flatcar timer recreates cleared sentinels. Before releasing a real node's stuck lock, verify that its reboot and cordon state are resolved and the cluster has recovered.
 
 ```bash
 kubectl -n kured annotate ds kured weave.works/kured-node-lock='{"nodeID":"manual"}'
-kubectl -n kured annotate ds kured weave.works/kured-node-lock-    # release it
+kubectl -n kured annotate ds kured weave.works/kured-node-lock-    # release the manual lock
 ```
 
 To reboot nodes on Kured's next pass:
@@ -2838,27 +2863,27 @@ To reboot nodes on Kured's next pass:
 make reboot-all LIMIT=<node>         # no LIMIT: all nodes
 ```
 
-`NodeRebootPending` in `payload/platform/monitoring/node-update-rules.yaml` fires when the sentinel outlasts the rule's `for`: a marker that old is a node blocked by the alert gate, not a queued one.
+`NodeRebootPending` fires when a sentinel outlasts its rule's `for`.
 
 ## Health check
 
 ```bash
-# Which nodes want a reboot: kured_reboot_required is the sentinel's presence, per node
-kubectl -n monitoring port-forward svc/kube-prometheus-stack-prometheus 9090:9090 &
-curl -s localhost:9090/api/v1/query --data-urlencode 'query=kured_reboot_required == 1' \
-  | jq -r '.data.result[].metric.node'
-
-# Which node is being rebooted right now
-kubectl get nodes -o json | jq -r '.items[] | select(.metadata.annotations["weave.works/kured-reboot-in-progress"]) | .metadata.name'
-
-# Whether a node has staged anything
-ssh core@<node> 'ls -l /run/reboot-required; update_engine_client -status'
-
-kubectl -n kured logs -l app.kubernetes.io/name=kured --tail=50
-
-# The alert names the gate may use: every entry in alertFilterRegexp must be here
-kubectl get prometheusrule -A -o json | jq -r '.items[].spec.groups[].rules[] | select(.alert) | .alert' | sort -u | grep -E 'Ceph|etcd|KubeNode|KubeAPI|OpenBao(Sealed|NoActiveNode)|VeleroBackupInProgress'
+kubectl -n kured get ds kured -o jsonpath='{.metadata.annotations.weave\.works/kured-node-lock}'
+kubectl -n kured logs -l app.kubernetes.io/name=kured -c kured --tail=50
+kubectl -n kured logs -l app.kubernetes.io/name=kured -c maintenance-gate --tail=50
+kubectl -n monitoring port-forward svc/kube-prometheus-stack-prometheus 9090:9090
 ```
+
+In Prometheus, query `kured_reboot_required == 1` for queued nodes, `kured:maintenance_check` for the failing component and `time() - timestamp(kured:maintenance_ready)` for the proof's age. A missing check means inspect scrape targets and the rule group, not assume health. A missing readiness sample with green checks means the recovery window is incomplete. For OpenBao, [unseal after reboot](<https://homelab.wlkr.ch/operations/nodes/index.md#after-any-node-reboot-unseal-openbao>); for storage, check `ceph status`; for etcd, check every endpoint's health.
+
+Pause reboots during the gate rollout. Verify the DaemonSet has rolled and the rules are evaluating. Port-forward a new Kured pod on `9091` and query what Kured actually sees before releasing the manual lock:
+
+```bash
+curl -fsS localhost:9091/api/v1/query --data-urlencode 'query=ALERTS' \
+  | jq -r '.data.result[] | select(.metric.alertstate=="firing") | .metric.alertname'
+```
+
+In a controlled exercise, queue a second node while the first recovers. Verify that `KuredMaintenanceNotReady` (or an upstream query error) holds the second drain until telemetry and component health recover, then watch the next sentinel proceed. The proxy relies on exporters to report current state; a fresh scrape timestamp cannot detect an exporter silently replaying cached health.
 
 # Logging
 
@@ -3060,7 +3085,7 @@ kubectl top nodes
 | --- | --- |
 | Namespace | `monitoring` |
 | Depends on | [Rook-Ceph](<https://homelab.wlkr.ch/platform/rook-ceph/index.md>) for Prometheus, Alertmanager and Grafana volumes, [Authentik](<https://homelab.wlkr.ch/platform/authentik/index.md>) for Grafana login |
-| If it is down | No alerts and no metrics — and [Kured](<https://homelab.wlkr.ch/platform/kured/index.md>) loses the alert gate it checks before rebooting a node |
+| If it is down | No metrics or alerts; [Kured](<https://homelab.wlkr.ch/platform/kured/index.md>) blocks reboots |
 | Health check | `kubectl -n monitoring get prometheus,alertmanager`; the `Watchdog` alert should always be firing |
 | UI | `monitoring.infra.k8s.wlkr.ch` (Grafana), `prometheus.` and `alertmanager.` |
 | Files | [`payload/platform/monitoring/`](<https://github.com/JanWelker/homelab/tree/main/payload/platform/monitoring>), [`payload/platform/prometheus-operator-crds/`](<https://github.com/JanWelker/homelab/tree/main/payload/platform/prometheus-operator-crds>) |
@@ -3069,17 +3094,17 @@ kubectl top nodes
 
 ### CRDs
 
-The `monitoring.coreos.com` CRDs are a separate `prometheus-operator-crds` Application, from the prometheus-community chart of that name, and this chart runs with `crds.enabled: false`. Other components render ServiceMonitors or PrometheusRules, and a missing kind fails their sync until the CRDs exist — see [Bootstrap convergence](<https://homelab.wlkr.ch/architecture/gitops/index.md#bootstrap-convergence>). The Application has no resources finalizer, so deleting it leaves the CRDs, and every ServiceMonitor, Prometheus and Alertmanager with them, in place.
+`prometheus-operator-crds` owns the CRDs; their absence delays dependent [syncs](<https://homelab.wlkr.ch/architecture/gitops/index.md#bootstrap-convergence>). Deleting that Application preserves the CRDs and their objects.
 
 > [!WARNING]
 >
 > **Two versions that have to agree**
 >
-> `prometheus-operator-crds` must carry the same operator version as kube-prometheus-stack; an operator newer than its CRDs can depend on fields they do not define. Renovate bumps them separately: merge the CRD bump first, or both together — see [Maintenance](<https://homelab.wlkr.ch/development/maintenance/index.md>).
+> Match the operator versions. Merge CRD bumps first or together with the stack so the operator has the fields it needs.
 
 ### Alerting
 
-Alertmanager routes to email. The chart's `config` is off (`alertmanagerSpec.useExistingSecret`) and `alertmanager-config.yaml` renders `alertmanager.yaml` through ESO into `alertmanagerSpec.configSecret`: only the password has a file form (`smtp_auth_password_file`), and the login and recipient are addresses that do not belong in Git.
+ESO renders Alertmanager's email configuration into its `configSecret`. Only the password supports a file; login and recipient also stay outside Git.
 
 | Setting in `alertmanager-config.yaml` | Why |
 | --- | --- |
@@ -3104,13 +3129,13 @@ Rules written here; the thresholds are in each file:
 | `PrometheusScrapeOutage` | Targets in several namespaces are down at once: Prometheus is cut off, or nodes are gone |
 | `KubeClientCertificateExpiringSoon` | The control-plane client certificates come due — see [Control-plane certificates](<https://homelab.wlkr.ch/operations/upgrades/index.md#control-plane-certificates>) |
 
-The three values come from `kv/monitoring/smtp` (`username`, `password`, `to`); `make bao-secrets` prompts for them, or by hand:
+Set `kv/monitoring/smtp` with `make bao-secrets` or:
 
 ```bash
 bao kv put kv/monitoring/smtp username=... password=... to=...
 ```
 
-Another provider is `smtp_smarthost` in the template and the three values.
+For another provider, change `smtp_smarthost` and those values.
 
 ### Scrape targets
 
@@ -3137,7 +3162,7 @@ Another provider is `smtp_smarthost` in the template and the three values.
 | `analytics.*` off and `disable_gravatar` | Usage reports, update checks and Gravatar are switched off in config, not permitted by network policy, as in every component here |
 | `grafana-oidc.yaml` | The OIDC client is generated into OpenBao and read by both sides — see [Authentik](<https://homelab.wlkr.ch/platform/authentik/index.md#client-secrets>) |
 | `grafana.route.main` | The chart renders Grafana's `HTTPRoute`. Prometheus and Alertmanager stay in `httproute.yaml`: their routes point at Authentik's outpost, which no chart template can express |
-| `grafana.admin.existingSecret`, from `grafana-admin.yaml` | Prevents password churn on render. Reserve admin for [break-glass](<https://homelab.wlkr.ch/platform/authentik/index.md#when-authentik-is-down>). For read-only clients, issue an expiring Viewer token under [Service accounts](<https://monitoring.infra.k8s.wlkr.ch/org/serviceaccounts>). |
+| `grafana.admin.existingSecret` | Prevents password churn on render. Use expiring [Viewer tokens](<https://monitoring.infra.k8s.wlkr.ch/org/serviceaccounts>); reserve admin for [break-glass](<https://homelab.wlkr.ch/platform/authentik/index.md#when-authentik-is-down>). |
 | `grafana.rbac.create: false` with `grafana-sidecar-rbac.yaml`, and `sidecar.*.resource: configmap` | Dashboards and datasources are ConfigMaps, so a ClusterRole bound by a RoleBinding in each `searchNamespace` namespace grants those alone, not the chart's cluster-wide ConfigMaps-and-Secrets pair; the chart's binding is dropped rather than repointed because a `roleRef` is immutable |
 | `Recreate` strategy | The dashboard PVC is RWO; under `RollingUpdate` the new pod waits for a volume the old pod releases only once the new one is Ready |
 | Prometheus and Grafana memory limits well above their requests | Both grow with series count and dashboard load; the limit, sized by the [2.5x-peak rule](<https://homelab.wlkr.ch/platform/index.md#components>), is a ceiling for a runaway |
@@ -3233,11 +3258,18 @@ curl -s -XPOST http://localhost:9093/api/v2/alerts -H 'Content-Type: application
 
 ## Pitfalls
 
-> [!WARNING]
->
-> **Prometheus is a single replica, Alertmanager is not**
->
-> Alertmanager runs two replicas spread over the workers with a PDB that lets one go, so a [Kured](<https://homelab.wlkr.ch/platform/kured/index.md>) drain keeps alerting up. A second Prometheus would double the memory limit and the volume in `application.yaml`, which the [2.5x-peak rule](<https://homelab.wlkr.ch/platform/index.md#components>) leaves no room for on a worker, so it stays single: its node's drain loses metrics for the restart, and Kured's alert gate fails closed until it is back.
+### Prometheus placement after worker loss
+
+Alertmanager's PDB allows one replica down. The single Prometheus needs another eligible worker for its pod and RWO volume.
+
+1. Run the read-only placement diagnostic. `baldur` was absent in [\#2121](<https://github.com/JanWelker/homelab/issues/2121>); confirm with the owner before restoring it or removing it from inventory.
+
+   ```bash
+   uv run scripts/prometheus-placement.py --context <read-only> --save-snapshot placement.json
+   uv run scripts/prometheus-placement.py --snapshot placement.json  # offline
+   ```
+2. For each loss, check CPU/memory and flags on surviving workers. Current margins reserve resident requests and count Prometheus once. Immovable-only margins are ceilings; plan displaced placements and verify reclaimable capacity, affinities, priorities and RWO attachment with the scheduler.
+3. If any row has no fit, restore/add capacity or move workloads. Reduce requests only with peak-use evidence. In a controlled worker-loss exercise, verify rescheduling, RWO reattachment, fresh scrapes, rule evaluation and blocked-then-resumed [Kured](<https://homelab.wlkr.ch/platform/kured/index.md>) checks.
 
 # OpenBao
 
@@ -3311,7 +3343,7 @@ One KV v2 engine at `kv/`; every leaf is `<workload>/<purpose>`, where a workloa
 | `arc-runners/github-app` | `app-id`, `installation-id`, `private-key` | The GitHub App the Actions runners register with — [GitHub runners](<https://homelab.wlkr.ch/platform/github-runners/index.md#github-app>); empty until the app is created |
 | `claude-<session>/github` | `token` | One agent session's GitHub PAT, for any session name: `make claude-session-pat SESSION=<session>` stores it, adding `DELETE=1` removes the path. Not part of `make bao-secrets`; write it before the session's first sync. Empty until typed in |
 | `velero/repository` (generated) | `password` | Velero, as the kopia password of every backup repository — [Repository password](<https://homelab.wlkr.ch/platform/velero/index.md#repository-password>); changing it orphans every volume backup |
-| `<app>/oidc` | Only the client ID or secret shared with Authentik | Listed explicitly in `scripts/bao-policies.sh`; publish before granting access with `make bao-policies` |
+| `<app>/oidc` | Only the client ID or secret shared with Authentik | Publish before granting read access in `scripts/lib/bao-platform.hcl` |
 | `dependency-track/sbom-upload` | `api-key` | The SBOM upload job, [Dependency-Track](<https://homelab-apps.wlkr.ch/dependency-track/#secrets>); written even when empty, so the job fails on its own rather than stalling the sync |
 
 The two `route53` leaves are separate IAM users on purpose: cert-manager's [policy](<https://homelab.wlkr.ch/platform/cert-manager/index.md#configuration>) allows only `_acme-challenge` TXT records, while a stolen external-dns key can repoint hostnames.
@@ -3366,7 +3398,7 @@ ESO authenticates with a short-lived ServiceAccount JWT, which OpenBao validates
 
 One more role, `openbao-snapshot`, belongs to no store: it is bound to the `openbao-snapshot` ServiceAccount in `backup` and reads the Raft snapshot and nothing else, for the nightly [snapshot CronJob](<https://homelab.wlkr.ch/operations/backups/index.md#openbao>).
 
-The ServiceAccount the platform store uses lives in `cluster-secret-store.yaml` too, because the stores only validate against a running, unsealed OpenBao. `make bao-init` writes the policies and roles on a fresh cluster by running `scripts/bao-policies.sh`; after a change to that script or to the `openbao-apps` list, `make bao-policies` rewrites them on a live one. The operator login cannot write policies, so it asks for a [generated root token](<#generating-a-root-token>) and revokes it afterwards.
+`cluster-secret-store.yaml` also owns the platform ServiceAccount. `make bao-init` installs the roles and policies on a fresh cluster. After changing `scripts/bao-policies.sh`, the platform ACL or the `openbao-apps` list, run `make bao-policies`. It verifies the stored platform ACL against Git, then revokes the [generated root token](<#generating-a-root-token>). Check the publishing `PushSecret` and Authentik's `ExternalSecret` refreshed successfully.
 
 ## Usage
 
@@ -3659,15 +3691,15 @@ The operator chart's ceph-csi-operator subchart deploys the RBD driver only once
 
 ### cephx keys stay on aes
 
-Ceph 20 warns about the legacy `aes` cipher, and every key here is deliberately on it: the kernel client krbd does not implement `aes256k`, so CSI keys moved to it make every `rbd map` fail with `map failed: (22) Invalid argument` while Ceph reports the rotation a success. Two ciphers in one cluster trigger `AUTH_EMERGENCY_CIPHERS_SET` and buy no security. In `rook-ceph-cluster/application.yaml`'s `valuesObject`:
+Keep CSI on `aes` until every worker supports the new key type: krbd can reject every new map while existing mounts and Ceph health look fine. Keep both ciphers allowed and monitor key fetches enabled for restarting OSDs.
 
-| Setting | Why |
-| --- | --- |
-| `keyType: aes` | krbd cannot use anything else |
-| `mon_auth_allow_insecure_key: "true"` | Its default differs between mons; one that says `false` refuses an OSD's start-up key fetch, and an OSD whose on-disk key predates a rotation then fails with `Permission denied` |
-| `keyRotationPolicy: KeyGeneration` | Changing `keyType` alone never rotates existing keys while the policy is `Disabled` |
-| `keyGeneration` | Rotation only triggers on an increase, so a generation can never be lowered to undo one |
-| `healthCheck.muteHealthWarning` | The `AUTH_*` warnings would otherwise keep the Application `Degraded` while the data is healthy. Temporary: remove once RBD moves to the userspace `rbd-nbd` mounter and the keys can leave `aes` |
+1. Follow [Rook's rotation guide](<https://rook.io/docs/rook/latest-release/Storage-Configuration/Advanced/cephx-key-rotation/>). Rotate daemons separately; an explicit daemon type enables emergency ciphers. Reverting a generation cannot restore keys.
+2. At each [maintenance checkpoint](<https://github.com/JanWelker/homelab/issues/2217>), save fresh JSON from `kubectl -n rook-ceph get cephcluster rook-ceph -o json`, `ceph status -f json` and `ceph mon dump -f json` in that order:
+
+   ```bash
+   jq -es --arg stage before -f scripts/cephx-check.jq cluster.json status.json mon.json
+   ```
+3. Repeat with `rotated` after ticket expiry and `unmuted` after restoring alerts. Inspect sticky mutes directly. Test fresh mounts and cross-node remounts at each step; stop on any failure.
 
 ### SELinux
 
@@ -3697,7 +3729,7 @@ Add `storageClassName: rook-ceph-block` to say so explicitly. A Deployment with 
 
 ### Requesting a bucket
 
-Ask for an `ObjectBucketClaim`; Rook creates the bucket and writes a `ConfigMap` (`BUCKET_NAME`, `BUCKET_HOST`, `BUCKET_PORT`) and a `Secret` (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) sharing the claim's name:
+An `ObjectBucketClaim` provisions a bucket and a same-named ConfigMap (`BUCKET_NAME`, `BUCKET_HOST`, `BUCKET_PORT`) and Secret (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`):
 
 ```yaml
 apiVersion: objectbucket.io/v1alpha1
@@ -3710,15 +3742,17 @@ spec:
   storageClassName: ceph-bucket
 ```
 
-No claim is copied off the cluster, so the `obc-backup-exempt` [admission policy](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>) refuses one without the annotation `homelab.wlkr.ch/backup-exempt` and its reason, as Loki's carries. A backup does not get a bucket: it is a [backup writer](<#backup-writers>) in `offsite`.
+Claims require `homelab.wlkr.ch/backup-exempt` with a reason (see [admission](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>)); use an [`offsite` writer](<#backup-writers>) for backups.
 
 ### Quotas
 
-A full object store stops every writer, so the `object-store-quota` [policy](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>) asks a new user outside `rook-ceph` for `spec.quotas.maxSize` and a new claim for `maxSize` in `additionalConfig`. It only warns until every object carries one.
+RGW checks the bucket owner's `spec.quotas.maxSize`, so writer quotas cannot isolate `offsite` prefixes. A claim's `additionalConfig.maxSize` limits its generated user; Rook skips it with `bucketOwner`. A bucket cap needs `bucketMaxSize` enabled in the operator allowlist and tested in RGW.
+
+Record per-prefix peaks through retention, WAL bursts and restore overlap. Compare `radosgw-admin bucket stats --bucket offsite` and `ceph df detail` with recovery demand. Keep [admission](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>) advisory until limits leave recovery headroom and backups, pulls and restores succeed.
 
 ### Dashboard login
 
-The dashboard sits behind Authentik for `infra-users`, then asks for its own login. The only user is `admin`, and its password is the `rook-ceph-dashboard-password` Secret, which the operator writes back to Ceph whenever it restarts, undoing a password changed in the dashboard. For a password of your own, add a second user rather than changing `admin`.
+After Authentik (`infra-users`), log in as `admin`. Rook restores `rook-ceph-dashboard-password` on restart; create a second user for a custom password.
 
 ```bash
 kubectl -n rook-ceph get secret rook-ceph-dashboard-password -o jsonpath='{.data.password}' | base64 -d; echo
@@ -3919,6 +3953,7 @@ Trivy reports a bad image after it is running; `admission-policies.yaml` refuses
 | --- | --- | --- |
 | `image-tag-pinned` | `Deny` | A tag other than `latest`, or a digest: an unpinned image is one Renovate can neither track nor roll back |
 | `image-registry-allowed` | `Deny` | The registries the cluster pulls from; a reference with no registry counts as `docker.io` |
+| `arc-build-isolation` | `Deny` | Dedicated runner and [Buildah pods](<https://homelab.wlkr.ch/platform/github-runners/index.md#job-pods>) only |
 | `claude-writer-pod-limits` | `Deny` | Host access and borrowed ServiceAccounts from the agent writer, see [Agent RBAC](<#agent-rbac>) |
 | `namespace-privileged-allowed` | `Deny` | A Namespace may carry `enforce: privileged` only if it is in the policy's list, the `privileged` rows above. The `apps` project creates its own Namespaces and their labels, so without it a workload could opt out of Pod Security |
 | `authentik-foreign-objects` | `Deny` | Only `authentik` and `security` may apply tracked objects there. The `apps` project excludes `authentik` and allowlists workload kinds |
@@ -3930,7 +3965,7 @@ Trivy reports a bad image after it is running; `admission-policies.yaml` refuses
 | `cnpg-objectstore-offsite` | `Deny` | A Barman Cloud `ObjectStore` writes to `s3://offsite/<namespace>.<purpose>/`, the prefix TrueNAS pulls |
 | `obc-backup-exempt` | `Deny` | A new `ObjectBucketClaim` says why it needs no backup; nothing copies a bucket off the cluster |
 | `object-store-quota`, `object-bucket-quota` | `Audit`, `Warn` | Validate positive [quotas](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#quotas>) on create and update |
-| `certificate-request-scope` | `Deny` | cert-manager creates `CertificateRequest`, `Order` and `Challenge` itself; the approver would otherwise accept built-ins first |
+| `certificate-request-scope` | `Deny` | Only cert-manager creates issuance resources. Its startup check may dry-run `CertificateRequest` creation in `cert-manager`. |
 | `certificate-issuer-scope` | `Deny` | Which namespaces and certificate names may use the existing issuers, see [Issuer scope](<https://homelab.wlkr.ch/platform/cert-manager/index.md#issuer-scope>) |
 | `controller-pod-limits` | `Deny` | No pods from the cert-manager controller, no host access for CloudNativePG's, see [Pods from the controllers](<https://homelab.wlkr.ch/platform/cert-manager/index.md#pods-from-the-controllers>) |
 | `route-hostnames-reserved` | `Deny` | Which namespaces may claim platform, `ssh` and wollbi names, and their listener, see [Route hostnames](<https://homelab.wlkr.ch/platform/gateway-api/index.md#route-hostnames>) |
@@ -3939,7 +3974,7 @@ Trivy reports a bad image after it is running; `admission-policies.yaml` refuses
 
 `cnpg-cluster-backed-up`, `cnpg-objectstore-offsite` and `obc-backup-exempt` [keep a backup from being forgotten](<https://homelab.wlkr.ch/operations/backups/index.md#off-cluster-copy>): each yields to the annotation `homelab.wlkr.ch/backup-exempt` with the reason as its value, and none checks an object being deleted, so an operator's finalizer removal still goes through.
 
-All but three carry `failurePolicy: Ignore`: an expression that errors lets the request through rather than stopping every pod. `claude-writer-pod-limits` and `controller-pod-limits` fail closed, since they match only named identities, and `selinuxd-memory-request` because a `selinuxd` pod at full request preempts others.
+Most policies ignore evaluation errors. `claude-writer-pod-limits`, `controller-pod-limits` and `arc-build-isolation` fail closed within scope; `selinuxd-memory-request` prevents preemption.
 
 ## Usage
 
@@ -4128,10 +4163,9 @@ Flatcar's `/var/lib/selinux` is a symlink into the read-only `/usr`, where `seli
 
 After reviewing denials and checking every profile is installed, trial one worker with `uv run ansible-playbook -i ansible/inventory.yaml ansible/playbooks/selinux-canary.yaml --limit <worker>`. Watch SSH, Cilium, CSI, pods and AVCs. Confirm automatic rollback after ten minutes with `getenforce`; `sudo setenforce 0` rolls back immediately.
 
-A profile is one entry in `profiles.yaml`, written from the denials Loki holds by the `selinux-denials` skill, which also says when `spc_t` or a host-path label needs no profile.
-
-1. Merge the profile and wait for `kubectl get selinuxprofile <name>` to show `Installed`.
-2. Then set `seLinuxOptions.type: <name>.process` on the pod, in a second merge: a pod whose type a node does not know cannot start, and a container with its own type gets its own level and loses the pod's volumes.
+1. Review Loki AVCs with `selinux-denials`. The operator rejects ARC's `mounton`, `relabelfrom` and `relabelto` despite successful dry runs.
+2. Merge `profiles.yaml`; verify `Installed` everywhere. `baseline` and `restricted` block custom types for ARC and Rex. Test kube-vip adoption: search cannot remove manifests.
+3. Merge `seLinuxOptions.type: <name>.process` pod-wide separately. Per-container levels can break shared volumes.
 
 ### Seccomp
 
@@ -4208,8 +4242,8 @@ Cilium's own chart, from `helm.cilium.io`; Tetragon does not depend on Cilium an
 | `dns-outside-cluster` | `ip_output` | A port 53 packet from a container to anything but the kube-dns ClusterIP: a hard-coded resolver, tunnel or exfiltration. The hook sees TCP and UDP, so musl's unconnected sends count; the alert skips pod and service addresses, CoreDNS's own, data-less TCP, which a timer sends under any process, `kube-system`, where CoreDNS forwards upstream, and `cert-manager`, whose DNS-01 check asks authoritative servers | Yes: `TetragonDnsOutsideCluster` from Loki |
 | `mount-in-container` | `security_sb_mount` | Any mount from a container except by `runc`, which mounts rootfs, proc and sysfs on every start. Escapes start with a mount of the host's disk, cgroup or proc; the alert leaves out `rook-ceph`, `cilium` and `kube-system`, which mount by design, and `/proc/self/exe` in the `arc-jobs` workflow pods, which is buildah mounting in its user namespace | Yes: `TetragonMountInContainer` |
 | `ptrace-in-container` | `security_ptrace_access_check` | An attach-mode access to another process from a container: ptrace, `process_vm_writev`, `/proc/<pid>/mem`. The read mode `ps` uses is left alone; the alert leaves out the sessions' `rex` | Yes: `TetragonPtraceInContainer` |
-| `kill-unprivileged-user-namespace` | `create_user_ns` | A user namespace created without `CAP_SYS_ADMIN` in a container, killed, except in `arc-jobs`. The only policy in `enforce` mode | Yes: `TetragonUserNamespaceCreated` |
-| `unprivileged-user-namespace-arc-jobs` | `create_user_ns` | The same in `arc-jobs`, recorded: buildah builds the images there in a user namespace, see [GitHub runners](<https://homelab.wlkr.ch/platform/github-runners/index.md>) | No; every image build would fire it |
+| `kill-unprivileged-user-namespace` | `create_user_ns` | Kills unprivileged user namespace creation outside the two ARC job namespaces | Yes: `TetragonUserNamespaceCreated` |
+| `unprivileged-user-namespace-arc-jobs` | `create_user_ns` | Records the same in `arc-jobs` and `arc-builds`; see [GitHub runners](<https://homelab.wlkr.ch/platform/github-runners/index.md>) | No; every image build would fire it |
 | `egress-outside-cluster` | `security_socket_connect` | An IPv4 `connect()`, TCP or UDP, from a container to anything outside the pod, service and site ranges | No; ACME, S3, the Trivy database and Home Assistant all do this routinely |
 
 The first policy's allow list is what reads key material in steady state. Add a binary there only after confirming it in the export; a person running `cat` on a node is exactly what the policy is for. A binary path is only trusted together with the host network namespace: any image can ship `/usr/local/bin/etcd`, but only a privileged namespace can run it with `hostNetwork`. The exemption stays in the kernel because the `podSelector` pitfall below would miss a pod that reads a key at start; namespace and workload exemptions go in the alert.
@@ -4220,7 +4254,7 @@ Four more detections from the same library need no policy, because the exec even
 
 ### Enforcement
 
-Every policy but one only records. `kill-unprivileged-user-namespace` carries `policy-mode: enforce` and a `Sigkill`, because nothing here creates user namespaces and most kernel escalation chains start with one. It stays scoped to containers: a sysctl would cover the host too, where systemd's `PrivateUsers=` needs them. The one exception is `arc-jobs`, where buildah needs one for every image build; its `podSelector` excludes that namespace, at the price of the first seconds of every container (see Pitfalls), and a monitor-only twin records the events there. The limits, checked on the nodes: `Override` and enforcers need `CONFIG_FUNCTION_ERROR_INJECTION`, which Flatcar's kernel does not set, and BPF LSM hooks need `bpf` in the `lsm=` boot argument, which Flatcar does not pass. That leaves `Sigkill`, which upstream warns does not stop an operation already in flight. A policy without `policy-mode` loads in monitor mode and its kill actions are elided, so an enforcing policy has to say so.
+Every policy but one only records. `kill-unprivileged-user-namespace` carries `policy-mode: enforce` and a `Sigkill`, because nothing here creates user namespaces and most kernel escalation chains start with one. It stays scoped to containers: a sysctl would cover the host too, where systemd's `PrivateUsers=` needs them. Its `podSelector` excludes the ARC job namespaces for Buildah, at the price of the first seconds of every container (see Pitfalls), and a monitor-only twin records the events there. The limits, checked on the nodes: `Override` and enforcers need `CONFIG_FUNCTION_ERROR_INJECTION`, which Flatcar's kernel does not set, and BPF LSM hooks need `bpf` in the `lsm=` boot argument, which Flatcar does not pass. That leaves `Sigkill`, which upstream warns does not stop an operation already in flight. A policy without `policy-mode` loads in monitor mode and its kill actions are elided, so an enforcing policy has to say so.
 
 ## Usage
 
@@ -4306,7 +4340,7 @@ The values in `application.yaml` that are not defaults:
 
 | Setting | Why |
 | --- | --- |
-| `scannerReportTTL`, `vulnerabilityScannerScanOnlyCurrentRevisions`, `configAuditScannerScanOnlyCurrentRevisions`, `scanJobTTL` | Reports live in etcd. A stale report is rebuilt, superseded ReplicaSets are not scanned, and finished jobs do not accumulate |
+| `scannerReportTTL`, `vulnerabilityScannerScanOnlyCurrentRevisions`, `configAuditScannerScanOnlyCurrentRevisions`, `scanJobTTL` | Expire vulnerability reports, skip superseded ReplicaSets and clean up finished jobs |
 | `trivy.image.tag` | Ahead of the chart, whose Trivy has a fixed critical; drop once the chart catches up |
 | `builtInTrivyServer: true` | `ClientServer` mode: one `trivy-server` holds the vulnerability database on the PVC. Standalone mode downloads it in every scan job, which meets registry rate limits, and a rate-limited scan reports zero findings rather than an error |
 | `ignoreUnfixed: false`, every severity | A finding with no fix is usually the signal that the base image is wrong, and a finding the scanner could not grade is worth reading |
@@ -4314,7 +4348,7 @@ The values in `application.yaml` that are not defaults:
 | `skipFiles` | Debian's placeholder key in every CloudNativePG image, which serves TLS from certificates of its own, would otherwise sit in every Postgres report. Trivy's Rego input for a secret has no path, so an ignore policy could only drop the `private-key` rule and every real key with it; this skips one exact path |
 | `additionalVulnerabilityReportFields` without `Description` and `Links` | A report is one API write, capped at 2 MiB, and `Links` is most of it. An oversized report is rejected with nothing but an operator log line |
 | `operator.scanJobTimeout` and `trivy.timeout`, kept equal | The first is the Job's `activeDeadlineSeconds` and kills the pod whatever Trivy is doing; the second is Trivy's own flag and only fires if it is the shorter. Raising one alone does nothing |
-| `accessGlobalSecretsAndServiceAccount: false` | The default grants read on every Secret so scan jobs can borrow `imagePullSecrets`; every image here is public. A private image would raise `TrivyContainerNotScanned`. The flag also drops `nodes/proxy`, which node-collector needs for the kubelet CIS checks, so `node-collector-rbac.yaml` grants it back. The Job runs as the operator's ServiceAccount, the chart has no other, so it cannot be narrower |
+| `accessGlobalSecretsAndServiceAccount: false` | Scans use public images. `node-collector-rbac.yaml` restores `get nodes/proxy` for kubelet CIS checks. The collector shares the operator account; this grant reaches kubelet APIs beyond those checks |
 | `clusterSbomCacheEnabled: false` | With the cache, every workload after the first to use an image gets an `SbomReport` from the cached SBOM and no `VulnerabilityReport`. Upstream: [trivy-operator\#1668](<https://github.com/aquasecurity/trivy-operator/issues/1668>) |
 | `configFile` with `scan.skip-version-check` and `scan.disable-telemetry` | The operator mounts it into every scan job as `trivy.yaml`. Trivy's version check and its usage telemetry share one request to `check.trivy.dev`, so switching off one still sends it; the server never makes the call, only the scan jobs |
 | `scanJobCustomVolumes` with `trivy-gcr-credential-helper` | Trivy's `gcr.io` login falls back to Google's default credentials, which probe the metadata server; `TokenSources: ["store"]` keeps the pull anonymous |
@@ -4327,7 +4361,7 @@ The values in `application.yaml` that are not defaults:
 
 ### Alerting
 
-The rules in `prometheusrule.yaml`. Reports expire and are rebuilt every `scannerReportTTL`, so a "new" finding is one absent from the reports an `offset` earlier rather than from the previous scrape, and every rule waits longer than a rebuild.
+Rules and thresholds are in `prometheusrule.yaml`.
 
 | Alert | Fires when | Why this shape |
 | --- | --- | --- |
@@ -4339,7 +4373,7 @@ The rules in `prometheusrule.yaml`. Reports expire and are rebuilt every `scanne
 
 The two "new" rules also require the operator to have been reporting at that offset, so a fresh cluster does not page on every existing finding.
 
-`TrivyNodeAssessmentStale` compares node inventory with report creation times. Check the scanner version and collector runs before refreshing: in-place updates do not reset object age.
+`trivy_node_assessment_object_age_seconds` measures creation age per current node. `TrivyNodeAssessmentObjectOld` reports that age; `TrivyNodeAssessmentMissing` flags inventory without an assessment series.
 
 `TrivyContainerNotScanned`:
 
@@ -4393,21 +4427,30 @@ kubectl get clustercompliancereports k8s-cis-1.23 -o json \
 
 ## Health check
 
-Compare running image IDs with reports; check index aliases against pins:
+Use `TrivyContainerNotScanned` for image coverage. After maintenance, compare node inventory with report names and scanner versions:
 
 ```bash
-comm -23 \
-  <(kubectl get pods -A --field-selector status.phase=Running -o json \
-      | jq -r '.items[] | .metadata.namespace as $ns | (.status.containerStatuses[],.status.initContainerStatuses[]?) | [$ns,.name,(.imageID|split("@")|last)]|@tsv' | sort -u) \
-  <(kubectl get vulnerabilityreports -A -o json \
-      | jq -r '.items[] | [.metadata.namespace,.metadata.labels["trivy-operator.container.name"],.report.artifact.digest]|@tsv' | sort -u)
+kubectl get nodes
+kubectl get clusterinfraassessmentreports \
+  -o 'custom-columns=NODE:.metadata.labels.trivy-operator\.resource\.name,REPORT:.metadata.name,SCANNER:.report.scanner.version,CREATED:.metadata.creationTimestamp'
 ```
 
-> [!CAUTION]
->
-> **Zero is not the same as clean**
->
-> A zero may be a clean image or a failed scan (rate limit, timeout, unresolvable image). Check the object carries a real digest before believing it, and `kubectl -n trivy-system get jobs` when one never appears; the `vulnerability-triage` skill starts here.
+In Loki, look for a successful report write per node's report in that window:
+
+```text
+{job="kubernetes-audit", verb=~"create|update"}
+  | json
+  | stage="ResponseComplete"
+  | user_username="system:serviceaccount:trivy-system:trivy-operator"
+  | objectRef_apiGroup="aquasecurity.github.io"
+  | objectRef_resource="clusterinfraassessmentreports"
+  | objectRef_name!=""
+  | responseStatus_code >= 200
+  | responseStatus_code < 300
+  | line_format "{{.objectRef_name}}"
+```
+
+Existing node reports bypass collection and the cluster report builder omits TTL. Creation age stays fixed across updates; within audit retention, a successful operator write is the refresh evidence.
 
 ## Pitfalls
 
@@ -5259,7 +5302,7 @@ Everything you do to one machine, and the cluster's way back after a power loss.
 
 ## Rebooting a node
 
-[Kured](<https://homelab.wlkr.ch/platform/kured/index.md>) does every reboot: its lock keeps one node down at a time, and it waits while a Ceph, etcd, node or API alert fires. A hand reboot skips both, so it is kept for a node being wiped or dead. Flatcar is installed to disk, so the node boots without the boot server and keeps `/etc/kubernetes`, `/var/lib/etcd` and `/var/lib/rook`. A change made with `make config` is *not* picked up by a reboot; that takes a [reprovision](<#reprovisioning-a-node>).
+[Kured](<https://homelab.wlkr.ch/platform/kured/index.md>) does every reboot: its lock serializes drains, and it needs fresh maintenance readiness and clear blocking alerts. A hand reboot skips both, so it is kept for a node being wiped or dead. Flatcar is installed to disk, so the node boots without the boot server and keeps `/etc/kubernetes`, `/var/lib/etcd` and `/var/lib/rook`. A change made with `make config` is *not* picked up by a reboot; that takes a [reprovision](<#reprovisioning-a-node>).
 
 1. Set the sentinel; Kured acts on it at its next `period` check.
 
@@ -5273,7 +5316,7 @@ Everything you do to one machine, and the cluster's way back after a power loss.
    kubectl -n kured logs -l app.kubernetes.io/name=kured --tail=50 -f
    ```
 
-   Done when the node is `Ready` without `SchedulingDisabled`. Never cordoned: the log names the alert or lock holding it; fix that instead of rebooting by hand. A drain failing on a `<name>-db-<n>` pod's disruption budget is a CloudNativePG cluster with its budget still on — see [the contract](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#the-contract>).
+   Done when the node is `Ready` without `SchedulingDisabled`. Never cordoned: [check Kured's gate](<https://homelab.wlkr.ch/platform/kured/index.md#health-check>) instead of rebooting by hand. A drain failing on a `<name>-db-<n>` pod's disruption budget is a CloudNativePG cluster with its budget still on — see [the contract](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#the-contract>).
 3. **Unseal OpenBao** if the node hosted a replica (below).
 
 ## After any node reboot: unseal OpenBao
@@ -5293,7 +5336,7 @@ With `openbao-init.json` moved to a password manager, unseal [by hand](<https://
 
 The nodes boot network-first, so the PXE menus decide every boot.
 
-1. Before starting the boot server, check every menu says `localboot`: an armed node wipes its disk on this boot. Disarm anything else.
+1. Before starting the boot server, confirm every menu says `localboot`. Disarm or [remove obsolete menus](<https://homelab.wlkr.ch/architecture/boot-process/index.md#switching-back-to-local-boot>).
 
    ```bash
    grep -H '^DEFAULT' output/tftp/pxelinux.cfg/01-*
@@ -5362,7 +5405,7 @@ The nodes boot network-first, so the PXE menus decide every boot.
      member list
    # then: member remove <id>
    ```
-4. Reprovision the replacement per [Adding a node](<#adding-a-node>): the inventory and regex change, then arm, then boot.
+4. Update the inventory MAC and DHCP reservation, then follow [Adding a node](<#adding-a-node>).
 
 ## Configuration drift
 
@@ -6102,14 +6145,14 @@ uv run ruff check . && uv run ruff format --check .   # python only
 uv run scripts/render-charts.py --out output/rendered   # payload only
 uv run pytest -q                              # python, payload conventions
 (cd ansible && uv run ansible-lint)           # ansible only
-uv run scripts/server-dry-run.py output/rendered        # payload only, kind
+uv run scripts/server-dry-run.py --check-contracts output/rendered  # payload, kind
 make ignition-check                           # ansible only, not in pre-commit
 shellcheck -x --severity=warning scripts/*.sh scripts/lib/*.sh   # shell only
 actionlint && uvx zizmor .github/workflows   # workflows only
 uv run scripts/docs-length.py origin/main   # docs only: no page grows
 ```
 
-The dry run writes CRDs and policies to its context, so it refuses any but `kind-*`.
+Admission conformance installs prerequisites and fixtures in disposable `kind-*`.
 
 `--strict` is what CI uses. A page not registered in `nav` in `zensical.toml` fails the build, deliberately. On a pull request, the `argo-diff-preview` workflow comments the rendered manifest diff; read it, since a three-line values change can render as two hundred lines of different objects. All workflows: [Maintenance](<https://homelab.wlkr.ch/development/maintenance/index.md#ci-workflows>).
 

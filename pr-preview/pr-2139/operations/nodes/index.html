@@ -32,7 +32,7 @@
       
       
       <link rel="icon" href="../../assets/images/logo.png">
-      <meta name="generator" content="zensical-0.1.6">
+      <meta name="generator" content="zensical-0.1.7">
     
     
       
@@ -43,7 +43,7 @@
       
         
       
-      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.66234c7e.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.eb881c21.min.css">
       
         
           
@@ -2781,8 +2781,8 @@ loss.</p>
 <p><a href="#rebooting-a-node">Rebooting</a> and <a href="#adding-a-node">adding</a> are safe and routine. <a href="#replacing-a-failed-node">Replacing</a> destroys one node's OSD. <a href="#rebuilding-or-repartitioning-a-node">Rebuilding</a> destroys the disk it runs against, and doing it to every node in turn destroys every replica of everything.</p>
 </div>
 <h2 id="rebooting-a-node">Rebooting a node<a class="headerlink" href="#rebooting-a-node" title="Permanent link">&para;</a></h2>
-<p><a href="../../platform/kured/">Kured</a> does every reboot: its lock keeps one node down
-at a time, and it waits while a Ceph, etcd, node or API alert fires. A hand
+<p><a href="../../platform/kured/">Kured</a> does every reboot: its lock serializes drains,
+and it needs fresh maintenance readiness and clear blocking alerts. A hand
 reboot skips both, so it is kept for a node being wiped or dead. Flatcar is
 installed to disk, so the node boots without the boot server and keeps
 <code>/etc/kubernetes</code>, <code>/var/lib/etcd</code> and <code>/var/lib/rook</code>. A change made with
@@ -2800,7 +2800,7 @@ installed to disk, so the node boots without the boot server and keeps
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kured<span class="w"> </span>logs<span class="w"> </span>-l<span class="w"> </span>app.kubernetes.io/name<span class="o">=</span>kured<span class="w"> </span>--tail<span class="o">=</span><span class="m">50</span><span class="w"> </span>-f
 </span></code></pre></div>
 <p>Done when the node is <code>Ready</code> without <code>SchedulingDisabled</code>. Never
-cordoned: the log names the alert or lock holding it; fix that instead of
+cordoned: <a href="../../platform/kured/#health-check">check Kured's gate</a> instead of
 rebooting by hand. A drain failing on a <code>&lt;name&gt;-db-&lt;n&gt;</code> pod's disruption
 budget is a CloudNativePG cluster with its budget still on — see
 <a href="../../platform/cloudnative-pg/#the-contract">the contract</a>.</p>
@@ -2823,8 +2823,8 @@ it for you — see <a href="../../platform/openbao/">OpenBao</a> for what that c
 <p>The nodes boot network-first, so the PXE menus decide every boot.</p>
 <ol>
 <li>
-<p>Before starting the boot server, check every menu says <code>localboot</code>: an
-   armed node wipes its disk on this boot. Disarm anything else.</p>
+<p>Before starting the boot server, confirm every menu says <code>localboot</code>.
+   Disarm or <a href="../../architecture/boot-process/#switching-back-to-local-boot">remove obsolete menus</a>.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>grep<span class="w"> </span>-H<span class="w"> </span><span class="s1">'^DEFAULT'</span><span class="w"> </span>output/tftp/pxelinux.cfg/01-*
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>make<span class="w"> </span>reinstall-cancel<span class="w">    </span><span class="c1"># if any says install</span>
 </span></code></pre></div>
@@ -2913,8 +2913,8 @@ a limited window (<code>ansible/templates/renew_join_credentials.sh.j2</code>).<
 </span></code></pre></div>
 </li>
 <li>
-<p>Reprovision the replacement per <a href="#adding-a-node">Adding a node</a>: the
-   inventory and regex change, then arm, then boot.</p>
+<p>Update the inventory MAC and DHCP reservation, then follow
+   <a href="#adding-a-node">Adding a node</a>.</p>
 </li>
 </ol>
 <h2 id="configuration-drift">Configuration drift<a class="headerlink" href="#configuration-drift" title="Permanent link">&para;</a></h2>
@@ -3112,7 +3112,7 @@ the space.</p>
       <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["content.action.copy","content.action.edit","content.action.view","content.code.copy","navigation.footer","navigation.indexes","navigation.instant","navigation.instant.prefetch","navigation.instant.progress","navigation.path","navigation.tabs","navigation.tabs.sticky","navigation.top","navigation.tracking","search.highlight","toc.follow"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.6e080b7b.min.js"></script>
+      <script src="../../assets/javascripts/bundle.40ef154a.min.js"></script>
       
       
         <script src="../../assets/javascripts/mermaid.min.js"></script>

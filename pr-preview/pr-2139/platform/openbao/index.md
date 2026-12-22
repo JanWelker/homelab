@@ -70,7 +70,7 @@ One KV v2 engine at `kv/`; every leaf is `<workload>/<purpose>`, where a workloa
 | `arc-runners/github-app` | `app-id`, `installation-id`, `private-key` | The GitHub App the Actions runners register with — [GitHub runners](<https://homelab.wlkr.ch/platform/github-runners/index.md#github-app>); empty until the app is created |
 | `claude-<session>/github` | `token` | One agent session's GitHub PAT, for any session name: `make claude-session-pat SESSION=<session>` stores it, adding `DELETE=1` removes the path. Not part of `make bao-secrets`; write it before the session's first sync. Empty until typed in |
 | `velero/repository` (generated) | `password` | Velero, as the kopia password of every backup repository — [Repository password](<https://homelab.wlkr.ch/platform/velero/index.md#repository-password>); changing it orphans every volume backup |
-| `<app>/oidc` | Only the client ID or secret shared with Authentik | Listed explicitly in `scripts/bao-policies.sh`; publish before granting access with `make bao-policies` |
+| `<app>/oidc` | Only the client ID or secret shared with Authentik | Publish before granting read access in `scripts/lib/bao-platform.hcl` |
 | `dependency-track/sbom-upload` | `api-key` | The SBOM upload job, [Dependency-Track](<https://homelab-apps.wlkr.ch/dependency-track/#secrets>); written even when empty, so the job fails on its own rather than stalling the sync |
 
 The two `route53` leaves are separate IAM users on purpose: cert-manager's [policy](<https://homelab.wlkr.ch/platform/cert-manager/index.md#configuration>) allows only `_acme-challenge` TXT records, while a stolen external-dns key can repoint hostnames.
@@ -125,7 +125,7 @@ ESO authenticates with a short-lived ServiceAccount JWT, which OpenBao validates
 
 One more role, `openbao-snapshot`, belongs to no store: it is bound to the `openbao-snapshot` ServiceAccount in `backup` and reads the Raft snapshot and nothing else, for the nightly [snapshot CronJob](<https://homelab.wlkr.ch/operations/backups/index.md#openbao>).
 
-The ServiceAccount the platform store uses lives in `cluster-secret-store.yaml` too, because the stores only validate against a running, unsealed OpenBao. `make bao-init` writes the policies and roles on a fresh cluster by running `scripts/bao-policies.sh`; after a change to that script or to the `openbao-apps` list, `make bao-policies` rewrites them on a live one. The operator login cannot write policies, so it asks for a [generated root token](<#generating-a-root-token>) and revokes it afterwards.
+`cluster-secret-store.yaml` also owns the platform ServiceAccount. `make bao-init` installs the roles and policies on a fresh cluster. After changing `scripts/bao-policies.sh`, the platform ACL or the `openbao-apps` list, run `make bao-policies`. It verifies the stored platform ACL against Git, then revokes the [generated root token](<#generating-a-root-token>). Check the publishing `PushSecret` and Authentik's `ExternalSecret` refreshed successfully.
 
 ## Usage
 

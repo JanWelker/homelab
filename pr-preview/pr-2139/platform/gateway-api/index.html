@@ -32,7 +32,7 @@
       
       
       <link rel="icon" href="../../assets/images/logo.png">
-      <meta name="generator" content="zensical-0.1.6">
+      <meta name="generator" content="zensical-0.1.7">
     
     
       
@@ -43,7 +43,7 @@
       
         
       
-      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.66234c7e.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.eb881c21.min.css">
       
         
           
@@ -1285,6 +1285,23 @@
       </span>
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Health check">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#envoy-rollout-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Envoy rollout checks
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -2651,6 +2668,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Health check">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#envoy-rollout-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Envoy rollout checks
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2812,11 +2846,9 @@
 
 
 <h1 id="gateway-api">Gateway API<a class="headerlink" href="#gateway-api" title="Permanent link">&para;</a></h1>
-<p>The <a href="https://gateway-api.sigs.k8s.io/">Kubernetes Gateway API</a>, implemented by
-Cilium for load balancing and TLS termination, is
-<a href="../../architecture/decisions/#gateway-api-not-ingress">used instead of Ingress</a>
-for its split in ownership: the cluster owns the <code>Gateway</code> — addresses,
-certificates, ports — and each app its <code>HTTPRoute</code>.</p>
+<p><a href="https://gateway-api.sigs.k8s.io/">Gateway API</a> separates the cluster's
+<code>Gateway</code> (addresses, certificates and ports) from each app's <code>HTTPRoute</code>.
+Cilium implements it for <a href="../../architecture/decisions/#gateway-api-not-ingress">load balancing and TLS termination</a>.</p>
 <h2 id="at-a-glance">At a glance<a class="headerlink" href="#at-a-glance" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -2849,11 +2881,8 @@ certificates, ports — and each app its <code>HTTPRoute</code>.</p>
 </tbody>
 </table>
 <h2 id="configuration">Configuration<a class="headerlink" href="#configuration" title="Permanent link">&para;</a></h2>
-<p>Two Gateways in <code>kube-system</code>, defined in <code>gateways.yaml</code>, each with an
-address from its own Cilium pool, announced over L2 and BGP
-(<a href="../cilium/#configuration">Cilium</a>). <code>apps-gateway</code> serves user-facing
-workloads under the router's public address; <code>infra-gateway</code> serves the
-platform UIs, LAN only. A route names a listener by <code>sectionName</code>:</p>
+<p><code>gateways.yaml</code> defines <code>apps-gateway</code> for public workloads and <code>infra-gateway</code>
+for LAN-only platform UIs. Routes select listeners by <code>sectionName</code>:</p>
 <table>
 <thead>
 <tr>
@@ -2878,6 +2907,12 @@ platform UIs, LAN only. A route names a listener by <code>sectionName</code>:</p
 </tr>
 <tr>
 <td><code>apps-gateway</code></td>
+<td><code>https-apex</code></td>
+<td><code>wlkr.ch</code>, the landing page; a hand-made record</td>
+<td><code>wlkr-apex-tls</code></td>
+</tr>
+<tr>
+<td><code>apps-gateway</code></td>
 <td><code>ssh</code></td>
 <td><code>*.ssh.wlkr.ch</code>, passthrough; see <a href="#ssh-listener">SSH listener</a></td>
 <td>None here</td>
@@ -2890,44 +2925,31 @@ platform UIs, LAN only. A route names a listener by <code>sectionName</code>:</p
 </tr>
 </tbody>
 </table>
-<p>A listener pins one hostname pattern and a wildcard certificate covers one
-zone, so a new domain is three files, never a name added to an existing
-listener:</p>
+<p>For a new domain, add:</p>
 <ol>
 <li>A <code>Certificate</code> in <code>payload/platform/certificates/certificates.yaml</code>.</li>
 <li>An HTTPS listener in <code>gateways.yaml</code> referencing it.</li>
 <li>The zone in external-dns's <code>domainFilters</code>; see
    <a href="../external-dns/#configuration">external-dns</a>.</li>
 </ol>
-<p>The HTTPS listeners terminate TLS with cert-manager's wildcard certificates, so a new
-hostname needs no certificate of its own and nothing to renew. Each HTTPS
-listener pins its hostname pattern, so a route can only claim a name inside
-its Gateway's tree. Port 80 and <code>infra-gateway</code> admit named namespaces only; port 80 exists for
-the rule in <code>http-redirect.yaml</code>. <code>apps-gateway</code> carries the annotation that makes
-<a href="../external-dns/#configuration">external-dns</a> publish the router's public
-address instead of the Gateway's LAN one; the router forwards ports 80 and
-443 to that LAN address.</p>
-<p><code>payload/platform/cilium/rbac-gateway-fix.yaml</code> grants the operator read
-access to Ingresses and IngressClasses: its Gateway API controller lists them
-too, and the chart grants that only with the Ingress controller enabled.
-Retry removing it on a chart major.</p>
+<p>HTTPS listeners use cert-manager certificates for their hostname patterns.
+Port 80 and <code>infra-gateway</code> admit named namespaces only;
+<code>http-redirect.yaml</code> owns the redirect. The <code>apps-gateway</code> annotation tells
+<a href="../external-dns/#configuration">external-dns</a> to publish the router's public
+address, which forwards ports 80 and 443 to the Gateway.</p>
+<p><code>payload/platform/cilium/rbac-gateway-fix.yaml</code> supplies Ingress and IngressClass
+read access missing with the Ingress controller disabled. Retry removing it
+on a chart major.</p>
 <h3 id="backend-protocol">Backend protocol<a class="headerlink" href="#backend-protocol" title="Permanent link">&para;</a></h3>
-<p>Envoy speaks HTTP/1.1 to every backend unless the Service port says
-otherwise: Cilium's <code>gatewayAPI.enableAppProtocol</code> makes it honour
-<code>appProtocol: kubernetes.io/h2c</code> and open HTTP/2 cleartext instead. A
-<code>GRPCRoute</code> needs that, because the Gateway translates gRPC-web into native
-gRPC, which only an HTTP/2 backend answers; Argo CD's <code>http2</code> port is the one
-user, see <a href="../argocd/#cli-access">Argo CD → CLI access</a>.</p>
-<p>The CRDs arrive twice from one tag: <code>make install-cilium</code> applies the release
-bundle <code>standard-install.yaml</code> before ArgoCD exists, and the
-<code>gateway-api-crds</code> Application applies <code>config/crd/standard</code>, the directory
-that bundle is generated from. The Makefile reads the tag out of the
-Application, so the two cannot drift apart.</p>
+<p><code>gatewayAPI.enableAppProtocol</code> lets Envoy use h2c instead of HTTP/1.1 for
+Service ports declaring <code>appProtocol: kubernetes.io/h2c</code>. The Gateway
+translates gRPC-web to native gRPC for the <a href="../argocd/#cli-access">Argo CD CLI</a>
+<code>GRPCRoute</code>.</p>
+<p><code>make install-cilium</code> applies <code>standard-install.yaml</code> before Argo CD starts.
+It reads the tag from <code>gateway-api-crds</code>, which applies <code>config/crd/standard</code>.</p>
 <h3 id="ssh-listener">SSH listener<a class="headerlink" href="#ssh-listener" title="Permanent link">&para;</a></h3>
-<p>The in-cluster Claude Code agents are reached over SSH in TLS on
-port 443, the only port the router forwards to <code>apps-gateway</code>. Each
-chart ships a <code>TLSRoute</code> for <code>&lt;session&gt;.ssh.wlkr.ch</code> pointing at its SSH
-Service.</p>
+<p>Each agent chart ships a <code>TLSRoute</code> for <code>&lt;session&gt;.ssh.wlkr.ch</code>, carrying SSH
+over TLS on port 443.</p>
 <table>
 <thead>
 <tr>
@@ -2938,19 +2960,19 @@ Service.</p>
 <tbody>
 <tr>
 <td><code>mode: Passthrough</code></td>
-<td>Cilium rejects a <code>TLS</code> listener in <code>Terminate</code> mode: the listener goes <code>Accepted=False</code> with "Using TLSRoute with TLS.mode Terminate is unsupported", and no route attaches. The Gateway forwards the stream by SNI and the agent pod ends the TLS with its own certificate</td>
+<td>Cilium rejects <code>TLSRoute</code> with <code>Terminate</code>; passthrough forwards by SNI</td>
 </tr>
 <tr>
-<td>No <code>Certificate</code> here</td>
-<td>A Secret cannot be referenced across namespaces, and a passthrough listener has no use for one. The chart requests one per session from <code>letsencrypt-prod</code> in the agent's namespace</td>
+<td>Certificate in the session namespace</td>
+<td>The pod terminates TLS using its <code>letsencrypt-prod</code> certificate</td>
 </tr>
 <tr>
 <td><code>allowedRoutes.kinds: TLSRoute</code></td>
-<td>The listener serves nothing else, and <code>HTTPRoute</code>s cannot attach to it by accident</td>
+<td>Rejects accidental <code>HTTPRoute</code> attachments</td>
 </tr>
 <tr>
 <td><code>TLSRoute</code> <code>v1</code></td>
-<td>Installed in the standard channel of the Gateway API CRDs; <code>v1alpha2</code> is no longer served. After the CRDs change, restart <code>cilium-operator</code> (<a href="../cilium/#pitfalls">why</a>)</td>
+<td>Standard CRD; replaces unserved <code>v1alpha2</code>. Restart <code>cilium-operator</code> after CRD changes (<a href="../cilium/#pitfalls">why</a>)</td>
 </tr>
 </tbody>
 </table>
@@ -3010,8 +3032,8 @@ name:</p>
 <td><code>claude-&lt;session&gt;</code></td>
 </tr>
 <tr>
-<td><code>auth.k8s.wlkr.ch</code>, <code>vault.infra.k8s.wlkr.ch</code>, <code>advent.wollbi.ch</code>, <code>fest.wollbi.ch</code></td>
-<td><code>authentik</code>, <code>openbao</code>, <code>advent-wollbi</code>, <code>fest-wollbi</code>; a new name extends <code>owners</code></td>
+<td><code>auth.k8s.wlkr.ch</code>, <code>vault.infra.k8s.wlkr.ch</code>, <code>advent.wollbi.ch</code>, <code>fest.wollbi.ch</code>, <code>wlkr.ch</code></td>
+<td><code>authentik</code>, <code>openbao</code>, <code>advent-wollbi</code>, <code>fest-wollbi</code>, <code>wlkr-ch</code>; a new name extends <code>owners</code></td>
 </tr>
 <tr>
 <td>No hostname</td>
@@ -3020,13 +3042,45 @@ name:</p>
 </tbody>
 </table>
 <h2 id="health-check">Health check<a class="headerlink" href="#health-check" title="Permanent link">&para;</a></h2>
-<p>Check that each Gateway's HTTP listener carries only the redirect — <code>http</code>
-should show exactly <code>1</code> on both:</p>
+<p>Expect <code>http=1</code> (redirect only) on both.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="k">for</span><span class="w"> </span>gw<span class="w"> </span><span class="k">in</span><span class="w"> </span>apps-gateway<span class="w"> </span>infra-gateway<span class="p">;</span><span class="w"> </span><span class="k">do</span>
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span>kubectl<span class="w"> </span>get<span class="w"> </span>gateway<span class="w"> </span><span class="s2">"</span><span class="nv">$gw</span><span class="s2">"</span><span class="w"> </span>-n<span class="w"> </span>kube-system<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">    </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.metadata.name}: {range .status.listeners[*]}{.name}={.attachedRoutes} {end}{"\n"}'</span>
 </span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="k">done</span>
 </span></code></pre></div>
+<h3 id="envoy-rollout-checks">Envoy rollout checks<a class="headerlink" href="#envoy-rollout-checks" title="Permanent link">&para;</a></h3>
+<p><a href="https://docs.cilium.io/en/v1.20/network/servicemesh/gateway-api/gateway-api/#externaltrafficpolicy-for-loadbalancer-or-nodeport-services">Cilium sends Gateway traffic to local Envoy</a>. With
+<code>externalTrafficPolicy: Cluster</code>, <a href="https://docs.cilium.io/en/v1.20/network/bgp-control-plane/bgp-control-plane-configuration/#externaltrafficpolicy-internaltrafficpolicy">BGP can keep advertising</a>;
+<code>Local</code> is <a href="https://docs.cilium.io/en/v1.20/network/l2-announcements/#limitations">incompatible with L2 announcements</a>, and its Gateway
+health-check port does not measure Envoy readiness.</p>
+<ol>
+<li>In an isolated lab matching the pinned chart and speaker topology, check
+   Service VIPs, policies, DaemonSet strategies, L2 leases and router next
+   hops. Agree the observation window, maximum loss and recovery time per
+   Gateway and path.</li>
+<li>
+<p>With synchronized clocks, sample both VIPs from on-link and BGP-routed
+   clients, from baseline through recovery. Use stable, unauthenticated
+   <code>200</code> routes. The sampler preserves hostname and TLS verification while
+   bypassing DNS and proxies.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>python3<span class="w"> </span>scripts/probe-gateway.py<span class="w"> </span><span class="s2">"</span><span class="nv">$HOST</span><span class="s2">"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$VIP</span><span class="s2">"</span><span class="w"> </span>/healthz<span class="w"> </span>--seconds<span class="w"> </span><span class="m">120</span><span class="w"> </span>&gt;<span class="w"> </span><span class="s2">"</span><span class="nv">$GATEWAY</span><span class="s2">-</span><span class="nv">$PATH_LABEL</span><span class="s2">.csv"</span>
+</span></code></pre></div>
+</li>
+<li>
+<p>Restart one lab Envoy at a time: each current L2 holder, then a BGP
+   advertising node. Confirm ingress with neighbor MACs and router flow/next-hop
+   evidence (CSV timestamps and source ports when available). If ECMP misses
+   the target, rerun with lab routing selecting it. Log restart, lease/route
+   changes and replacement readiness; restore baseline before continuing.</p>
+</li>
+<li>Record failed/total probes (non-200 or curl error), longest failure window
+   and time from restart to sustained success in <a href="https://github.com/JanWelker/homelab/issues/2125">#2125</a>.
+   Note whether traffic moved or the same proxy recovered. If traffic still
+   reaches unavailable Envoy, gate rollout on readiness or tested route
+   withdrawal, then repeat. Measure speaker loss separately from proxy restart.</li>
+</ol>
+<p>Public listener hybrid TLS remains gated on stable Cilium 1.21 and Renovate
+(<a href="https://github.com/JanWelker/homelab/issues/1919">#1919</a>).</p>
 <h2 id="pitfalls">Pitfalls<a class="headerlink" href="#pitfalls" title="Permanent link">&para;</a></h2>
 <div class="admonition danger">
 <p class="admonition-title">Always set <code>sectionName</code></p>
@@ -3152,7 +3206,7 @@ should show exactly <code>1</code> on both:</p>
       <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["content.action.copy","content.action.edit","content.action.view","content.code.copy","navigation.footer","navigation.indexes","navigation.instant","navigation.instant.prefetch","navigation.instant.progress","navigation.path","navigation.tabs","navigation.tabs.sticky","navigation.top","navigation.tracking","search.highlight","toc.follow"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.6e080b7b.min.js"></script>
+      <script src="../../assets/javascripts/bundle.40ef154a.min.js"></script>
       
       
         <script src="../../assets/javascripts/mermaid.min.js"></script>
