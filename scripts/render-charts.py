@@ -495,10 +495,10 @@ class Renderer:
         return objects
 
 
-def served_apis(rendered):
+def served_apis(batches):
     """--api-versions entries and cluster-scoped kinds from the rendered CRDs and APIServices."""
     apis, cluster = set(), set()
-    for objects in rendered.values():
+    for objects in batches:
         for obj in objects:
             if obj['kind'] == 'CustomResourceDefinition':
                 spec = obj['spec']
@@ -578,6 +578,17 @@ def render_all(globs, workdir):
     renderer = Renderer(workdir)
     apps = applications(globs)
     rendered, operator, failures = {}, {}, {}
+    # Discovery is independent of chart rendering, including its second attempt.
+    discovery_errors = {}
+    for _, app in apps:
+        name = app['metadata']['name']
+        try:
+            crds = renderer.operator_crds(app)
+            if crds:
+                operator[name] = crds
+        except RenderError as error:
+            discovery_errors[name] = f'operator CRDs: {error}'
+
     for attempt in range(2):
         for _, app in apps:
             name = app['metadata']['name']
@@ -586,16 +597,16 @@ def render_all(globs, workdir):
                 continue
             try:
                 rendered[name] = renderer.render(app)
-                if attempt == 0:
-                    operator[name] = renderer.operator_crds(app)
                 failures.pop(name, None)
             except RenderError as error:
                 failures[name] = str(error)
-        renderer.api_versions, cluster = served_apis({**rendered, **operator})
+        renderer.api_versions, cluster = served_apis([*rendered.values(), *operator.values()])
+    for name, error in discovery_errors.items():
+        failures[name] = f'{failures[name]}; {error}' if name in failures else error
     for _, app in apps:
         if app['metadata']['name'] in rendered:
             set_namespaces(app, rendered[app['metadata']['name']], CLUSTER_SCOPED | cluster)
-    return apps, rendered, {k: v for k, v in operator.items() if v}, failures
+    return apps, rendered, operator, failures
 
 
 def dump(path, objects):
