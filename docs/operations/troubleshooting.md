@@ -29,13 +29,9 @@ nothing monitors the delivery path, so an empty inbox proves nothing.
 
 ## Rolling back a bad sync
 
-The only fix is a revert commit. Under automated sync ArgoCD refuses
-`argocd app rollback`, a manual sync to an older revision is undone at the
-next poll, and a patched generated Application is overwritten by the next
-ApplicationSet reconcile — see
-[Sync policy](../architecture/gitops.md#sync-policy). The exception is
-`argocd` itself, which is not generated: `argocd app set argocd --sync-policy
-none` holds a rollback until `syncPolicy.automated` is restored.
-
-!!! warning
-    Do not fix a broken workload with `kubectl edit`: `selfHeal` puts the manifest back on the next reconcile, leaving no trace of the fix. Change the manifest instead.
+Revert the bad commit in the owning repository. Automated sync refuses
+`argocd app rollback` and reapplies Git after a manual sync. ApplicationSets
+also overwrite Application edits, including edits to `argocd` itself.
+If the root cannot reconcile the revert, use
+[Root recovery](../platform/argocd.md#recovery). For lost data, use
+[Scratch recovery](scratch-recovery.md).
