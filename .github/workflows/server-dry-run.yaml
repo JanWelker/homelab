@@ -18,7 +18,7 @@ jobs:
     env:
       # renovate: datasource=github-releases depName=kubernetes-sigs/kind
       KIND_VERSION: v0.33.0
-      # The minor in ansible/inventory.yaml, from the images kind publishes.
+      # Prefer the node image published with this kind release.
       KIND_NODE_IMAGE: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
       # The Helm the pinned Argo CD bundles.
       # renovate: datasource=github-releases depName=helm/helm
@@ -65,17 +65,36 @@ jobs:
 
       - name: Start the cluster
         if: steps.paths.outputs.match == 'true'
+        shell: bash
         run: |
-          # The API server must serve what the nodes serve: same minor.
-          nodes=$(sed -n 's/^ *kubernetes_version: *"*v\([0-9]*\.[0-9]*\).*/\1/p' ansible/inventory.yaml)
-          image=${KIND_NODE_IMAGE#*:v}; image=${image%%@*}; image=${image%.*}
-          if [ "$nodes" != "$image" ]; then
+          version=$(awk -F'"' '/^ *kubernetes_version:/{print $2; exit}' ansible/inventory.yaml)
+          if [[ ! $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::expected a Kubernetes release in ansible/inventory.yaml"
+            exit 1
+          fi
+          nodes=${version%.*}
+          image=${KIND_NODE_IMAGE#*:}; image=${image%%@*}; image=${image%.*}
+          if [[ $nodes == "${image%.*}.$((${image##*.} + 1))" ]]; then
+            # Flatcar can ship the next minor before kind publishes its image.
+            archive="$RUNNER_TEMP/kubernetes-server-linux-amd64.tar.gz"
+            url="https://dl.k8s.io/release/$version/${archive##*/}"
+            curl -fsSL --retry 5 --retry-all-errors -o "$archive" "$url"
+            checksum=$(curl -fsSL --retry 5 --retry-all-errors "$url.sha256")
+            echo "$checksum  $archive" | sha256sum -c
+            KIND_NODE_IMAGE="dry-run-node:$version"
+            kind build node-image --type file --image "$KIND_NODE_IMAGE" "$archive"
+          elif [[ $nodes != "$image" ]]; then
             echo "::error::the nodes run $nodes, $KIND_NODE_IMAGE is $image"
             exit 1
           fi
           kind create cluster --name dry-run --image "$KIND_NODE_IMAGE" --wait 120s
           # kubectl at the API server's version, and the kustomize it embeds.
           docker cp dry-run-control-plane:/usr/bin/kubectl "$RUNNER_TEMP/bin/kubectl"
+          server=$(kubectl --context kind-dry-run get --raw=/version | jq -er .gitVersion)
+          if [[ ${server%.*} != "$nodes" ]]; then
+            echo "::error::the nodes run $nodes, the dry-run API server runs $server"
+            exit 1
+          fi
 
       - name: Render
         if: steps.paths.outputs.match == 'true'
