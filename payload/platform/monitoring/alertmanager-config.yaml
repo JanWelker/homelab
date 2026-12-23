@@ -22,6 +22,7 @@ spec:
       data:
         # toJson quotes every value so special characters cannot break YAML.
         alertmanager.yaml: |
+          {{ $watchdogTo := index . "watchdog_to" -}}
           global:
             resolve_timeout: 5m
             # 465 is implicit TLS; require_tls guards a move back to 587.
@@ -69,10 +70,15 @@ spec:
             repeat_interval: 24h
             receiver: email
             routes:
-              # Watchdog always fires by design; do not mail it.
-              - receiver: "null"
+              # Watchdog always fires; deliver it only to an opted-in check.
+              - receiver: {{ if $watchdogTo }}watchdog-heartbeat{{ else }}"null"{{ end }}
                 matchers:
                   - alertname = "Watchdog"
+                {{- if $watchdogTo }}
+                group_by: ["alertname"]
+                group_interval: 5m
+                repeat_interval: 30m
+                {{- end }}
               # Fires every night as Kured's gate, see docs/platform/kured.md
               - receiver: "null"
                 matchers:
@@ -89,6 +95,15 @@ spec:
               email_configs:
                 - to: {{ .to | toJson }}
                   send_resolved: true
+            {{- if $watchdogTo }}
+            - name: watchdog-heartbeat
+              email_configs:
+                - to: {{ $watchdogTo | toJson }}
+                  send_resolved: false
+                  headers:
+                    Subject: "Homelab Watchdog heartbeat"
+                  html: "Watchdog firing."
+            {{- end }}
   data:
     - secretKey: username
       remoteRef:
