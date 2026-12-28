@@ -119,7 +119,11 @@ spec:
                     }
                   }
 
-                  # No seal stanza: Shamir, manual unseal after every restart.
+                  # Unseals itself; see docs/platform/openbao.md#seal-key
+                  seal "static" {
+                    current_key_id = "key1"
+                    current_key    = "file:///openbao/seal/key1"
+                  }
 
                   telemetry {
                     prometheus_retention_time = "30s"
@@ -141,7 +145,18 @@ spec:
             serviceAccount:
               create: true
               name: openbao
-            # Sealed pods report Ready so rollouts don't stall; check `bao status`.
+            # Written by make bao-init, never by Git; a pod waits for it.
+            volumes:
+              - name: seal
+                secret:
+                  secretName: openbao-seal
+                  defaultMode: 288 # 0440: root owns it, the fsGroup reads it
+            volumeMounts:
+              - name: seal
+                mountPath: /openbao/seal
+                readOnly: true
+            # A sealed pod reports Ready, so the next one is still created; the
+            # OpenBaoSealed alert is what tells them apart.
             readinessProbe:
               enabled: true
               path: /v1/sys/health?standbyok=true&sealedcode=204&uninitcode=204

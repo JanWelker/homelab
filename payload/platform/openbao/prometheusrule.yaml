@@ -16,17 +16,18 @@ spec:
         - alert: OpenBaoSealed
           expr: |
             kube_pod_labels{namespace="openbao", label_openbao_sealed="true"} == 1
-          # Short: a sealed pod never unseals itself, and Kured must see it before
-          # it drains the next node. docs/platform/kured.md#configuration
+          # Short: a pod unseals itself within seconds of starting or not at all,
+          # and Kured must see it before it drains the next node.
+          # docs/platform/kured.md#configuration
           for: 1m
           labels:
             severity: warning
           annotations:
             summary: OpenBao pod {{ $labels.pod }} is sealed
             description: >-
-              {{ $labels.pod }} is sealed, usually after a restart, and holds
-              Kured's reboots. It serves nothing and does not count towards the Raft
-              quorum until it is unsealed with make bao-unseal.
+              {{ $labels.pod }} did not unseal itself and holds Kured's reboots. It
+              serves nothing and does not count towards the Raft quorum; see
+              docs/platform/openbao.md#a-sealed-replica.
         - alert: OpenBaoNoActiveNode
           expr: |
             absent(vault_core_unsealed{namespace="openbao"} == 1)
@@ -37,5 +38,5 @@ spec:
             summary: No unsealed active OpenBao node
             description: >-
               Prometheus has scraped no unsealed active OpenBao pod for five
-              minutes. No ExternalSecret resolves until make bao-unseal; see
-              docs/platform/openbao.md#recovery.
+              minutes. No ExternalSecret resolves until one is; see
+              docs/platform/openbao.md#a-sealed-replica.

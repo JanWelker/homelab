@@ -87,7 +87,7 @@ cluster to match; a change made by hand is put back on the next sync.
 | [ExternalSecret](platform/external-secrets.md) | A resource that copies an OpenBao value into a Kubernetes `Secret` |
 | [Helm chart](https://helm.sh/docs/) | A packaged, templated set of manifests, rendered by ArgoCD |
 | [OSD](platform/rook-ceph.md#disks) | The Ceph daemon that owns one disk partition |
-| [Seal, unseal](platform/openbao.md#unsealing-after-a-restart) | OpenBao starts locked and opens only with a threshold of key shares |
+| [Seal, unseal](platform/openbao.md#seal-key) | OpenBao starts locked and opens itself with a key the cluster holds |
 | [Sync policy](architecture/gitops.md#sync-policy) | Every `Application` syncs automatically, reverts drift and retries |
 | [Sync wave](architecture/gitops.md#workloads-sync-alongside-the-platform) | An annotation that orders resources within one Application |
 | [VIP](operations/control-plane-vip.md) | The floating address the API server answers on, whichever control plane holds it |

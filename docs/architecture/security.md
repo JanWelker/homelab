@@ -91,10 +91,9 @@ Kubernetes `Secret` objects through the
 [External Secrets Operator](../platform/external-secrets.md). Nothing
 sensitive is committed to Git.
 
-- OpenBao is sealed with Shamir and
-  [unsealed by hand](../platform/openbao.md#unsealing-after-a-restart), so the
-  key shares are the root of trust for every other secret: keeping fewer than
-  the threshold loses everything.
+- OpenBao unseals itself with a
+  [static key](../platform/openbao.md#seal-key) held in a Secret, the root of
+  trust for every other secret: losing it loses everything.
 - No root token is kept: `make bao-init` revokes it once it has created the
   [operator login](../platform/openbao.md#operator-credential), and one is
   generated from the shares when needed. The operator login reads and writes

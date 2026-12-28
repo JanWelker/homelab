@@ -74,7 +74,7 @@ Other dated logs: network-policy audits
 | `kubectl get certificate -A` | Every certificate `READY=True` |
 | `ssh core@<control plane> sudo kubeadm certs check-expiration` | More than thirty days left on every line; less and the [yearly renewal](upgrades.md#control-plane-certificates) is due |
 | `kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph status` | `HEALTH_OK`, and an OSD count matching your node count |
-| `bao status` on [every OpenBao pod](../platform/openbao.md#health-check), each seals on its own | `Sealed: false`; the one failure that looks like health, so run it after anything restarted |
+| `bao status` on [every OpenBao pod](../platform/openbao.md#health-check), each seals on its own | `Sealed: false`; the one failure that looks like health |
 
 The Rook toolbox pod is enabled, so `ceph status`, `ceph osd tree` and
 `ceph health detail` need nothing installed. Ceph metrics are scraped and

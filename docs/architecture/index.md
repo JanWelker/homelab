@@ -95,7 +95,7 @@ it. The applications the cluster exists to serve live in the separate
 ├── docs                    # This site
 ├── output                  # Generated; never edited by hand
 │   ├── credentials/        # Bootstrap token, certificate key, etcd
-│   │                       # encryption key, OpenBao unseal keys -- 0700
+│   │                       # encryption key, OpenBao seal key -- 0700
 │   ├── http/               # Ignition, Flatcar artifacts, sysext images
 │   ├── kubeconfig          # Admin kubeconfig
 │   ├── router/             # FRR BGP config for the router

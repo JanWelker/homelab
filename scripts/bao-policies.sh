@@ -90,7 +90,7 @@ bao delete auth/kubernetes/role/external-secrets-claude-agents >/dev/null 2>&1 |
 echo "    external-secrets-claude-agents  policy and role removed"
 
 # The snapshot is the whole barrier-encrypted store; reading it reveals nothing
-# without the unseal keys, and this policy grants nothing else.
+# without the seal key, and this policy grants nothing else.
 bao_in policy write openbao-snapshot - <<'POLICY' >/dev/null
 path "sys/storage/raft/snapshot" {
   capabilities = ["read"]

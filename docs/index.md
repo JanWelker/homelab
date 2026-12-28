@@ -71,7 +71,7 @@ reasoning and what each one costs is in
 | Cluster | Kubernetes via kubeadm | Stock upstream, so the upstream docs apply verbatim |
 | Network | [Cilium](platform/cilium.md) | eBPF, no `kube-proxy`, no iptables archaeology. Also supplies Gateway API and the LoadBalancer addresses bare metal does not come with |
 | Storage | [Rook-Ceph](platform/rook-ceph.md) | Replicated block storage across the nodes, and the component most likely to teach you humility |
-| Secrets | [OpenBao](platform/openbao.md) | Nothing sensitive in Git, at the price of a manual unseal after every reboot |
+| Secrets | [OpenBao](platform/openbao.md) | Nothing sensitive in Git, at the price of one more key to keep |
 | Delivery | [ArgoCD](architecture/gitops.md) | If it is not in Git it is not real, and it will not survive the next reconcile |
 
 The sections follow the reader's journey: [Get Started](adapting.md) to build

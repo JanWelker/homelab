@@ -53,7 +53,7 @@ the client, verb, affected object and refusal reason. Share redacted summaries.
 ## Fix and verify
 
 Change the owning repository, one cause per PR. Include any operator action
-(restart, unseal) in the PR body. Avoid live fixes to managed resources.
+(restart, `make bao-*`) in the PR body. Avoid live fixes to managed resources.
 After merge, watch the Application and the failing resource for a bounded time:
 
 ```bash

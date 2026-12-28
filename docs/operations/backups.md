@@ -14,7 +14,7 @@ description: "What is backed up, what is not, how to take a backup by hand, and 
 | Grafana dashboards | Nightly | Its PVC is covered by the above |
 | etcd (raw) | Nightly | [CronJob](#etcd) to the object store |
 | OpenBao secrets | Nightly | [Raft snapshot CronJob](#openbao) to the object store |
-| OpenBao unseal keys | Manual, off-cluster | Written once to `output/credentials/openbao-init.json` by `make bao-init` |
+| OpenBao seal key | Manual, off-cluster | Written once to `output/credentials/openbao-seal.key` by `make bao-init` |
 | Prometheus metrics | **No** | Its PVC carries `velero.io/exclude-from-backup`; metrics live for the `retention` in `payload/platform/monitoring/application.yaml`, then are gone |
 | Trivy reports and vulnerability database | **No** | `trivy-system` is excluded; the operator rescans and the server downloads the database again |
 | Everything in `payload/` | Yes | It is in Git |
@@ -64,7 +64,7 @@ Nothing backs up the deployment host's `output/` either:
 | File | Holds | If lost |
 | --- | --- | --- |
 | `kubeconfig` | Admin credential | `make kubeconfig` |
-| `credentials/openbao-init.json` | Unseal key shares | Gone, hence the [password manager](../platform/openbao.md#bootstrap) |
+| `credentials/openbao-seal.key`, `openbao-init.json` | OpenBao seal key, recovery shares | Gone, hence the [password manager](../platform/openbao.md#bootstrap) |
 | `credentials/openbao-operator.json` | OpenBao operator login | Recreate with a [root token](../platform/openbao.md#generating-a-root-token) |
 | `credentials/encryption_key` | etcd's Secret encryption key | Base64-encoded in every control plane's `/etc/kubernetes/enc/encryption-config.yaml`; restore it before `make config` renders a new one, or [rotate](encryption-key-rotation.md) |
 | `credentials/kubeadm_token_*`, `credentials/certificate_key` | Join credentials | `make config` generates and installs new ones |
@@ -181,8 +181,8 @@ kubectl -n openbao cp openbao-0:/tmp/snapshot.bao ./openbao-snapshot.bao
 ```
 
 The snapshot holds all KV data plus policies, roles and mounts. It does **not**
-hold the unseal keys and is useless without them — see
-[OpenBao](../platform/openbao.md).
+hold the seal key and is useless without it — see
+[OpenBao](../platform/openbao.md#seal-key).
 
 ## Off-cluster copy
 
@@ -254,7 +254,7 @@ config as above:
 aws --endpoint-url https://s3.infra.k8s.wlkr.ch --region eu-central-1 s3 sync s3://offsite ./offsite
 ```
 
-Store it like the NAS dataset: with the unseal keys, not beside the Git
+Store it like the NAS dataset: with the seal key, not beside the Git
 clone.
 
 ### Restoring from the copy
@@ -329,11 +329,11 @@ A PostgreSQL database restores from its own archive:
 
 ### OpenBao snapshot restore
 
-Needs an initialised, unsealed cluster and a root token from
+Needs an initialised cluster and a root token from
 [Generating a root token](../platform/openbao.md#generating-a-root-token).
 `-force` lets a snapshot from a *different* cluster (a fresh `bao operator
-init`) load; afterwards its keys and operator login apply, not the new
-cluster's.
+init`) load; afterwards its recovery shares and operator login apply, not the
+new cluster's. It opens only with the seal key it was taken under.
 
 1. Copy the snapshot in.
 
@@ -348,17 +348,15 @@ cluster's.
       env BAO_TOKEN=<root-token> bao operator raft snapshot restore -force /tmp/snapshot.bao
     ```
 
-3. Unseal every replica with the snapshot's key shares and confirm. The script
-   reads `output/credentials/openbao-init.json`, which now holds the new
-   cluster's keys, so point it at the old file with `KEYFILE`.
+3. Confirm it stayed unsealed; sealed, the Secret holds
+   [another key](../platform/openbao.md#a-sealed-replica).
 
     ```bash
-    KEYFILE=<old openbao-init.json> make bao-unseal
     kubectl -n openbao exec openbao-0 -- bao status   # Sealed: false
     ```
 
-4. Put the old key and operator files in place of the new ones, which unseal
-   nothing any more; every later `make bao-*` reads them.
+4. Put the old share and operator files in place of the new ones, which
+   authorise nothing any more; every later `make bao-*` reads them.
 
     ```bash
     mv <old openbao-init.json> output/credentials/openbao-init.json
@@ -427,13 +425,13 @@ the CronJob uses. Upstream:
 
 ### Rebuild from scratch
 
-1. Have the Git repository, the OpenBao unseal keys and operator login, and
-   the [off-cluster copy](#off-cluster-copy) of `backup.openbao/` and
+1. Have the Git repository, the OpenBao seal key, recovery shares and operator
+   login, and the [off-cluster copy](#off-cluster-copy) of `backup.openbao/` and
    `backup.velero/`; an etcd snapshot from it is optional and skips
    re-issuing certificates.
-2. Move the old `openbao-init.json` and `openbao-operator.json` out of
-   `output/credentials/`: `make bao-init` refuses while either exists, because
-   keys from another cluster unseal nothing.
+2. Put the old `openbao-seal.key` into `output/credentials/`, the key the
+   snapshot needs, and move the old `openbao-init.json` and
+   `openbao-operator.json` out: `make bao-init` refuses while either exists.
 3. Provision the cluster per the [Quickstart](../quickstart.md) from step 1.
 4. When every `ExternalSecret` is Degraded, `make bao-init`, then either
    restore the OpenBao snapshot as above, which puts the old files back, or
