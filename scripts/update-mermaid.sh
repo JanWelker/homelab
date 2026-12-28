@@ -48,10 +48,14 @@ for spec in "${MERMAID_FILES[@]}"; do
 done
 
 if [ "$check_only" = true ]; then
-  if diff --brief --recursive "$work_dir/staged" "$js_dir"; then
-    echo "docs/assets/javascripts is in sync with the pinned release"
+  # The directory also holds scripts that are not Mermaid's. Compare what the
+  # write below owns: the files named mermaid*.
+  mkdir -p "$work_dir/committed"
+  find "$js_dir" -maxdepth 1 -name 'mermaid*' -exec cp {} "$work_dir/committed/" \;
+  if diff --brief --recursive "$work_dir/staged" "$work_dir/committed"; then
+    echo "docs/assets/javascripts/mermaid* is in sync with the pinned release"
   else
-    echo "docs/assets/javascripts does not match the pinned release; run 'make mermaid'" >&2
+    echo "docs/assets/javascripts/mermaid* does not match the pinned release; run 'make mermaid'" >&2
     exit 1
   fi
   exit 0
