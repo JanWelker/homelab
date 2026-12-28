@@ -79,6 +79,11 @@
 
     
     
+  
+  
+    <script src="../../assets/javascripts/federated-search.js" data-url="https://homelab-apps.wlkr.ch/" data-name="Applications docs"></script>
+  
+
   </head>
   
   
@@ -444,6 +449,8 @@
       
         
           
+        
+      
         
       
         
@@ -2207,6 +2214,8 @@
       
         
       
+        
+      
     
     
     
@@ -2510,6 +2519,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../site-search/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Site Search
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -2698,6 +2734,8 @@
       
         
           
+        
+      
         
       
         
@@ -2997,9 +3035,9 @@ section in <code>nav</code> needs an entry there too.</p>
 <li>Inline HTML is limited to <code>&lt;div&gt;</code> (<code>MD033</code> in <code>.markdownlint-cli2.yaml</code>),
     which the card grids on hub pages need.</li>
 <li>Theme templates are overridden by a same-named file under <code>overrides/</code>
-    (<code>theme.custom_dir</code>). Currently only <code>partials/source.html</code>, which drops the
-    repository-facts call that 404s because this repository publishes no
-    releases.</li>
+    (<code>theme.custom_dir</code>): <code>partials/source.html</code> drops the repository-facts
+    call that 404s without releases, and <code>main.html</code> loads the
+    <a href="../site-search/">site search</a> script.</li>
 </ul>
 <h3 id="vendored-assets">Vendored assets<a class="headerlink" href="#vendored-assets" title="Permanent link">&para;</a></h3>
 <p>The site serves fonts and Mermaid itself, making no third-party requests:</p>

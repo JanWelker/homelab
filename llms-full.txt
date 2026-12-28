@@ -498,7 +498,7 @@ The SSH key in [Quickstart → Other requirements](<https://homelab.wlkr.ch/quic
 
 ## 7\. The documentation site
 
-To publish your own copy, set `site_url`, `repo_url`, `repo_name` and `copyright` in `zensical.toml` and your domain in `docs/CNAME` (delete it for none); `docs.yaml` then publishes to your GitHub Pages. Otherwise delete `.github/workflows/docs.yaml`.
+To publish your own copy, set `site_url`, `repo_url`, `repo_name`, `copyright` and [`federated_search`](<https://homelab.wlkr.ch/development/site-search/index.md#configuration>) in `zensical.toml` and your domain in `docs/CNAME` (or delete it); `docs.yaml` then publishes to GitHub Pages. Otherwise delete `.github/workflows/docs.yaml`.
 
 ## Parts tied to the author's accounts
 
@@ -5803,12 +5803,12 @@ How to change this repository without surprising the cluster. Manifests live und
 
   ---
 
-  Repository setup, the checks to run, commit conventions, and how the documentation site is built and published.
+  Repository setup, the checks to run, commit conventions, and the documentation build.
 - **[Adding a Workload](<https://homelab.wlkr.ch/development/add-workload/index.md>)**
 
   ---
 
-  Deploying a new application, from the ArgoCD Application through to the documentation page the build fails without.
+  A new application, from the ArgoCD Application to the documentation page the build fails without.
 - **[Adding a Platform Component](<https://homelab.wlkr.ch/development/add-platform-component/index.md>)**
 
   ---
@@ -5818,7 +5818,12 @@ How to change this repository without surprising the cluster. Manifests live und
 
   ---
 
-  The CI workflows, and what Renovate is and is not allowed to merge on its own.
+  The CI workflows, and what Renovate may and may not merge on its own.
+- **[Site Search](<https://homelab.wlkr.ch/development/site-search/index.md>)**
+
+  ---
+
+  One search across both sites.
 
 # Adding a Platform Component
 
@@ -6236,7 +6241,7 @@ uv run zensical build   # one-off build into site/ (gitignored)
 - Diagrams use Mermaid fences; the runtime is a [vendored asset](<#vendored-assets>).
 - Markdown is linted by `lint-markdown.yaml` and the `markdownlint-cli2` pre-commit hook. `MD046`: a blank line followed by an indented line reads as a code block, so keep `!!!` admonition bodies to a single paragraph. `MD007`: nested lists indent by four spaces.
 - Inline HTML is limited to `<div>` (`MD033` in `.markdownlint-cli2.yaml`), which the card grids on hub pages need.
-- Theme templates are overridden by a same-named file under `overrides/` (`theme.custom_dir`). Currently only `partials/source.html`, which drops the repository-facts call that 404s because this repository publishes no releases.
+- Theme templates are overridden by a same-named file under `overrides/` (`theme.custom_dir`): `partials/source.html` drops the repository-facts call that 404s without releases, and `main.html` loads the [site search](<https://homelab.wlkr.ch/development/site-search/index.md>) script.
 
 ### Vendored assets
 
@@ -6323,3 +6328,48 @@ The rules, each in `renovate.json`:
 ## Language statistics
 
 GitHub's language bar comes from [Linguist](<https://github.com/github-linguist/linguist>), which counts bytes of files it classifies as a *language*. YAML and Markdown are excluded by default, so `.gitattributes` marks YAML detectable and the three vendored Grafana dashboards as vendored: their JSON would otherwise be most of the bar. A vendored dashboard added later needs its own line there.
+
+# Site Search
+
+The search box covers this site and the [applications site](<https://homelab-apps.wlkr.ch/>): each loads the other's search index in the browser and lists its pages among the results. Nothing is shared at build time, so neither repository waits on the other.
+
+## At a glance
+
+| Piece | File | Role |
+| --- | --- | --- |
+| Script | [`docs/assets/javascripts/federated-search.js`](<https://github.com/JanWelker/homelab/blob/main/docs/assets/javascripts/federated-search.js>) | Merges the two indexes and sends a sibling result to the sibling site |
+| Template | [`overrides/main.html`](<https://github.com/JanWelker/homelab/blob/main/overrides/main.html>) | Loads the script from `<head>`: it has to run before the theme's bundle, and `extra_javascript` loads after it |
+| Setting | `[project.extra.federated_search]` in [`zensical.toml`](<https://github.com/JanWelker/homelab/blob/main/zensical.toml>) | Names the sibling |
+
+The script is the same file in both repositories; a change goes to both.
+
+## Configuration
+
+| Key | Meaning |
+| --- | --- |
+| `url` | Base URL of the sibling site, with the trailing slash. Its `search.json` is fetched from there |
+| `name` | Label that leads the breadcrumb of every sibling result, so a reader sees which site a hit is on |
+
+Delete the table to switch it off: the template then loads no script and the search covers this site alone.
+
+The sibling must allow cross-origin reads of `search.json`. GitHub Pages sends `Access-Control-Allow-Origin: *` on every file; another host needs the header set.
+
+## Behaviour
+
+1. The theme requests its own `search.json`. The script answers that request with both indexes merged.
+2. A sibling entry is stored under the path `__sibling__/`, because the theme resolves every result against this site's base URL.
+3. Hovering, focusing or following such a result rewrites its link to the sibling site. The search term travels along, so the page opens with the matches highlighted.
+
+The sibling's index is read on each page load, so a page published there is searchable here at once.
+
+## Health check
+
+Search for `vaultwarden`, which only the applications site documents. The results carry the breadcrumb `Applications docs`, and the first one opens on `homelab-apps.wlkr.ch` with the term highlighted.
+
+## Pitfalls
+
+| Symptom | Cause |
+| --- | --- |
+| Only this site's pages are found | The sibling did not answer within four seconds, or without the CORS header. The search falls back to this site's index and logs nothing |
+| A result opens a 404 under `/__sibling__/` | The theme changed how it follows a result, so the link was not rewritten |
+| No sibling results after a Zensical upgrade | The script depends on three theme internals: the index is fetched with `XMLHttpRequest`, it is one `search.json` holding `items` with a `location` each, and locations are resolved against the base URL. Run the health check on the pull request preview of every `zensical` bump |

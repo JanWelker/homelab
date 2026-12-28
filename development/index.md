@@ -6,12 +6,12 @@ How to change this repository without surprising the cluster. Manifests live und
 
   ---
 
-  Repository setup, the checks to run, commit conventions, and how the documentation site is built and published.
+  Repository setup, the checks to run, commit conventions, and the documentation build.
 - **[Adding a Workload](<https://homelab.wlkr.ch/development/add-workload/index.md>)**
 
   ---
 
-  Deploying a new application, from the ArgoCD Application through to the documentation page the build fails without.
+  A new application, from the ArgoCD Application to the documentation page the build fails without.
 - **[Adding a Platform Component](<https://homelab.wlkr.ch/development/add-platform-component/index.md>)**
 
   ---
@@ -21,4 +21,9 @@ How to change this repository without surprising the cluster. Manifests live und
 
   ---
 
-  The CI workflows, and what Renovate is and is not allowed to merge on its own.
+  The CI workflows, and what Renovate may and may not merge on its own.
+- **[Site Search](<https://homelab.wlkr.ch/development/site-search/index.md>)**
+
+  ---
+
+  One search across both sites.

@@ -115,7 +115,7 @@ uv run zensical build   # one-off build into site/ (gitignored)
 - Diagrams use Mermaid fences; the runtime is a [vendored asset](<#vendored-assets>).
 - Markdown is linted by `lint-markdown.yaml` and the `markdownlint-cli2` pre-commit hook. `MD046`: a blank line followed by an indented line reads as a code block, so keep `!!!` admonition bodies to a single paragraph. `MD007`: nested lists indent by four spaces.
 - Inline HTML is limited to `<div>` (`MD033` in `.markdownlint-cli2.yaml`), which the card grids on hub pages need.
-- Theme templates are overridden by a same-named file under `overrides/` (`theme.custom_dir`). Currently only `partials/source.html`, which drops the repository-facts call that 404s because this repository publishes no releases.
+- Theme templates are overridden by a same-named file under `overrides/` (`theme.custom_dir`): `partials/source.html` drops the repository-facts call that 404s without releases, and `main.html` loads the [site search](<https://homelab.wlkr.ch/development/site-search/index.md>) script.
 
 ### Vendored assets
 
