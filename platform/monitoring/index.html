@@ -3215,8 +3215,12 @@ listed in <code>ruleNamespaceSelector</code>.</p>
 <td>HTTPS-only: the session cookie never travels in clear; the shipped CSP limits what pages load</td>
 </tr>
 <tr>
-<td><code>analytics.*</code> off and <code>disable_gravatar</code></td>
-<td>Usage reports, update checks and Gravatar are switched off in config, not permitted by network policy, as in every component here</td>
+<td><code>analytics.*</code> and <code>disable_gravatar</code></td>
+<td>Suppress usage reports, update checks and avatar lookups</td>
+</tr>
+<tr>
+<td><code>plugins.disable_plugins</code></td>
+<td>Skip the optional Assistant onboarding download at startup so Grafana needs no access to shared cloud storage</td>
 </tr>
 <tr>
 <td><code>grafana-oidc.yaml</code></td>
@@ -3236,7 +3240,7 @@ listed in <code>ruleNamespaceSelector</code>.</p>
 </tr>
 <tr>
 <td><code>Recreate</code> strategy</td>
-<td>The dashboard PVC is RWO; under <code>RollingUpdate</code> the new pod waits for a volume the old pod releases only once the new one is Ready</td>
+<td>The old pod must release the RWO dashboard volume before the new pod can start</td>
 </tr>
 <tr>
 <td>Prometheus and Grafana memory limits well above their requests</td>
