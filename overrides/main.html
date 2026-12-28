@@ -1,0 +1,13 @@
+{#-
+  Federated search with the applications site. The script has to run before the
+  theme's bundle requests search.json, which rules out extra_javascript: that
+  loads after the bundle.
+-#}
+{% extends "base.html" %}
+
+{% block extrahead %}
+  {% set sibling = config.extra.federated_search %}
+  {% if sibling %}
+    <script src="{{ 'assets/javascripts/federated-search.js' | url }}" data-url="{{ sibling.url }}" data-name="{{ sibling.name }}"></script>
+  {% endif %}
+{% endblock %}

@@ -143,9 +143,9 @@ uv run zensical build   # one-off build into site/ (gitignored)
 - Inline HTML is limited to `<div>` (`MD033` in `.markdownlint-cli2.yaml`),
     which the card grids on hub pages need.
 - Theme templates are overridden by a same-named file under `overrides/`
-    (`theme.custom_dir`). Currently only `partials/source.html`, which drops the
-    repository-facts call that 404s because this repository publishes no
-    releases.
+    (`theme.custom_dir`): `partials/source.html` drops the repository-facts
+    call that 404s without releases, and `main.html` loads the
+    [site search](site-search.md) script.
 
 ### Vendored assets
 
