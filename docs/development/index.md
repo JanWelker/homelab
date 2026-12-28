@@ -14,15 +14,15 @@ workloads live in [`homelab-apps`](https://github.com/JanWelker/homelab-apps).
 
     ---
 
-    Repository setup, the checks to run, commit conventions, and how the
-    documentation site is built and published.
+    Repository setup, the checks to run, commit conventions, and the
+    documentation build.
 
 - **[Adding a Workload](add-workload.md)**
 
     ---
 
-    Deploying a new application, from the ArgoCD Application through to the
-    documentation page the build fails without.
+    A new application, from the ArgoCD Application to the documentation page
+    the build fails without.
 
 - **[Adding a Platform Component](add-platform-component.md)**
 
@@ -36,7 +36,12 @@ workloads live in [`homelab-apps`](https://github.com/JanWelker/homelab-apps).
 
     ---
 
-    The CI workflows, and what Renovate is and is not allowed to merge on its
-    own.
+    The CI workflows, and what Renovate may and may not merge on its own.
+
+- **[Site Search](site-search.md)**
+
+    ---
+
+    One search across both sites.
 
 </div>
