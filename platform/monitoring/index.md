@@ -66,7 +66,7 @@ For another provider, change `smtp_smarthost` and those values.
 
 `*SelectorNilUsesHelmValues: false` discovers monitors across namespaces. Workloads target their own namespace without credential-bearing scrape classes or filesystem access. Only `monitoring` supplies `ScrapeConfig` and `Probe`. Keep `honorLabels` for the two-namespace Secret collector feeding `CiliumGatewayCertificatesMissing`; the general collector cannot list Secrets. CoreDNS and etcd use `plain-http`.
 
-`PrometheusRule`s load only from the namespaces the `apps` project cannot deploy to, matched on the `kubernetes.io/metadata.name` label the API server sets. [Kured](<https://homelab.wlkr.ch/platform/kured/index.md#configuration>) gates reboots on alert names, so a workload's rule named `CephHealthError` would otherwise stop OS updates cluster-wide. A new platform namespace's rules load only once it is listed in `ruleNamespaceSelector`.
+`ruleNamespaceSelector` admits `PrometheusRule`s by `kubernetes.io/metadata.name` only from namespaces outside the `apps` project's reach. [Kured](<https://homelab.wlkr.ch/platform/kured/index.md#configuration>) gates reboots on alert names, so a workload's `CephHealthError` could otherwise stop OS updates cluster-wide. List new platform namespaces there.
 
 | Target | Made scrapable by | Notes |
 | --- | --- | --- |
@@ -74,6 +74,7 @@ For another provider, change `smtp_smarthost` and those values.
 | kube-scheduler, kube-controller-manager | A per-node `bind-address` patch in `ansible/templates/butane_node_config.yaml.j2` (kubeadm binds them to `127.0.0.1`) | HTTPS with a self-signed certificate, hence `insecureSkipVerify`; the control-plane monitors read the pod's projected token (`controlPlaneScrapeClass`), so no long-lived token Secret exists |
 | etcd | A per-node `listen-metrics-urls` patch in the same template (kubeadm listens on `127.0.0.1` only) | Plain HTTP, serving only `/metrics` and `/health`, so its `plain-http` scrape class sends no token; client and peer APIs stay on mTLS |
 | Ceph | `monitoring.enabled` on the `CephCluster` — see [Rook-Ceph](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#monitoring>) |  |
+| [OpenCode](<https://homelab-apps.wlkr.ch/claude-agents/#usage-metrics>) | `agent-usage-podmonitor.yaml` in `monitoring` | `plain-http` to the session and running workers |
 | kube-proxy | Not scraped (`kubeProxy.enabled: false`) | Cilium replaces it; the default would keep `KubeProxyDown` firing forever |
 | CRD status fields: CloudNativePG's ObjectStores and Backups | kube-state-metrics' `customResourceState` config in the chart values, one `rbac.extraRules` entry per kind | A `StateSet` per enum field and a `Gauge` per timestamp; the rule that reads a kind sits with its component, in a namespace on the rule list above |
 | Pod labels: OpenBao's `openbao-sealed` | kube-state-metrics' `metricLabelsAllowlist` in the chart values | Exported as `label_<name>` on `kube_pod_labels`; only listed labels, since every one adds a series per pod |
@@ -98,7 +99,7 @@ For another provider, change `smtp_smarthost` and those values.
 
 ### Dashboards
 
-Where a chart can render a dashboard, it does; only charts without one get a vendored copy, which Renovate does not update — the header of each file names its upstream tag.
+Prefer chart dashboards. Vendored copies name their upstream tag in the header; Renovate skips them.
 
 | Component | Dashboards | Source |
 | --- | --- | --- |
@@ -113,12 +114,13 @@ Where a chart can render a dashboard, it does; only charts without one get a ven
 | [Tetragon](<https://homelab.wlkr.ch/platform/tetragon/index.md>) | Tetragon | Written for this cluster: `tetragon/grafana-dashboards.yaml`; upstream ships none |
 | [GitHub runners](<https://homelab.wlkr.ch/platform/github-runners/index.md>) | GitHub Actions Runners | Written for this cluster: `arc-controller/grafana-dashboards.yaml` |
 | [Trivy Operator](<https://homelab.wlkr.ch/platform/trivy-operator/index.md>) | Trivy Operator | Written for this cluster: `trivy-operator/grafana-dashboards.yaml` |
+| OpenCode | [AI subscriptions](<https://monitoring.infra.k8s.wlkr.ch/d/ai-subscriptions>) | Local: `monitoring/grafana-dashboards.yaml`; agent-mooring ships none |
 
 ## Usage
 
 ### Adding a dashboard
 
-Add a ConfigMap labelled `grafana_dashboard: "1"` next to the component it describes, in a file named `grafana-dashboards.yaml` and a ConfigMap named `<component>-grafana-dashboards`; a Secret carrying the label is not read. The sidecar watches only the platform namespaces listed in `sidecar.dashboards.searchNamespace`, so a workload cannot replace a dashboard; a component in a new namespace adds it there and a RoleBinding in `grafana-sidecar-rbac.yaml`, and the `apps` project must not be able to deploy to it. A dashboard built in the UI lives only on the PVC: not in Git, not on a rebuilt cluster.
+In `grafana-dashboards.yaml` beside the platform component, label ConfigMap `<component>-grafana-dashboards` with `grafana_dashboard: "1"`. The sidecar ignores Secrets. For a new platform namespace, add it to `sidecar.dashboards.searchNamespace` and add a RoleBinding in `grafana-sidecar-rbac.yaml`. Exclude `apps` destinations so workloads cannot replace dashboards. UI-only edits live on the PVC and disappear on rebuild.
 
 ### Growing the Prometheus volume
 
