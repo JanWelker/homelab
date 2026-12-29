@@ -1,0 +1,37 @@
+---
+# See docs/platform/monitoring.md#scrape-targets. The sessions project
+# cannot provision a PodMonitor.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: agent-mooring-usage
+  namespace: monitoring
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  scrapeClass: plain-http
+  namespaceSelector:
+    matchNames:
+      - claude-homelab
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent-mooring
+  # A scrape that returns more series than this is dropped whole, so a runaway
+  # label cannot fill the TSDB.
+  sampleLimit: 1000
+  podMetricsEndpoints:
+    # Only pods that declare the port are targets: the activator has none
+    - port: usage-metrics
+      path: /metrics
+      scheme: http
+      interval: 1m
+      scrapeTimeout: 20s
+      followRedirects: false
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_phase]
+          action: keep
+          regex: Running
+      metricRelabelings:
+        - sourceLabels: [__name__]
+          action: keep
+          regex: mooring_.+
