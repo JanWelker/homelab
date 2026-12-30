@@ -3471,13 +3471,13 @@ Recreating a claim changes its <a href="https://github.com/rook/rook/blob/bc1375
    <code>obc-&lt;namespace&gt;-db-archive</code> (<code>ObjectBucket</code>) and <code>db-archive</code> (claim, ConfigMap
    and Secret). Rook replaces both generated objects.</li>
 <li>
-<p>After binding, verify ownership and <a href="../security-policies/#admission-policies">Secret exclusion</a>,
-   including a dry-run update. Before switching Barman, test the empty bucket:</p>
+<p>Use a trusted deployment host: <code>kubectl</code> receives the Secret. Check ownership,
+   <a href="../security-policies/#admission-policies">exclusion</a> and the empty bucket before switching Barman:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>uv<span class="w"> </span>run<span class="w"> </span>scripts/check-db-archive.py<span class="w"> </span>&lt;namespace&gt;<span class="w"> </span>--context<span class="w"> </span>&lt;context&gt;<span class="w"> </span>--probe
 </span></code></pre></div>
 </li>
 <li>
-<p>Require denied cross-bucket listing, multipart readback and cleanup.
+<p>Require the expected signer, denied cross-bucket listing, multipart readback and cleanup.
    Keep <a href="#backup-writers">existing writers</a> through archive expiry.</p>
 </li>
 </ol>
