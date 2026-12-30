@@ -4867,20 +4867,29 @@ kubectl -n backup get cronjob offsite-policy    # LAST SCHEDULE within minutes
 
 Both jobs use `payload/platform/backup/nas-upload.yaml` for path-style S3 and retention. A failed size check or listing stops pruning. NAS downtime fails backups; applications keep running.
 
-1. [Configure TrueNAS S3](<https://www.truenas.com/docs/scale/27/shares/s3objectstorage/configurings3objectstorage/>) with a trusted TLS listener matching `payload/platform/backup/nas-credentials.yaml`. Under **Shares → Object Storage (S3) Buckets → Add**, create `backup-etcd` and `backup-openbao` with **New Dataset** under an encrypted parent **outside the Cloud Sync destination**. Existing datasets are served read-only. Verify both rows are enabled and recursive ZFS snapshots cover their datasets.
+1. [Configure TrueNAS S3](<https://www.truenas.com/docs/scale/27/shares/s3objectstorage/configurings3objectstorage/>) with a trusted TLS listener matching `payload/platform/backup/nas-credentials.yaml`. Under **Shares → Object Storage (S3) Buckets → Add**, create `backup-etcd` and `backup-openbao` with **New Dataset** under an encrypted parent **outside the Cloud Sync destination**. Existing datasets are served read-only. Verify both rows are enabled and both datasets share a recursive snapshot.
 2. Give each bucket a dedicated owner and key without **Manage Buckets**. Keep recovery access independent of OpenBao. Run `make bao-policies`, then `make bao-secrets` on the deployment host.
-3. Test both upload paths before switching writers. Each Job checks bucket isolation, uploads temporary multipart data, verifies the download and deletes its test object. Require both Jobs to complete.
+3. Before switching writers, require both Jobs to pass isolation, multipart upload, readback and deletion.
 
    ```bash
    kubectl -n backup wait --for=condition=Ready externalsecret/nas-etcd externalsecret/nas-openbao
    uv run scripts/nas-s3-check.py | kubectl -n backup create -f -
    kubectl -n backup get jobs
    ```
-4. Trigger both jobs. Download the objects independently, match their SHA-256 against the upload logs and check `etcdutl snapshot status` and the OpenBao archive's `SHA256SUMS`. Verify recovery from ZFS and seven nightly runs before moving another writer. On failure, revert the writer change; retain Ceph users and snapshots.
+
+   For `SignatureDoesNotMatch`, [rewrite the matching pair](<https://homelab.wlkr.ch/platform/openbao/index.md#rotating-a-credential>) before refreshing. `SecretSynced` confirms a successful read; rerun the Jobs to verify S3 access.
+4. Trigger both Jobs. Match independent downloads and each bucket's `.zfs/snapshot/<snapshot>/s3data/<key>` against the upload logs' SHA-256. Check `etcdutl snapshot status` and OpenBao's `SHA256SUMS`.
+5. Rehearse both restores and verify seven nightly runs before switching another writer. On failure, revert the change; retain Ceph users and snapshots.
+
+   For Shamir, use `aws` and Apple `container` on an encrypted Mac. Enter the bucket credentials, then the original shares at the isolated server's hidden prompts. The helper restarts it to reload the restored threshold.
+
+   ```bash
+   uv run scripts/rehearse-openbao.py <object-name> <upload-sha256>
+   ```
 
 ### Checking the reader
 
-From any machine on the LAN, with the reader's keys exported as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, `offsite` is the only bucket listed and holds one prefix per writer:
+On the LAN export the reader's `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Expect only `offsite`, with one prefix per writer:
 
 ```bash
 export AWS_CONFIG_FILE=$(mktemp)    # path-style addressing, without touching ~/.aws
@@ -4891,17 +4900,17 @@ aws --endpoint-url https://s3.infra.k8s.wlkr.ch --region eu-central-1 s3 ls s3:/
 
 ### Copying the backups off the cluster
 
-By hand, before a reinstall or for a copy kept elsewhere, the same keys and config as above:
+Before reinstalling, use the reader configuration above:
 
 ```bash
 aws --endpoint-url https://s3.infra.k8s.wlkr.ch --region eu-central-1 s3 sync s3://offsite ./offsite
 ```
 
-Store it like the NAS dataset: with the unseal keys, not beside the Git clone.
+Keep the copy encrypted outside Git.
 
 ### Restoring from the copy
 
-Velero and CloudNativePG read only from the cluster's own `offsite`, so a rebuilt cluster gets the dataset pushed back first, with the keys of the new `offsite-bucket` claim. Each writer reaches the objects under its prefix whoever wrote them, since the bucket policy grants the prefix. The etcd and OpenBao restores take the file straight from their NAS bucket.
+Restore Velero and CloudNativePG prefixes into the rebuilt cluster's `offsite` first. The policy grants access by prefix regardless of uploader. Restore etcd and OpenBao directly from their NAS buckets.
 
 1. Once Rook has bound `offsite-bucket` again, export its keys and the path-style config.
 
