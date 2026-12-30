@@ -2945,9 +2945,8 @@ nodes, and has its own failure modes and vocabulary. It also only provides
 commit and revocation is impossible after the fact — the ciphertext is in every
 clone, forever. OpenBao keeps secrets out of the repository and hands them to
 workloads as ordinary <code>Secret</code> objects through the External Secrets Operator.</p>
-<p>The cost is a manual unseal after every restart, taken deliberately over an
-auto-unseal dependency outside the house — see
-<a href="../../platform/openbao/#unsealing-after-a-restart">Unsealing after a restart</a>.</p>
+<p>The cost is a <a href="../../platform/openbao/#seal-key">seal key</a> in the cluster: a
+KMS is a dependency outside the house, Shamir an operator at every restart.</p>
 <h2 id="argocd-with-an-applicationset-not-flux">ArgoCD with an ApplicationSet, not Flux<a class="headerlink" href="#argocd-with-an-applicationset-not-flux" title="Permanent link">&para;</a></h2>
 <p>Either would work. ArgoCD's UI makes sync state and drift legible,
 worth more to an operator re-learning the system after months away than Flux's

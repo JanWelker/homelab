@@ -2988,7 +2988,7 @@ that apply wait for readiness. See <a href="../../platform/#rollout-order">Rollo
 <tr>
 <td>A working <code>ClusterSecretStore</code></td>
 <td>is Degraded on every <code>ExternalSecret</code></td>
-<td>OpenBao is unsealed and holds the key</td>
+<td>OpenBao is initialised and holds the key</td>
 </tr>
 <tr>
 <td>A Gateway to attach to</td>
@@ -3002,11 +3002,10 @@ that apply wait for readiness. See <a href="../../platform/#rollout-order">Rollo
 can then report Healthy while dependent resources wait. Move resources whose
 dependencies take longer than the retry budget to appear.</p>
 <h3 id="bootstrap-pauses-at-openbao">Bootstrap pauses at OpenBao<a class="headerlink" href="#bootstrap-pauses-at-openbao" title="Permanent link">&para;</a></h3>
-<p>A fresh cluster looks stuck at OpenBao by design. OpenBao's pods report Ready
-while sealed, but its <code>ClusterSecretStore</code>, and every <code>ExternalSecret</code>, stays
-Degraded until OpenBao is initialised, unsealed and has the Kubernetes auth
-role. <code>make bao-init</code>
-clears that, and <code>make bao-unseal</code> after every later restart;
+<p>A fresh cluster looks stuck at OpenBao by design. Its first pod waits for the
+<a href="../../platform/openbao/#seal-key">seal key</a>, and its <code>ClusterSecretStore</code>, and
+every <code>ExternalSecret</code>, stays Degraded until OpenBao is initialised and has
+the Kubernetes auth role. <code>make bao-init</code> clears all of that;
 <code>certificates</code> then waits for <code>make bao-secrets</code> to write the Route53
 credentials, and the Gateways for the certificates. Nothing fails: every one of
 those resources applied cleanly and is waiting on status.</p>

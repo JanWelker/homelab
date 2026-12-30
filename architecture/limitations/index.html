@@ -2587,14 +2587,14 @@ or work not yet done.</p>
 <td><a href="../../operations/control-plane-vip/#choosing-the-address">Choosing the address</a></td>
 </tr>
 <tr>
-<td><strong>OpenBao needs an operator to unseal it</strong></td>
-<td>Every restart seals it until the <a href="../../platform/openbao/#at-a-glance">threshold of key shares</a> is supplied; sealed, no <code>ExternalSecret</code> resolves and certificates silently stop renewing</td>
-<td>Check <code>bao status</code> after reboots; auto-unseal would add an external dependency</td>
-<td><a href="../../platform/openbao/#unsealing-after-a-restart">Unsealing after a restart</a>, <a href="../../operations/nodes/#after-any-node-reboot-unseal-openbao">after any node reboot</a></td>
+<td><strong>OpenBao's seal key lives in the cluster</strong></td>
+<td>Cluster-admin, or an etcd copy with its encryption key, unseals OpenBao; both already read every materialised Secret</td>
+<td>Accepted: a KMS is a dependency outside the house, and a TPM binds a key to one node</td>
+<td><a href="../../platform/openbao/#seal-key">Seal key</a></td>
 </tr>
 <tr>
 <td><strong>One operator holds every credential</strong></td>
-<td>The unseal key shares and <code>output/credentials/</code> sit with one person, on the deployment host</td>
+<td>The seal key, the recovery shares and <code>output/credentials/</code> sit with one person, on the deployment host</td>
 <td>Copy them to a password manager</td>
 <td><a href="../../platform/openbao/#bootstrap">Bootstrap</a>, <a href="../#repository-layout">Repository layout</a></td>
 </tr>

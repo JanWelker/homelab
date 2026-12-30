@@ -10,7 +10,7 @@
 | Grafana dashboards | Nightly | Its PVC is covered by the above |
 | etcd (raw) | Nightly | [CronJob](<#etcd>) straight to the NAS |
 | OpenBao secrets | Nightly | [Raft snapshot CronJob](<#openbao>) straight to the NAS |
-| OpenBao unseal keys | Manual, off-cluster | Written once to `output/credentials/openbao-init.json` by `make bao-init` |
+| OpenBao seal key | Manual, off-cluster | Written once to `output/credentials/openbao-seal.key` by `make bao-init` |
 | Prometheus metrics | **No** | Its PVC carries `velero.io/exclude-from-backup`; metrics live for the `retention` in `payload/platform/monitoring/application.yaml`, then are gone |
 | Trivy reports and vulnerability database | **No** | `trivy-system` is excluded; the operator rescans and the server downloads the database again |
 | Everything in `payload/` | Yes | It is in Git |
@@ -54,7 +54,7 @@ Nothing backs up the deployment host's `output/` either:
 | File | Holds | If lost |
 | --- | --- | --- |
 | `kubeconfig` | Admin credential | `make kubeconfig` |
-| `credentials/openbao-init.json` | Unseal key shares | Gone, hence the [password manager](<https://homelab.wlkr.ch/platform/openbao/index.md#bootstrap>) |
+| `credentials/openbao-seal.key`, `openbao-init.json` | OpenBao seal key, recovery shares | Gone, hence the [password manager](<https://homelab.wlkr.ch/platform/openbao/index.md#bootstrap>) |
 | `credentials/openbao-operator.json` | OpenBao operator login | Recreate with a [root token](<https://homelab.wlkr.ch/platform/openbao/index.md#generating-a-root-token>) |
 | `credentials/encryption_key` | etcd's Secret encryption key | Base64-encoded in every control plane's `/etc/kubernetes/enc/encryption-config.yaml`; restore it before `make config` renders a new one, or [rotate](<https://homelab.wlkr.ch/operations/encryption-key-rotation/index.md>) |
 | `credentials/kubeadm_token_*`, `credentials/certificate_key` | Join credentials | `make config` generates and installs new ones |
@@ -148,7 +148,7 @@ kubectl -n openbao exec -it openbao-0 -- bao operator raft snapshot save /tmp/sn
 kubectl -n openbao cp openbao-0:/tmp/snapshot.bao ./openbao-snapshot.bao
 ```
 
-The snapshot holds all KV data plus policies, roles and mounts. It does **not** hold the unseal keys and is useless without them — see [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md>).
+The snapshot holds all KV data plus policies, roles and mounts. It does **not** hold the seal key and is useless without it — see [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md#seal-key>).
 
 ## Off-cluster copy
 
@@ -186,7 +186,7 @@ The snapshot Jobs use `payload/platform/backup/nas-upload.yaml` for retention. F
 4. Trigger both snapshot Jobs. Match independent downloads and each bucket's `.zfs/snapshot/<snapshot>/s3data/<key>` against the upload logs' SHA-256. Check `etcdutl snapshot status` and OpenBao's `SHA256SUMS`.
 5. Rehearse both restores and monitor seven nightly runs. On failure, revert the writer change; retain Ceph users and snapshots.
 
-   For Shamir, use `aws` and Apple `container` on an encrypted Mac. Enter S3 credentials, then original shares at the isolated server's hidden prompts. Restarting reloads the restored threshold.
+   For OpenBao, use `aws` and Apple `container` on an encrypted Mac. Enter S3 credentials, then the seal key at the isolated server's hidden prompt. Restarting proves the key alone opens the restored storage.
 
    ```bash
    uv run scripts/rehearse-openbao.py <object-name> <upload-sha256>
@@ -273,7 +273,7 @@ Use [point-in-time restore](<https://homelab.wlkr.ch/platform/cloudnative-pg/ind
 
 ### OpenBao snapshot restore
 
-Needs an initialised, unsealed cluster and a root token from [Generating a root token](<https://homelab.wlkr.ch/platform/openbao/index.md#generating-a-root-token>). `-force` lets a snapshot from a *different* cluster (a fresh `bao operator init`) load; afterwards its keys and operator login apply, not the new cluster's.
+Needs an initialised cluster and a root token from [Generating a root token](<https://homelab.wlkr.ch/platform/openbao/index.md#generating-a-root-token>). `-force` lets a snapshot from a *different* cluster (a fresh `bao operator init`) load; afterwards its recovery shares and operator login apply, not the new cluster's. It opens only with the seal key it was taken under.
 
 1. Copy the snapshot in.
 
@@ -286,13 +286,12 @@ Needs an initialised, unsealed cluster and a root token from [Generating a root 
    kubectl -n openbao exec -it openbao-0 -- \
      env BAO_TOKEN=<root-token> bao operator raft snapshot restore -force /tmp/snapshot.bao
    ```
-3. Unseal every replica with the snapshot's key shares and confirm. The script reads `output/credentials/openbao-init.json`, which now holds the new cluster's keys, so point it at the old file with `KEYFILE`.
+3. Confirm it stayed unsealed; sealed, the Secret holds [another key](<https://homelab.wlkr.ch/platform/openbao/index.md#a-sealed-replica>).
 
    ```bash
-   KEYFILE=<old openbao-init.json> make bao-unseal
    kubectl -n openbao exec openbao-0 -- bao status   # Sealed: false
    ```
-4. Put the old key and operator files in place of the new ones, which unseal nothing any more; every later `make bao-*` reads them.
+4. Put the old share and operator files in place of the new ones, which authorise nothing any more; every later `make bao-*` reads them.
 
    ```bash
    mv <old openbao-init.json> output/credentials/openbao-init.json
@@ -344,8 +343,8 @@ Every etcd member restores from the same snapshot, then all three static pods co
 
 ### Rebuild from scratch
 
-1. Have Git, the OpenBao unseal keys and operator login, the latest Raft snapshot and independent [NAS access](<#nas-buckets>). An etcd snapshot saves reissuing certificates.
-2. Move the old `openbao-init.json` and `openbao-operator.json` out of `output/credentials/`: `make bao-init` refuses while either exists, because keys from another cluster unseal nothing.
+1. Have Git, the OpenBao seal key, recovery shares and operator login, the latest Raft snapshot and independent [NAS access](<#nas-buckets>). An etcd snapshot saves reissuing certificates.
+2. Put the old `openbao-seal.key` into `output/credentials/`, the key the snapshot needs, and move the old `openbao-init.json` and `openbao-operator.json` out: `make bao-init` refuses while either exists.
 3. Provision the cluster per the [Quickstart](<https://homelab.wlkr.ch/quickstart/index.md>) from step 1.
 4. When every `ExternalSecret` is Degraded, `make bao-init`, then either restore the OpenBao snapshot as above, which puts the old files back, or re-enter the typed secrets with `make bao-secrets` and let the `PushSecret`s generate the rest anew — which loses whatever was encrypted with the old keys, Velero's volume backups among them.
 5. Verify `nas` is Available and the original [repository password](<https://homelab.wlkr.ch/platform/velero/index.md#repository-password>) recovered. Wait for Velero to discover backups, then [restore](<#velero-restore>).

@@ -59,7 +59,7 @@ Everything the cluster runs is described in this repository under `payload/`, an
 | [ExternalSecret](<https://homelab.wlkr.ch/platform/external-secrets/index.md>) | A resource that copies an OpenBao value into a Kubernetes `Secret` |
 | [Helm chart](<https://helm.sh/docs/>) | A packaged, templated set of manifests, rendered by ArgoCD |
 | [OSD](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#disks>) | The Ceph daemon that owns one disk partition |
-| [Seal, unseal](<https://homelab.wlkr.ch/platform/openbao/index.md#unsealing-after-a-restart>) | OpenBao starts locked and opens only with a threshold of key shares |
+| [Seal, unseal](<https://homelab.wlkr.ch/platform/openbao/index.md#seal-key>) | OpenBao starts locked and opens itself with a key the cluster holds |
 | [Sync policy](<https://homelab.wlkr.ch/architecture/gitops/index.md#sync-policy>) | Every `Application` syncs automatically, reverts drift and retries |
 | [Sync wave](<https://homelab.wlkr.ch/architecture/gitops/index.md#workloads-sync-alongside-the-platform>) | An annotation that orders resources within one Application |
 | [VIP](<https://homelab.wlkr.ch/operations/control-plane-vip/index.md>) | The floating address the API server answers on, whichever control plane holds it |

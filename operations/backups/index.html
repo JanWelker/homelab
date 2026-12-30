@@ -3195,9 +3195,9 @@
 <td><a href="#openbao">Raft snapshot CronJob</a> straight to the NAS</td>
 </tr>
 <tr>
-<td>OpenBao unseal keys</td>
+<td>OpenBao seal key</td>
 <td>Manual, off-cluster</td>
-<td>Written once to <code>output/credentials/openbao-init.json</code> by <code>make bao-init</code></td>
+<td>Written once to <code>output/credentials/openbao-seal.key</code> by <code>make bao-init</code></td>
 </tr>
 <tr>
 <td>Prometheus metrics</td>
@@ -3281,8 +3281,8 @@ archiving to Ceph. Losing the site takes both copies.</p>
 <td><code>make kubeconfig</code></td>
 </tr>
 <tr>
-<td><code>credentials/openbao-init.json</code></td>
-<td>Unseal key shares</td>
+<td><code>credentials/openbao-seal.key</code>, <code>openbao-init.json</code></td>
+<td>OpenBao seal key, recovery shares</td>
 <td>Gone, hence the <a href="../../platform/openbao/#bootstrap">password manager</a></td>
 </tr>
 <tr>
@@ -3460,8 +3460,8 @@ snapshot nightly, between the etcd snapshot and Velero.</p>
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span>cp<span class="w"> </span>openbao-0:/tmp/snapshot.bao<span class="w"> </span>./openbao-snapshot.bao
 </span></code></pre></div>
 <p>The snapshot holds all KV data plus policies, roles and mounts. It does <strong>not</strong>
-hold the unseal keys and is useless without them — see
-<a href="../../platform/openbao/">OpenBao</a>.</p>
+hold the seal key and is useless without it — see
+<a href="../../platform/openbao/#seal-key">OpenBao</a>.</p>
 <h2 id="off-cluster-copy">Off-cluster copy<a class="headerlink" href="#off-cluster-copy" title="Permanent link">&para;</a></h2>
 <p>Direct uploads are independent of TrueNAS Cloud Sync. Its legacy <code>PULL</code>,
 <code>SYNC</code> task mirrors <code>offsite</code>, including deletions. Treat the encrypted
@@ -3524,9 +3524,9 @@ to verify S3 access.</p>
 <li>
 <p>Rehearse both restores and monitor seven nightly runs. On failure,
    revert the writer change; retain Ceph users and snapshots.</p>
-<p>For Shamir, use <code>aws</code> and Apple <code>container</code> on an encrypted Mac. Enter S3
-credentials, then original shares at the isolated server's hidden prompts.
-Restarting reloads the restored threshold.</p>
+<p>For OpenBao, use <code>aws</code> and Apple <code>container</code> on an encrypted Mac. Enter S3
+credentials, then the seal key at the isolated server's hidden prompt.
+Restarting proves the key alone opens the restored storage.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>uv<span class="w"> </span>run<span class="w"> </span>scripts/rehearse-openbao.py<span class="w"> </span>&lt;object-name&gt;<span class="w"> </span>&lt;upload-sha256&gt;
 </span></code></pre></div>
 </li>
@@ -3606,11 +3606,11 @@ or rehearse <a href="../../platform/cloudnative-pg/#nas-volume-rehearsal">NAS vo
 </li>
 </ol>
 <h3 id="openbao-snapshot-restore">OpenBao snapshot restore<a class="headerlink" href="#openbao-snapshot-restore" title="Permanent link">&para;</a></h3>
-<p>Needs an initialised, unsealed cluster and a root token from
+<p>Needs an initialised cluster and a root token from
 <a href="../../platform/openbao/#generating-a-root-token">Generating a root token</a>.
 <code>-force</code> lets a snapshot from a <em>different</em> cluster (a fresh <code>bao operator
-init</code>) load; afterwards its keys and operator login apply, not the new
-cluster's.</p>
+init</code>) load; afterwards its recovery shares and operator login apply, not the
+new cluster's. It opens only with the seal key it was taken under.</p>
 <ol>
 <li>
 <p>Copy the snapshot in.</p>
@@ -3624,16 +3624,14 @@ cluster's.</p>
 </span></code></pre></div>
 </li>
 <li>
-<p>Unseal every replica with the snapshot's key shares and confirm. The script
-   reads <code>output/credentials/openbao-init.json</code>, which now holds the new
-   cluster's keys, so point it at the old file with <code>KEYFILE</code>.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a><span class="nv">KEYFILE</span><span class="o">=</span>&lt;old<span class="w"> </span>openbao-init.json&gt;<span class="w"> </span>make<span class="w"> </span>bao-unseal
-</span><span id="__span-18-2"><a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>openbao-0<span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>status<span class="w">   </span><span class="c1"># Sealed: false</span>
+<p>Confirm it stayed unsealed; sealed, the Secret holds
+   <a href="../../platform/openbao/#a-sealed-replica">another key</a>.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>openbao-0<span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>status<span class="w">   </span><span class="c1"># Sealed: false</span>
 </span></code></pre></div>
 </li>
 <li>
-<p>Put the old key and operator files in place of the new ones, which unseal
-   nothing any more; every later <code>make bao-*</code> reads them.</p>
+<p>Put the old share and operator files in place of the new ones, which
+   authorise nothing any more; every later <code>make bao-*</code> reads them.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>mv<span class="w"> </span>&lt;old<span class="w"> </span>openbao-init.json&gt;<span class="w"> </span>output/credentials/openbao-init.json
 </span><span id="__span-19-2"><a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>mv<span class="w"> </span>&lt;old<span class="w"> </span>openbao-operator.json&gt;<span class="w"> </span>output/credentials/openbao-operator.json
 </span></code></pre></div>
@@ -3695,12 +3693,12 @@ the CronJob uses. Upstream:
 </ol>
 <h3 id="rebuild-from-scratch">Rebuild from scratch<a class="headerlink" href="#rebuild-from-scratch" title="Permanent link">&para;</a></h3>
 <ol>
-<li>Have Git, the OpenBao unseal keys and operator login, the latest Raft
-   snapshot and independent <a href="#nas-buckets">NAS access</a>. An etcd snapshot
-   saves reissuing certificates.</li>
-<li>Move the old <code>openbao-init.json</code> and <code>openbao-operator.json</code> out of
-   <code>output/credentials/</code>: <code>make bao-init</code> refuses while either exists, because
-   keys from another cluster unseal nothing.</li>
+<li>Have Git, the OpenBao seal key, recovery shares and operator login, the
+   latest Raft snapshot and independent <a href="#nas-buckets">NAS access</a>. An etcd
+   snapshot saves reissuing certificates.</li>
+<li>Put the old <code>openbao-seal.key</code> into <code>output/credentials/</code>, the key the
+   snapshot needs, and move the old <code>openbao-init.json</code> and
+   <code>openbao-operator.json</code> out: <code>make bao-init</code> refuses while either exists.</li>
 <li>Provision the cluster per the <a href="../../quickstart/">Quickstart</a> from step 1.</li>
 <li>When every <code>ExternalSecret</code> is Degraded, <code>make bao-init</code>, then either
    restore the OpenBao snapshot as above, which puts the old files back, or

@@ -58,7 +58,7 @@ The mitigation is time: `make serve` is a foreground command, the bootstrap toke
 
 Secrets live in [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md>) and reach workloads as native Kubernetes `Secret` objects through the [External Secrets Operator](<https://homelab.wlkr.ch/platform/external-secrets/index.md>). Nothing sensitive is committed to Git.
 
-- OpenBao is sealed with Shamir and [unsealed by hand](<https://homelab.wlkr.ch/platform/openbao/index.md#unsealing-after-a-restart>), so the key shares are the root of trust for every other secret: keeping fewer than the threshold loses everything.
+- OpenBao unseals itself with a [static key](<https://homelab.wlkr.ch/platform/openbao/index.md#seal-key>) held in a Secret, the root of trust for every other secret: losing it loses everything.
 - No root token is kept: `make bao-init` revokes it once it has created the [operator login](<https://homelab.wlkr.ch/platform/openbao/index.md#operator-credential>), and one is generated from the shares when needed. The operator login reads and writes every KV path, so `output/credentials/` is as sensitive as before, but it cannot change policies or auth methods.
 - A workload's namespace reaches only `kv/<namespace>/` in OpenBao; the platform's store refuses every other namespace — see [Kubernetes auth](<https://homelab.wlkr.ch/platform/openbao/index.md#kubernetes-auth>).
 - A Kubernetes `Secret` is base64, not encryption. Anyone with `get secrets` in a namespace can read what ESO materialised there. Encryption at rest protects the bytes in etcd, not the API.

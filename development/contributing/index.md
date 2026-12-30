@@ -58,8 +58,8 @@ Every target in the `Makefile`, and the page that explains it. The ones that tou
 | `install-argo` | The argo-cd chart, at the pinned version | [Quickstart](<https://homelab.wlkr.ch/quickstart/index.md#setup>) |
 | `bootstrap-apps` | The AppProjects and the `argocd` Application; ArgoCD owns everything after | [Quickstart](<https://homelab.wlkr.ch/quickstart/index.md#setup>) |
 | `storage-check` | Walks the Rook chain and binds a test PVC | [Is storage ready?](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#is-storage-ready>) |
-| `bao-init` | Initialises, unseals and configures OpenBao once | [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md#bootstrap>) |
-| `bao-unseal` | Unseals every sealed replica from the key file (`KEYFILE=<file>` picks another) | [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md#unsealing-after-a-restart>) |
+| `bao-init` | Creates the seal key, initialises and configures OpenBao once | [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md#bootstrap>) |
+| `bao-seal-migrate` | Moves a Shamir-sealed cluster to the static seal | [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md#a-sealed-replica>) |
 | `bao-policies` | Rewrites ESO's policies and Kubernetes auth roles | [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md#kubernetes-auth>) |
 | `bao-secrets` | Prompts for the typed secrets and writes them | [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md#bootstrap>) |
 | `bao-rotate-root` | Replaces a kept root token with the operator login | [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md#operator-credential>) |

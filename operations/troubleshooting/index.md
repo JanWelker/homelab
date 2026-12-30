@@ -4,7 +4,7 @@
 
 | Symptom | First check |
 | --- | --- |
-| Secrets missing, certificates not renewing | OpenBao sealed: `bao status` on [every pod](<https://homelab.wlkr.ch/platform/openbao/index.md#health-check>); if so, [unseal](<https://homelab.wlkr.ch/platform/openbao/index.md#unsealing-after-a-restart>) |
+| Secrets missing, certificates not renewing | OpenBao sealed: `bao status` on [every pod](<https://homelab.wlkr.ch/platform/openbao/index.md#health-check>); if so, [why](<https://homelab.wlkr.ch/platform/openbao/index.md#a-sealed-replica>) |
 | An Application is Degraded, OutOfSync or stuck Progressing | `argocd app get <app>` ([login](<https://homelab.wlkr.ch/platform/argocd/index.md#cli-access>)), or `kubectl -n argocd get application <app> -o yaml` with Authentik down; a failed sync [retries itself](<https://homelab.wlkr.ch/architecture/gitops/index.md#sync-policy>), then needs `argocd app sync <app>` |
 | Cannot log in anywhere | [When Authentik is down](<https://homelab.wlkr.ch/platform/authentik/index.md#when-authentik-is-down>) |
 | `kubectl` times out, API unreachable | `kubectl --server https://<control plane>:6443`, then [who holds the VIP](<https://homelab.wlkr.ch/operations/control-plane-vip/index.md#verifying>) |

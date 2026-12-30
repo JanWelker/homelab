@@ -42,7 +42,7 @@ Each choice had a simpler alternative that was rejected on purpose; the reasonin
 | Cluster | Kubernetes via kubeadm | Stock upstream, so the upstream docs apply verbatim |
 | Network | [Cilium](<https://homelab.wlkr.ch/platform/cilium/index.md>) | eBPF, no `kube-proxy`, no iptables archaeology. Also supplies Gateway API and the LoadBalancer addresses bare metal does not come with |
 | Storage | [Rook-Ceph](<https://homelab.wlkr.ch/platform/rook-ceph/index.md>) | Replicated block storage across the nodes, and the component most likely to teach you humility |
-| Secrets | [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md>) | Nothing sensitive in Git, at the price of a manual unseal after every reboot |
+| Secrets | [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md>) | Nothing sensitive in Git, at the price of one more key to keep |
 | Delivery | [ArgoCD](<https://homelab.wlkr.ch/architecture/gitops/index.md>) | If it is not in Git it is not real, and it will not survive the next reconcile |
 
 The sections follow the reader's journey: [Get Started](<https://homelab.wlkr.ch/adapting/index.md>) to build it, [Architecture](<https://homelab.wlkr.ch/architecture/index.md>) to understand it, [Platform](<https://homelab.wlkr.ch/platform/index.md>) for each of the components, [Operations](<https://homelab.wlkr.ch/operations/index.md>) to run it, and [Development](<https://homelab.wlkr.ch/development/index.md>) to work on the repository.

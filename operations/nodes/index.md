@@ -25,20 +25,11 @@ Everything you do to one machine, and the cluster's way back after a power loss.
    ```
 
    Done when the node is `Ready` without `SchedulingDisabled`. Never cordoned: [check Kured's gate](<https://homelab.wlkr.ch/platform/kured/index.md#health-check>) instead of rebooting by hand. A drain failing on a `<name>-db-<n>` pod's disruption budget is a CloudNativePG cluster with its budget still on — see [the contract](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#the-contract>).
-3. **Unseal OpenBao** if the node hosted a replica (below).
+3. If the node hosted an OpenBao replica, confirm it [unsealed itself](<https://homelab.wlkr.ch/platform/openbao/index.md#a-sealed-replica>).
 
-## After any node reboot: unseal OpenBao
-
-OpenBao comes back sealed, looks healthy while sealed, and nothing unseals it for you — see [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md>) for what that costs.
-
-```bash
-make bao-unseal                      # idempotent: unseals whatever is sealed
-for pod in openbao-0 openbao-1 openbao-2; do
-  kubectl -n openbao exec "$pod" -- bao status | grep Sealed   # false
-done
-```
-
-With `openbao-init.json` moved to a password manager, unseal [by hand](<https://homelab.wlkr.ch/platform/openbao/index.md#unsealing-after-a-restart>).
+   ```bash
+   kubectl -n openbao get pods -L openbao-sealed    # false on every row
+   ```
 
 ## After a power loss
 
@@ -60,10 +51,10 @@ The nodes boot network-first, so the PXE menus decide every boot.
    ```bash
    kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph status
    ```
-4. [Unseal OpenBao](<#after-any-node-reboot-unseal-openbao>), every replica.
+4. Confirm every OpenBao replica [unsealed itself](<https://homelab.wlkr.ch/platform/openbao/index.md#a-sealed-replica>).
 
    ```bash
-   make bao-unseal
+   kubectl -n openbao get pods -L openbao-sealed    # false on every row
    ```
 5. Wait for every Application to be `Synced` and `Healthy`; failed syncs [retry](<https://homelab.wlkr.ch/architecture/gitops/index.md#sync-policy>).
 
@@ -162,4 +153,3 @@ The disk layout is applied by Ignition at install only; [reprovisioning](<#repro
 6. Network-boot the node. The installer wipes the disk, runs `flatcar-install`, and reboots into the installed system, which then runs `kubeadm`.
 7. Leave the boot server up until the node is `Ready` (the sysext images are fetched from it on that first boot), then stop it.
 8. Wait for `ceph status` to report `HEALTH_OK` before the next node: the OSD is new and backfills from the other two copies, and [`make storage-check`](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#is-storage-ready>) proves it took the disk.
-9. [Unseal OpenBao](<#after-any-node-reboot-unseal-openbao>) if a replica moved.

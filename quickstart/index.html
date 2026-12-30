@@ -3172,19 +3172,19 @@ see <a href="../platform/rook-ceph/#is-storage-ready">Rook-Ceph &rarr; Is storag
 </li>
 <li>
 <p><strong>Initialise the secret store</strong>:
-    OpenBao starts uninitialised, sealed and empty; every <code>ExternalSecret</code>
-    stays Degraded until it is unsealed and <code>certificates</code> until it is
-    populated, then everything converges on its own.</p>
+    OpenBao waits for its seal key, uninitialised and empty; every
+    <code>ExternalSecret</code> stays Degraded until it is initialised and <code>certificates</code>
+    until it is populated, then everything converges.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>make<span class="w"> </span>bao-init
 </span></code></pre></div>
-<p>Initialises and unseals OpenBao, enables the <code>kv</code> v2 engine and the
-Kubernetes auth method, and writes the policy and role External Secrets
+<p>Creates the seal key, initialises OpenBao, enables the <code>kv</code> v2 engine and
+the Kubernetes auth method, and writes the policy and role External Secrets
 authenticates with, then replaces the root token with an operator
-login. The keys land in <code>output/credentials/openbao-init.json</code>, the login
-in <code>openbao-operator.json</code> beside it.</p>
+login. The key lands in <code>output/credentials/openbao-seal.key</code>, the
+shares and login beside it.</p>
 <div class="admonition danger">
-<p class="admonition-title">Move those keys before you do anything else</p>
-<p>That file is a plaintext copy of the keys to every secret the cluster holds. Copy them into a password manager and delete it. Losing them means the data is unrecoverable. See <a href="../platform/openbao/#bootstrap">OpenBao &rarr; Bootstrap</a>.</p>
+<p class="admonition-title">Move that key before you do anything else</p>
+<p>That file is the key to every secret the cluster holds. Copy it into a password manager and delete it. Losing it means the data is unrecoverable. See <a href="../platform/openbao/#bootstrap">OpenBao &rarr; Bootstrap</a>.</p>
 </div>
 <p>Then populate the paths the cluster reads:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>make<span class="w"> </span>bao-secrets

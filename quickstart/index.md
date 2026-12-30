@@ -206,17 +206,17 @@ The deployment host (the machine running Ansible and the boot server) must be on
       ```
 
       A `StorageClass` exists whether or not a CSI driver registered for it, so `rook-ceph-cluster` can go Healthy with no working provisioner. This asks for a volume the way a workload would and names the first broken link — see [Rook-Ceph → Is storage ready?](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#is-storage-ready>).
-11. **Initialise the secret store**: OpenBao starts uninitialised, sealed and empty; every `ExternalSecret` stays Degraded until it is unsealed and `certificates` until it is populated, then everything converges on its own.
+11. **Initialise the secret store**: OpenBao waits for its seal key, uninitialised and empty; every `ExternalSecret` stays Degraded until it is initialised and `certificates` until it is populated, then everything converges.
 
     ```bash
     make bao-init
     ```
 
-    Initialises and unseals OpenBao, enables the `kv` v2 engine and the Kubernetes auth method, and writes the policy and role External Secrets authenticates with, then replaces the root token with an operator login. The keys land in `output/credentials/openbao-init.json`, the login in `openbao-operator.json` beside it.
+    Creates the seal key, initialises OpenBao, enables the `kv` v2 engine and the Kubernetes auth method, and writes the policy and role External Secrets authenticates with, then replaces the root token with an operator login. The key lands in `output/credentials/openbao-seal.key`, the shares and login beside it.
 
-    > **Move those keys before you do anything else**
+    > **Move that key before you do anything else**
     >
-    > That file is a plaintext copy of the keys to every secret the cluster holds. Copy them into a password manager and delete it. Losing them means the data is unrecoverable. See [OpenBao → Bootstrap](<https://homelab.wlkr.ch/platform/openbao/index.md#bootstrap>).
+    > That file is the key to every secret the cluster holds. Copy it into a password manager and delete it. Losing it means the data is unrecoverable. See [OpenBao → Bootstrap](<https://homelab.wlkr.ch/platform/openbao/index.md#bootstrap>).
 
     Then populate the paths the cluster reads:
 

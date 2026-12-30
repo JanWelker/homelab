@@ -68,14 +68,14 @@ Both bootstrap Helm targets seed the [PriorityClasses](<https://github.com/JanWe
 | --- | --- | --- |
 | A CRD (`ServiceMonitor`, `HTTPRoute`, `ExternalSecret`, a Rook or CNPG kind) | fails its sync and retries | the chart shipping the CRD has synced |
 | A `StorageClass` | is Progressing, its pods Pending | `rook-ceph-cluster` reports Ready |
-| A working `ClusterSecretStore` | is Degraded on every `ExternalSecret` | OpenBao is unsealed and holds the key |
+| A working `ClusterSecretStore` | is Degraded on every `ExternalSecret` | OpenBao is initialised and holds the key |
 | A Gateway to attach to | is Progressing on every `HTTPRoute` | `gateway-api` holds its certificates |
 
 Place resources with their dependencies. `ClusterSecretStore` lives in `openbao`; issuers and certificates have their own Application. The controllers can then report Healthy while dependent resources wait. Move resources whose dependencies take longer than the retry budget to appear.
 
 ### Bootstrap pauses at OpenBao
 
-A fresh cluster looks stuck at OpenBao by design. OpenBao's pods report Ready while sealed, but its `ClusterSecretStore`, and every `ExternalSecret`, stays Degraded until OpenBao is initialised, unsealed and has the Kubernetes auth role. `make bao-init` clears that, and `make bao-unseal` after every later restart; `certificates` then waits for `make bao-secrets` to write the Route53 credentials, and the Gateways for the certificates. Nothing fails: every one of those resources applied cleanly and is waiting on status.
+A fresh cluster looks stuck at OpenBao by design. Its first pod waits for the [seal key](<https://homelab.wlkr.ch/platform/openbao/index.md#seal-key>), and its `ClusterSecretStore`, and every `ExternalSecret`, stays Degraded until OpenBao is initialised and has the Kubernetes auth role. `make bao-init` clears all of that; `certificates` then waits for `make bao-secrets` to write the Route53 credentials, and the Gateways for the certificates. Nothing fails: every one of those resources applied cleanly and is waiting on status.
 
 ## Workloads live in a second repository
 

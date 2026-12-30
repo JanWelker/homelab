@@ -53,7 +53,7 @@ Each choice had a simpler alternative that was rejected on purpose; the reasonin
 | Cluster | Kubernetes via kubeadm | Stock upstream, so the upstream docs apply verbatim |
 | Network | [Cilium](<https://homelab.wlkr.ch/platform/cilium/index.md>) | eBPF, no `kube-proxy`, no iptables archaeology. Also supplies Gateway API and the LoadBalancer addresses bare metal does not come with |
 | Storage | [Rook-Ceph](<https://homelab.wlkr.ch/platform/rook-ceph/index.md>) | Replicated block storage across the nodes, and the component most likely to teach you humility |
-| Secrets | [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md>) | Nothing sensitive in Git, at the price of a manual unseal after every reboot |
+| Secrets | [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md>) | Nothing sensitive in Git, at the price of one more key to keep |
 | Delivery | [ArgoCD](<https://homelab.wlkr.ch/architecture/gitops/index.md>) | If it is not in Git it is not real, and it will not survive the next reconcile |
 
 The sections follow the reader's journey: [Get Started](<https://homelab.wlkr.ch/adapting/index.md>) to build it, [Architecture](<https://homelab.wlkr.ch/architecture/index.md>) to understand it, [Platform](<https://homelab.wlkr.ch/platform/index.md>) for each of the components, [Operations](<https://homelab.wlkr.ch/operations/index.md>) to run it, and [Development](<https://homelab.wlkr.ch/development/index.md>) to work on the repository.
@@ -119,7 +119,7 @@ Everything the cluster runs is described in this repository under `payload/`, an
 | [ExternalSecret](<https://homelab.wlkr.ch/platform/external-secrets/index.md>) | A resource that copies an OpenBao value into a Kubernetes `Secret` |
 | [Helm chart](<https://helm.sh/docs/>) | A packaged, templated set of manifests, rendered by ArgoCD |
 | [OSD](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#disks>) | The Ceph daemon that owns one disk partition |
-| [Seal, unseal](<https://homelab.wlkr.ch/platform/openbao/index.md#unsealing-after-a-restart>) | OpenBao starts locked and opens only with a threshold of key shares |
+| [Seal, unseal](<https://homelab.wlkr.ch/platform/openbao/index.md#seal-key>) | OpenBao starts locked and opens itself with a key the cluster holds |
 | [Sync policy](<https://homelab.wlkr.ch/architecture/gitops/index.md#sync-policy>) | Every `Application` syncs automatically, reverts drift and retries |
 | [Sync wave](<https://homelab.wlkr.ch/architecture/gitops/index.md#workloads-sync-alongside-the-platform>) | An annotation that orders resources within one Application |
 | [VIP](<https://homelab.wlkr.ch/operations/control-plane-vip/index.md>) | The floating address the API server answers on, whichever control plane holds it |
@@ -332,17 +332,17 @@ The deployment host (the machine running Ansible and the boot server) must be on
       ```
 
       A `StorageClass` exists whether or not a CSI driver registered for it, so `rook-ceph-cluster` can go Healthy with no working provisioner. This asks for a volume the way a workload would and names the first broken link — see [Rook-Ceph → Is storage ready?](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#is-storage-ready>).
-11. **Initialise the secret store**: OpenBao starts uninitialised, sealed and empty; every `ExternalSecret` stays Degraded until it is unsealed and `certificates` until it is populated, then everything converges on its own.
+11. **Initialise the secret store**: OpenBao waits for its seal key, uninitialised and empty; every `ExternalSecret` stays Degraded until it is initialised and `certificates` until it is populated, then everything converges.
 
     ```bash
     make bao-init
     ```
 
-    Initialises and unseals OpenBao, enables the `kv` v2 engine and the Kubernetes auth method, and writes the policy and role External Secrets authenticates with, then replaces the root token with an operator login. The keys land in `output/credentials/openbao-init.json`, the login in `openbao-operator.json` beside it.
+    Creates the seal key, initialises OpenBao, enables the `kv` v2 engine and the Kubernetes auth method, and writes the policy and role External Secrets authenticates with, then replaces the root token with an operator login. The key lands in `output/credentials/openbao-seal.key`, the shares and login beside it.
 
-    > **Move those keys before you do anything else**
+    > **Move that key before you do anything else**
     >
-    > That file is a plaintext copy of the keys to every secret the cluster holds. Copy them into a password manager and delete it. Losing them means the data is unrecoverable. See [OpenBao → Bootstrap](<https://homelab.wlkr.ch/platform/openbao/index.md#bootstrap>).
+    > That file is the key to every secret the cluster holds. Copy it into a password manager and delete it. Losing it means the data is unrecoverable. See [OpenBao → Bootstrap](<https://homelab.wlkr.ch/platform/openbao/index.md#bootstrap>).
 
     Then populate the paths the cluster reads:
 
@@ -576,7 +576,7 @@ Three control-plane nodes because etcd needs an odd number, and two is the worst
 ├── docs                    # This site
 ├── output                  # Generated; never edited by hand
 │   ├── credentials/        # Bootstrap token, certificate key, etcd
-│   │                       # encryption key, OpenBao unseal keys -- 0700
+│   │                       # encryption key, OpenBao seal key -- 0700
 │   ├── http/               # Ignition, Flatcar artifacts, sysext images
 │   ├── kubeconfig          # Admin kubeconfig
 │   ├── router/             # FRR BGP config for the router
@@ -942,7 +942,7 @@ The cost: Ceph is the heaviest component in the cluster, wants at least three no
 
 Sealed-secrets and SOPS keep encrypted material in Git, so rotation is a commit and revocation is impossible after the fact — the ciphertext is in every clone, forever. OpenBao keeps secrets out of the repository and hands them to workloads as ordinary `Secret` objects through the External Secrets Operator.
 
-The cost is a manual unseal after every restart, taken deliberately over an auto-unseal dependency outside the house — see [Unsealing after a restart](<https://homelab.wlkr.ch/platform/openbao/index.md#unsealing-after-a-restart>).
+The cost is a [seal key](<https://homelab.wlkr.ch/platform/openbao/index.md#seal-key>) in the cluster: a KMS is a dependency outside the house, Shamir an operator at every restart.
 
 ## ArgoCD with an ApplicationSet, not Flux
 
@@ -1038,14 +1038,14 @@ Both bootstrap Helm targets seed the [PriorityClasses](<https://github.com/JanWe
 | --- | --- | --- |
 | A CRD (`ServiceMonitor`, `HTTPRoute`, `ExternalSecret`, a Rook or CNPG kind) | fails its sync and retries | the chart shipping the CRD has synced |
 | A `StorageClass` | is Progressing, its pods Pending | `rook-ceph-cluster` reports Ready |
-| A working `ClusterSecretStore` | is Degraded on every `ExternalSecret` | OpenBao is unsealed and holds the key |
+| A working `ClusterSecretStore` | is Degraded on every `ExternalSecret` | OpenBao is initialised and holds the key |
 | A Gateway to attach to | is Progressing on every `HTTPRoute` | `gateway-api` holds its certificates |
 
 Place resources with their dependencies. `ClusterSecretStore` lives in `openbao`; issuers and certificates have their own Application. The controllers can then report Healthy while dependent resources wait. Move resources whose dependencies take longer than the retry budget to appear.
 
 ### Bootstrap pauses at OpenBao
 
-A fresh cluster looks stuck at OpenBao by design. OpenBao's pods report Ready while sealed, but its `ClusterSecretStore`, and every `ExternalSecret`, stays Degraded until OpenBao is initialised, unsealed and has the Kubernetes auth role. `make bao-init` clears that, and `make bao-unseal` after every later restart; `certificates` then waits for `make bao-secrets` to write the Route53 credentials, and the Gateways for the certificates. Nothing fails: every one of those resources applied cleanly and is waiting on status.
+A fresh cluster looks stuck at OpenBao by design. Its first pod waits for the [seal key](<https://homelab.wlkr.ch/platform/openbao/index.md#seal-key>), and its `ClusterSecretStore`, and every `ExternalSecret`, stays Degraded until OpenBao is initialised and has the Kubernetes auth role. `make bao-init` clears all of that; `certificates` then waits for `make bao-secrets` to write the Route53 credentials, and the Gateways for the certificates. Nothing fails: every one of those resources applied cleanly and is waiting on status.
 
 ## Workloads live in a second repository
 
@@ -1099,8 +1099,8 @@ Things this cluster does not do. None is a bug; each is an accepted tradeoff or 
 | Limitation | Consequence | Mitigation / plan | Where documented |
 | --- | --- | --- | --- |
 | **The API endpoint address is fixed at `kubeadm init`** | The kube-vip VIP is baked into the API server certificates, every kubeconfig and Cilium's `k8sServiceHost`; moving it touches every node | Choose it once, outside any DHCP range and the LoadBalancer pools; the next build [uses a name](<https://homelab.wlkr.ch/operations/control-plane-vip/index.md#endpoint-name>) | [Choosing the address](<https://homelab.wlkr.ch/operations/control-plane-vip/index.md#choosing-the-address>) |
-| **OpenBao needs an operator to unseal it** | Every restart seals it until the [threshold of key shares](<https://homelab.wlkr.ch/platform/openbao/index.md#at-a-glance>) is supplied; sealed, no `ExternalSecret` resolves and certificates silently stop renewing | Check `bao status` after reboots; auto-unseal would add an external dependency | [Unsealing after a restart](<https://homelab.wlkr.ch/platform/openbao/index.md#unsealing-after-a-restart>), [after any node reboot](<https://homelab.wlkr.ch/operations/nodes/index.md#after-any-node-reboot-unseal-openbao>) |
-| **One operator holds every credential** | The unseal key shares and `output/credentials/` sit with one person, on the deployment host | Copy them to a password manager | [Bootstrap](<https://homelab.wlkr.ch/platform/openbao/index.md#bootstrap>), [Repository layout](<https://homelab.wlkr.ch/architecture/index.md#repository-layout>) |
+| **OpenBao's seal key lives in the cluster** | Cluster-admin, or an etcd copy with its encryption key, unseals OpenBao; both already read every materialised Secret | Accepted: a KMS is a dependency outside the house, and a TPM binds a key to one node | [Seal key](<https://homelab.wlkr.ch/platform/openbao/index.md#seal-key>) |
+| **One operator holds every credential** | The seal key, the recovery shares and `output/credentials/` sit with one person, on the deployment host | Copy them to a password manager | [Bootstrap](<https://homelab.wlkr.ch/platform/openbao/index.md#bootstrap>), [Repository layout](<https://homelab.wlkr.ch/architecture/index.md#repository-layout>) |
 | **Alerting reaches one mailbox** | A rejected mail, an expired SMTP password or a Ceph outage ([Prometheus and Alertmanager](<https://homelab.wlkr.ch/platform/monitoring/index.md#at-a-glance>) sit on Ceph) stops alerts silently; `Watchdog` proves only as far as Alertmanager | An off-cluster `Watchdog` mail check; meanwhile, the routine health check | [Alerting](<https://homelab.wlkr.ch/platform/monitoring/index.md#alerting>), [routine health check](<https://homelab.wlkr.ch/operations/index.md#routine-health-check>) |
 | **Automatic updates stop at patch releases** | Nodes follow the Kubernetes minor they were built with; a minor upgrade is manual | By design | [Nodes are pinned to a minor series](<https://homelab.wlkr.ch/operations/upgrades/index.md#nodes-are-pinned-to-a-minor-series>), [upgrading a minor deliberately](<https://homelab.wlkr.ch/operations/upgrades/index.md#upgrading-a-minor-version-deliberately>), [Kured](<https://homelab.wlkr.ch/platform/kured/index.md>) |
 | **The `infra` AppProject is permissive** | The `infra` AppProject allows every kind in every namespace, so a platform `application.yaml` can deploy anything anywhere | Narrow the projects | [Security Posture](<https://homelab.wlkr.ch/architecture/security/index.md#authorization>) |
@@ -1177,7 +1177,7 @@ The mitigation is time: `make serve` is a foreground command, the bootstrap toke
 
 Secrets live in [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md>) and reach workloads as native Kubernetes `Secret` objects through the [External Secrets Operator](<https://homelab.wlkr.ch/platform/external-secrets/index.md>). Nothing sensitive is committed to Git.
 
-- OpenBao is sealed with Shamir and [unsealed by hand](<https://homelab.wlkr.ch/platform/openbao/index.md#unsealing-after-a-restart>), so the key shares are the root of trust for every other secret: keeping fewer than the threshold loses everything.
+- OpenBao unseals itself with a [static key](<https://homelab.wlkr.ch/platform/openbao/index.md#seal-key>) held in a Secret, the root of trust for every other secret: losing it loses everything.
 - No root token is kept: `make bao-init` revokes it once it has created the [operator login](<https://homelab.wlkr.ch/platform/openbao/index.md#operator-credential>), and one is generated from the shares when needed. The operator login reads and writes every KV path, so `output/credentials/` is as sensitive as before, but it cannot change policies or auth methods.
 - A workload's namespace reaches only `kv/<namespace>/` in OpenBao; the platform's store refuses every other namespace — see [Kubernetes auth](<https://homelab.wlkr.ch/platform/openbao/index.md#kubernetes-auth>).
 - A Kubernetes `Secret` is base64, not encryption. Anyone with `get secrets` in a namespace can read what ESO materialised there. Encryption at rest protects the bytes in etcd, not the API.
@@ -2502,7 +2502,7 @@ kubectl get clustersecretstore openbao -o jsonpath='{.status}' | jq
 
 | Cause | Fix |
 | --- | --- |
-| OpenBao is sealed | [Unseal it](<https://homelab.wlkr.ch/platform/openbao/index.md#unsealing-after-a-restart>) |
+| OpenBao is sealed | [Sealed replica](<https://homelab.wlkr.ch/platform/openbao/index.md#a-sealed-replica>) |
 | Kubernetes auth role missing | `make bao-policies` writes all three roles; it needs a [root token](<https://homelab.wlkr.ch/platform/openbao/index.md#generating-a-root-token>) |
 | Wrong `serviceAccountRef` | `external-secrets-vault`, in `external-secrets` for `openbao` and without a namespace for `openbao-apps` |
 
@@ -2895,7 +2895,7 @@ kubectl -n kured logs -l app.kubernetes.io/name=kured -c maintenance-gate --tail
 kubectl -n monitoring port-forward svc/kube-prometheus-stack-prometheus 9090:9090
 ```
 
-In Prometheus, query `kured_reboot_required == 1` for queued nodes, `kured:maintenance_check` for the failing component and `time() - timestamp(kured:maintenance_ready)` for the proof's age. A missing check means inspect scrape targets and the rule group, not assume health. A missing readiness sample with green checks means the recovery window is incomplete. For OpenBao, [unseal after reboot](<https://homelab.wlkr.ch/operations/nodes/index.md#after-any-node-reboot-unseal-openbao>); for storage, check `ceph status`; for etcd, check every endpoint's health.
+In Prometheus, query `kured_reboot_required == 1` for queued nodes, `kured:maintenance_check` for the failing component and `time() - timestamp(kured:maintenance_ready)` for the proof's age. A missing check means inspect scrape targets and the rule group, not assume health. A missing readiness sample with green checks means the recovery window is incomplete. For OpenBao, [a sealed replica](<https://homelab.wlkr.ch/platform/openbao/index.md#a-sealed-replica>); for storage, check `ceph status`; for etcd, check every endpoint's health.
 
 Pause reboots during the gate rollout. Verify the DaemonSet has rolled and the rules are evaluating. Port-forward a new Kured pod on `9091` and query what Kured actually sees before releasing the manual lock:
 
@@ -3147,7 +3147,7 @@ Rules written here; the thresholds are in each file:
 | `ArgoCDApplicationUnhealthy`, `ArgoCDApplicationOutOfSync` | An Application stays Degraded, Missing or OutOfSync longer than the [retries](<https://homelab.wlkr.ch/architecture/gitops/index.md#sync-policy>) run |
 | `ArgoCDApplicationSetReconciliationError` | The ApplicationSet controller reports a reconcile problem |
 | `ArgoCDExpectedApplicationMissing`, `ArgoCDExpectedInventoryStale` | A declared Application is missing, or inventory is stale or unreachable |
-| `ExternalSecretNotReady`, `PushSecretNotReady` | One is not Ready; after an OpenBao restart every one fires until it is unsealed |
+| `ExternalSecretNotReady`, `PushSecretNotReady` | One is not Ready; with OpenBao sealed every one fires |
 | `NodeRebootPending`, `NodeOsVersionDrift`, `NodeKubeletVersionDrift`, `ControlPlaneVersionLag` | A staged update waits for its reboot, or nodes or API server disagree on versions — see [OS updates](<https://homelab.wlkr.ch/operations/upgrades/index.md#os-updates>) |
 | `PrometheusScrapeOutage` | Targets in several namespaces are down at once: Prometheus is cut off, or nodes are gone |
 | `KubeClientCertificateExpiringSoon` | The control-plane client certificates come due — see [Control-plane certificates](<https://homelab.wlkr.ch/operations/upgrades/index.md#control-plane-certificates>) |
@@ -3319,8 +3319,8 @@ flowchart LR
 |  |  |
 | --- | --- |
 | Namespace | `openbao` |
-| Depends on | [Rook-Ceph](<https://homelab.wlkr.ch/platform/rook-ceph/index.md>) for its Raft volumes. A fresh bootstrap [pauses here](<https://homelab.wlkr.ch/architecture/gitops/index.md#bootstrap-pauses-at-openbao>) until OpenBao is initialised and unsealed |
-| Seal | Shamir, unsealed by hand; the share count and threshold are set in `scripts/bao-init.sh` |
+| Depends on | [Rook-Ceph](<https://homelab.wlkr.ch/platform/rook-ceph/index.md>) for its Raft volumes. A fresh bootstrap [pauses here](<https://homelab.wlkr.ch/architecture/gitops/index.md#bootstrap-pauses-at-openbao>) until OpenBao is initialised |
+| Seal | A [static key](<#seal-key>) every replica unseals itself with after a restart |
 | If it is down — or merely sealed | No `ExternalSecret` resolves, so cert-manager cannot renew and pods that mount a materialised Secret will not start |
 | Health check | `bao status` on every pod → `Sealed: false`; see [Health check](<#health-check>) |
 | UI | `vault.infra.k8s.wlkr.ch` — the one platform UI *not* behind Authentik, deliberately |
@@ -3345,13 +3345,24 @@ flowchart LR
 
 ### Audit devices
 
-Two, declared as `audit` stanzas in the server config in `application.yaml` (this OpenBao refuses `bao audit enable` over the API): a `file` device on the audit PVC, and a second `file` device on `stdout`, which [Alloy](<https://homelab.wlkr.ch/platform/logging/index.md>) ships to Loki with the rest of the container's output. Without one, who read which secret is recorded nowhere; with only one, a full PVC would make OpenBao refuse every request, because a request no enabled device can log is refused. Values are HMACed in both; paths and identities are not. The config is read at start-up and the StatefulSet updates `OnDelete`, so a change lands at each pod's next restart — see [Unsealing after a restart](<#unsealing-after-a-restart>).
+Two, declared as `audit` stanzas in the server config in `application.yaml` (this OpenBao refuses `bao audit enable` over the API): a `file` device on the audit PVC, and a second `file` device on `stdout`, which [Alloy](<https://homelab.wlkr.ch/platform/logging/index.md>) ships to Loki with the rest of the container's output. Without one, who read which secret is recorded nowhere; with only one, a full PVC would make OpenBao refuse every request, because a request no enabled device can log is refused. Values are HMACed in both; paths and identities are not. The config is read at start-up and the StatefulSet updates `OnDelete`, so a change lands at each pod's next restart — see [Rolling out a new revision](<#rolling-out-a-new-revision>).
 
 `OpenBaoSecretReadOutsideEso` in [`loki-rules.yaml`](<https://homelab.wlkr.ch/platform/logging/index.md#alerting>) fires on a `kv/data/` read by anything but the External Secrets Operator's roles: the operator, a root token, or a token that should not exist. A standby audits a request before it resolves the token, so its `please forward to the active node` rejections carry no identity; the rule drops them, and every `ClusterSecretStore` targets `openbao-active`.
 
 ```text
 {namespace="openbao", container="openbao"} |= `"type":"response"` |= `kv/data/` | json | __error__=""
 ```
+
+### Seal key
+
+One key opens the storage and every [snapshot](<#backups>). The recovery shares, counted in `scripts/bao-init.sh`, only authorise a [root token](<#generating-a-root-token>).
+
+| Setting | Why |
+| --- | --- |
+| `seal "static"` in `application.yaml` | A restart needs no operator and no outside service — see [the decision](<https://homelab.wlkr.ch/architecture/decisions/index.md#openbao-not-sealed-secrets-or-sops>) |
+| The key in the Secret `openbao-seal` | Whoever reads it, cluster-admin or an etcd copy with its [encryption key](<https://homelab.wlkr.ch/architecture/security/index.md#encryption-at-rest>), already reads every materialised Secret |
+| Created by `make bao-init`, never overwritten | ESO reads from OpenBao, a loop; a pod waits in `ContainerCreating` for it |
+| `immutable`, `velero.io/exclude-from-backup` | Velero's backup would hold it beside the snapshots it opens |
 
 ### KV layout
 
@@ -3403,7 +3414,7 @@ No root token outlives the command that needs it. `make bao-init` ends by creati
 | Setting | Why |
 | --- | --- |
 | The `operator` policy: `kv/` read, write and delete, `sys/storage/raft/snapshot` read | Everything `make bao-secrets`, `make claude-session-pat`, [rotation](<#rotating-a-credential>) and a [snapshot](<#backups>) need; policies, auth methods and snapshot restores still need root |
-| `sys/generate-root-token/*` and `sys/decode-token` in the same policy | Since OpenBao 2.6 `bao operator generate-root` needs a token, so without these a revoked root could not be regenerated; the unseal shares still decide |
+| `sys/generate-root-token/*` and `sys/decode-token` in the same policy | Since OpenBao 2.6 `bao operator generate-root` needs a token, so without these a revoked root could not be regenerated; the recovery shares still decide |
 | `token_ttl` and `token_max_ttl`, short | The scripts cache the token in the pod; one a dropped connection leaves behind expires on its own, and the exit trap revokes it sooner |
 | Userpass, not OIDC | Authentik reads its own database password from OpenBao, so an Authentik login would be a loop |
 | The scripts fall back to the root token in `openbao-init.json` | A cluster initialised before this keeps working, with a warning, until `make bao-rotate-root` creates the login and revokes the root token |
@@ -3433,15 +3444,15 @@ One more role, `openbao-snapshot`, belongs to no store: it is bound to the `open
 
 ### Bootstrap
 
-1. Initialise, unseal and configure the engine and ESO's auth. Safe to re-run: each configuration step is skipped if already in place, and an initialised cluster is left alone.
+1. Create the seal key, initialise and configure the engine and ESO's auth. Safe to re-run: each configuration step is skipped if already in place, and an initialised cluster is left alone.
 
    ```bash
    make bao-init
    ```
 
-   > **Move the unseal keys before you do anything else**
+   > **Move the seal key before you do anything else**
    >
-   > `make bao-init` writes the unseal keys to `output/credentials/openbao-init.json` and the [operator login](<#operator-credential>) to `openbao-operator.json` beside it (mode `0600`, gitignored) — a plaintext copy of the keys to every secret the cluster holds, next to the [etcd encryption key](<https://homelab.wlkr.ch/architecture/security/index.md>). Copy both into a password manager that does not need this cluster to be running, then delete the key file. Losing the keys means the data is unrecoverable: no support line, no recovery flow.
+   > `make bao-init` writes the [seal key](<#seal-key>) to `output/credentials/openbao-seal.key`, the recovery shares to `openbao-init.json` and the [operator login](<#operator-credential>) to `openbao-operator.json` (mode `0600`, gitignored). Copy all three into a password manager off this cluster, then delete the first two. Without the seal key the data and every snapshot are lost: no share replaces it.
 2. Write the values that belong to outside accounts — the prompts follow [Quickstart step 11](<https://homelab.wlkr.ch/quickstart/index.md>). The generated paths need nothing: their `PushSecret`s write them once the store validates.
 
    ```bash
@@ -3506,9 +3517,9 @@ kubectl get externalsecret -A
 
 > [!WARNING]
 >
-> **Sealed after every restart, and Ready does not mean unsealed**
+> **Ready does not mean unsealed**
 >
-> OpenBao seals itself on every pod restart — node reboot, chart bump, Kured — and no auto-unseal is configured, so it stays shut until someone with the key shares unseals it. The readiness and liveness probes answer healthy while sealed (`sealedcode=204`), deliberately, so a rollout does not stop at the first pod waiting for keys; the cost is that only `bao status`, not `kubectl get pods`, can tell you OpenBao is usable. While sealed no `ExternalSecret` resolves, so cert-manager loses its Route53 credentials and nothing breaks until a certificate expires up to sixty days later, with no obvious link to the reboot. See [Limitations](<https://homelab.wlkr.ch/architecture/limitations/index.md>).
+> The readiness and liveness probes answer healthy while sealed (`sealedcode=204`), so the StatefulSet still creates the next pod; only `bao status` and `OpenBaoSealed` tell you OpenBao is usable. While sealed no `ExternalSecret` resolves, so cert-manager loses its Route53 credentials and nothing breaks until a certificate expires up to sixty days later.
 
 > [!WARNING]
 >
@@ -3524,28 +3535,16 @@ kubectl get externalsecret -A
 
 ## Recovery
 
-### Unsealing after a restart
+### A sealed replica
 
-```bash
-make bao-unseal
-```
+A replica unseals itself on start; deleting the pod retries.
 
-It feeds a threshold of shares from `output/credentials/openbao-init.json` to each sealed replica, waits for one that has not joined Raft yet, and is idempotent. With the key file deleted, which is the correct end state, unseal by hand:
-
-```bash
-for pod in $(kubectl -n openbao get pods -l app.kubernetes.io/name=openbao -o name); do
-  kubectl -n openbao exec "$pod" -- bao status >/dev/null 2>&1
-  case $? in
-    0) echo "$pod: already unsealed" ;;
-    2) for i in 1 2 3; do
-         kubectl -n openbao exec -it "$pod" -- bao operator unseal
-       done ;;
-    *) echo "$pod: OpenBao did not answer, check the pod" ;;
-  esac
-done
-```
-
-A replica that says `Vault is not initialized` has not joined the Raft cluster — one that predates the `retry_join` stanzas or started before `openbao-0` was initialised. Point it at the leader once; it takes unseal keys afterwards:
+| Symptom | Fix |
+| --- | --- |
+| `ContainerCreating`, `secret "openbao-seal" not found` | Put the saved key in `output/credentials/openbao-seal.key` and run `make bao-init`, which recreates only the Secret |
+| Log `failed to decrypt keys from storage`: the Secret holds another key, as after a foreign snapshot | Delete the Secret, then as above, then each pod |
+| Log `seal migration`: the storage predates the seal key | `make bao-seal-migrate`: before the stanza merges, to create the Secret, and after the sync, with the Shamir shares in `openbao-init.json`. Then store the key and take a new snapshot |
+| `Vault is not initialized`: it never joined Raft | Point it at the leader once, below |
 
 ```bash
 kubectl -n openbao exec openbao-1 -- \
@@ -3562,7 +3561,7 @@ kubectl -n openbao exec openbao-1 -- \
    ```bash
    for p in openbao-0 openbao-1 openbao-2; do echo "$p: $(kubectl -n openbao exec $p -c openbao -- bao status | grep -E '^(Sealed|HA Mode)' | tr -s ' ' | paste -sd ' ' -)"; done
    ```
-3. Each standby in turn: delete the pod, wait for Ready, unseal it with `make bao-unseal`, and check it rejoined as a standby.
+3. Each standby in turn: delete the pod, wait for Ready, and check it rejoined unsealed as a standby.
 
    ```bash
    kubectl -n openbao delete pod openbao-0 && kubectl -n openbao wait --for=condition=Ready pod/openbao-0 --timeout=5m
@@ -3576,7 +3575,7 @@ kubectl -n openbao exec openbao-1 -- \
 
 ### Generating a root token
 
-For what the operator policy does not cover — a policy, an auth method, a snapshot restore, or the operator login itself broken. Needs the operator login and a threshold of unseal shares; each step runs in the pod.
+For what the operator policy does not cover — a policy, an auth method, a snapshot restore, or the operator login itself broken. Needs the operator login and a threshold of recovery shares; each step runs in the pod.
 
 1. Log in as the operator; it prompts for the password from `openbao-operator.json`.
 
@@ -3607,13 +3606,13 @@ For what the operator policy does not cover — a policy, an auth method, a snap
    kubectl -n openbao exec openbao-0 -- sh -c 'rm -f "$HOME/.bao-token"'
    ```
 
-With the operator login gone too, no token can start an attempt: set `disable_unauthed_generate_root_endpoints = false` in the listener stanza in `application.yaml`, restart and unseal the pods, and drive the deprecated `sys/generate-root/*` API with the shares; revert the setting afterwards.
+With the operator login gone too, no token can start an attempt: set `disable_unauthed_generate_root_endpoints = false` in the listener stanza in `application.yaml`, restart the pods, and drive the deprecated `sys/generate-root/*` API with the shares; revert the setting afterwards.
 
 To recreate the operator login with that root token, put it as `root_token` into a copy of `openbao-init.json`, move `openbao-operator.json` aside, and run `make bao-rotate-root`, which writes a new password and revokes the token.
 
 ### Backups
 
-A CronJob saves a Raft snapshot nightly; it, the snapshot by hand and the restore are in [Backups & Recovery](<https://homelab.wlkr.ch/operations/backups/index.md#openbao>). A snapshot is encrypted with a key that exists only in the unseal shares, so it is exactly as recoverable as your key custody.
+A CronJob saves a Raft snapshot nightly; it, the snapshot by hand and the restore are in [Backups & Recovery](<https://homelab.wlkr.ch/operations/backups/index.md#openbao>); a snapshot opens only with the [seal key](<#seal-key>).
 
 # Rook-Ceph
 
@@ -4150,7 +4149,7 @@ Work down until the node answers. An agent that cannot reach the API server hear
    until kubectl label node --all host-firewall.wlkr.ch/exempt=true; do sleep 2; done
    ```
 5. Still nothing: at the node's console, add `flatcar.autologin` to the boot entry in the GRUB menu, since `core` has no password, then run the inner command of step 2. Failing that, [rebuild the node](<https://homelab.wlkr.ch/operations/nodes/index.md#rebuilding-or-repartitioning-a-node>).
-6. Then [unseal OpenBao](<https://homelab.wlkr.ch/operations/nodes/index.md#after-any-node-reboot-unseal-openbao>) and revert in Git: the policy first; the switch only if the firewall itself is the fault, since that revert rolls every agent again.
+6. Then revert in Git: the policy first; the switch only if the firewall itself is the fault, since that revert rolls every agent again.
 
 # Security Profiles Operator
 
@@ -4723,7 +4722,7 @@ Other dated logs: network-policy audits [2026-09-27](<https://homelab.wlkr.ch/op
 | `kubectl get certificate -A` | Every certificate `READY=True` |
 | `ssh core@<control plane> sudo kubeadm certs check-expiration` | More than thirty days left on every line; less and the [yearly renewal](<https://homelab.wlkr.ch/operations/upgrades/index.md#control-plane-certificates>) is due |
 | `kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph status` | `HEALTH_OK`, and an OSD count matching your node count |
-| `bao status` on [every OpenBao pod](<https://homelab.wlkr.ch/platform/openbao/index.md#health-check>), each seals on its own | `Sealed: false`; the one failure that looks like health, so run it after anything restarted |
+| `bao status` on [every OpenBao pod](<https://homelab.wlkr.ch/platform/openbao/index.md#health-check>), each seals on its own | `Sealed: false`; the one failure that looks like health |
 
 The Rook toolbox pod is enabled, so `ceph status`, `ceph osd tree` and `ceph health detail` need nothing installed. Ceph metrics are scraped and Ceph's own alerting rules are loaded, so a degraded pool reaches Prometheus without anyone running `ceph status`; run it anyway, because it is the fastest way to see *why* — see [Rook-Ceph → Monitoring](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#monitoring>).
 
@@ -4739,7 +4738,7 @@ The Rook toolbox pod is enabled, so `ceph status`, `ceph osd tree` and `ceph hea
 | Grafana dashboards | Nightly | Its PVC is covered by the above |
 | etcd (raw) | Nightly | [CronJob](<#etcd>) straight to the NAS |
 | OpenBao secrets | Nightly | [Raft snapshot CronJob](<#openbao>) straight to the NAS |
-| OpenBao unseal keys | Manual, off-cluster | Written once to `output/credentials/openbao-init.json` by `make bao-init` |
+| OpenBao seal key | Manual, off-cluster | Written once to `output/credentials/openbao-seal.key` by `make bao-init` |
 | Prometheus metrics | **No** | Its PVC carries `velero.io/exclude-from-backup`; metrics live for the `retention` in `payload/platform/monitoring/application.yaml`, then are gone |
 | Trivy reports and vulnerability database | **No** | `trivy-system` is excluded; the operator rescans and the server downloads the database again |
 | Everything in `payload/` | Yes | It is in Git |
@@ -4783,7 +4782,7 @@ Nothing backs up the deployment host's `output/` either:
 | File | Holds | If lost |
 | --- | --- | --- |
 | `kubeconfig` | Admin credential | `make kubeconfig` |
-| `credentials/openbao-init.json` | Unseal key shares | Gone, hence the [password manager](<https://homelab.wlkr.ch/platform/openbao/index.md#bootstrap>) |
+| `credentials/openbao-seal.key`, `openbao-init.json` | OpenBao seal key, recovery shares | Gone, hence the [password manager](<https://homelab.wlkr.ch/platform/openbao/index.md#bootstrap>) |
 | `credentials/openbao-operator.json` | OpenBao operator login | Recreate with a [root token](<https://homelab.wlkr.ch/platform/openbao/index.md#generating-a-root-token>) |
 | `credentials/encryption_key` | etcd's Secret encryption key | Base64-encoded in every control plane's `/etc/kubernetes/enc/encryption-config.yaml`; restore it before `make config` renders a new one, or [rotate](<https://homelab.wlkr.ch/operations/encryption-key-rotation/index.md>) |
 | `credentials/kubeadm_token_*`, `credentials/certificate_key` | Join credentials | `make config` generates and installs new ones |
@@ -4877,7 +4876,7 @@ kubectl -n openbao exec -it openbao-0 -- bao operator raft snapshot save /tmp/sn
 kubectl -n openbao cp openbao-0:/tmp/snapshot.bao ./openbao-snapshot.bao
 ```
 
-The snapshot holds all KV data plus policies, roles and mounts. It does **not** hold the unseal keys and is useless without them — see [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md>).
+The snapshot holds all KV data plus policies, roles and mounts. It does **not** hold the seal key and is useless without it — see [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md#seal-key>).
 
 ## Off-cluster copy
 
@@ -4915,7 +4914,7 @@ The snapshot Jobs use `payload/platform/backup/nas-upload.yaml` for retention. F
 4. Trigger both snapshot Jobs. Match independent downloads and each bucket's `.zfs/snapshot/<snapshot>/s3data/<key>` against the upload logs' SHA-256. Check `etcdutl snapshot status` and OpenBao's `SHA256SUMS`.
 5. Rehearse both restores and monitor seven nightly runs. On failure, revert the writer change; retain Ceph users and snapshots.
 
-   For Shamir, use `aws` and Apple `container` on an encrypted Mac. Enter S3 credentials, then original shares at the isolated server's hidden prompts. Restarting reloads the restored threshold.
+   For OpenBao, use `aws` and Apple `container` on an encrypted Mac. Enter S3 credentials, then the seal key at the isolated server's hidden prompt. Restarting proves the key alone opens the restored storage.
 
    ```bash
    uv run scripts/rehearse-openbao.py <object-name> <upload-sha256>
@@ -5002,7 +5001,7 @@ Use [point-in-time restore](<https://homelab.wlkr.ch/platform/cloudnative-pg/ind
 
 ### OpenBao snapshot restore
 
-Needs an initialised, unsealed cluster and a root token from [Generating a root token](<https://homelab.wlkr.ch/platform/openbao/index.md#generating-a-root-token>). `-force` lets a snapshot from a *different* cluster (a fresh `bao operator init`) load; afterwards its keys and operator login apply, not the new cluster's.
+Needs an initialised cluster and a root token from [Generating a root token](<https://homelab.wlkr.ch/platform/openbao/index.md#generating-a-root-token>). `-force` lets a snapshot from a *different* cluster (a fresh `bao operator init`) load; afterwards its recovery shares and operator login apply, not the new cluster's. It opens only with the seal key it was taken under.
 
 1. Copy the snapshot in.
 
@@ -5015,13 +5014,12 @@ Needs an initialised, unsealed cluster and a root token from [Generating a root 
    kubectl -n openbao exec -it openbao-0 -- \
      env BAO_TOKEN=<root-token> bao operator raft snapshot restore -force /tmp/snapshot.bao
    ```
-3. Unseal every replica with the snapshot's key shares and confirm. The script reads `output/credentials/openbao-init.json`, which now holds the new cluster's keys, so point it at the old file with `KEYFILE`.
+3. Confirm it stayed unsealed; sealed, the Secret holds [another key](<https://homelab.wlkr.ch/platform/openbao/index.md#a-sealed-replica>).
 
    ```bash
-   KEYFILE=<old openbao-init.json> make bao-unseal
    kubectl -n openbao exec openbao-0 -- bao status   # Sealed: false
    ```
-4. Put the old key and operator files in place of the new ones, which unseal nothing any more; every later `make bao-*` reads them.
+4. Put the old share and operator files in place of the new ones, which authorise nothing any more; every later `make bao-*` reads them.
 
    ```bash
    mv <old openbao-init.json> output/credentials/openbao-init.json
@@ -5073,8 +5071,8 @@ Every etcd member restores from the same snapshot, then all three static pods co
 
 ### Rebuild from scratch
 
-1. Have Git, the OpenBao unseal keys and operator login, the latest Raft snapshot and independent [NAS access](<#nas-buckets>). An etcd snapshot saves reissuing certificates.
-2. Move the old `openbao-init.json` and `openbao-operator.json` out of `output/credentials/`: `make bao-init` refuses while either exists, because keys from another cluster unseal nothing.
+1. Have Git, the OpenBao seal key, recovery shares and operator login, the latest Raft snapshot and independent [NAS access](<#nas-buckets>). An etcd snapshot saves reissuing certificates.
+2. Put the old `openbao-seal.key` into `output/credentials/`, the key the snapshot needs, and move the old `openbao-init.json` and `openbao-operator.json` out: `make bao-init` refuses while either exists.
 3. Provision the cluster per the [Quickstart](<https://homelab.wlkr.ch/quickstart/index.md>) from step 1.
 4. When every `ExternalSecret` is Degraded, `make bao-init`, then either restore the OpenBao snapshot as above, which puts the old files back, or re-enter the typed secrets with `make bao-secrets` and let the `PushSecret`s generate the rest anew — which loses whatever was encrypted with the old keys, Velero's volume backups among them.
 5. Verify `nas` is Available and the original [repository password](<https://homelab.wlkr.ch/platform/velero/index.md#repository-password>) recovered. Wait for Velero to discover backups, then [restore](<#velero-restore>).
@@ -5387,20 +5385,11 @@ Everything you do to one machine, and the cluster's way back after a power loss.
    ```
 
    Done when the node is `Ready` without `SchedulingDisabled`. Never cordoned: [check Kured's gate](<https://homelab.wlkr.ch/platform/kured/index.md#health-check>) instead of rebooting by hand. A drain failing on a `<name>-db-<n>` pod's disruption budget is a CloudNativePG cluster with its budget still on — see [the contract](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#the-contract>).
-3. **Unseal OpenBao** if the node hosted a replica (below).
+3. If the node hosted an OpenBao replica, confirm it [unsealed itself](<https://homelab.wlkr.ch/platform/openbao/index.md#a-sealed-replica>).
 
-## After any node reboot: unseal OpenBao
-
-OpenBao comes back sealed, looks healthy while sealed, and nothing unseals it for you — see [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md>) for what that costs.
-
-```bash
-make bao-unseal                      # idempotent: unseals whatever is sealed
-for pod in openbao-0 openbao-1 openbao-2; do
-  kubectl -n openbao exec "$pod" -- bao status | grep Sealed   # false
-done
-```
-
-With `openbao-init.json` moved to a password manager, unseal [by hand](<https://homelab.wlkr.ch/platform/openbao/index.md#unsealing-after-a-restart>).
+   ```bash
+   kubectl -n openbao get pods -L openbao-sealed    # false on every row
+   ```
 
 ## After a power loss
 
@@ -5422,10 +5411,10 @@ The nodes boot network-first, so the PXE menus decide every boot.
    ```bash
    kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph status
    ```
-4. [Unseal OpenBao](<#after-any-node-reboot-unseal-openbao>), every replica.
+4. Confirm every OpenBao replica [unsealed itself](<https://homelab.wlkr.ch/platform/openbao/index.md#a-sealed-replica>).
 
    ```bash
-   make bao-unseal
+   kubectl -n openbao get pods -L openbao-sealed    # false on every row
    ```
 5. Wait for every Application to be `Synced` and `Healthy`; failed syncs [retry](<https://homelab.wlkr.ch/architecture/gitops/index.md#sync-policy>).
 
@@ -5524,7 +5513,6 @@ The disk layout is applied by Ignition at install only; [reprovisioning](<#repro
 6. Network-boot the node. The installer wipes the disk, runs `flatcar-install`, and reboots into the installed system, which then runs `kubeadm`.
 7. Leave the boot server up until the node is `Ready` (the sysext images are fetched from it on that first boot), then stop it.
 8. Wait for `ceph status` to report `HEALTH_OK` before the next node: the OSD is new and backfills from the other two copies, and [`make storage-check`](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#is-storage-ready>) proves it took the disk.
-9. [Unseal OpenBao](<#after-any-node-reboot-unseal-openbao>) if a replica moved.
 
 # Triage 2026-09-20
 
@@ -5685,7 +5673,7 @@ Every critical and high finding on a running image, from `kubectl get vulnerabil
 
 | Symptom | First check |
 | --- | --- |
-| Secrets missing, certificates not renewing | OpenBao sealed: `bao status` on [every pod](<https://homelab.wlkr.ch/platform/openbao/index.md#health-check>); if so, [unseal](<https://homelab.wlkr.ch/platform/openbao/index.md#unsealing-after-a-restart>) |
+| Secrets missing, certificates not renewing | OpenBao sealed: `bao status` on [every pod](<https://homelab.wlkr.ch/platform/openbao/index.md#health-check>); if so, [why](<https://homelab.wlkr.ch/platform/openbao/index.md#a-sealed-replica>) |
 | An Application is Degraded, OutOfSync or stuck Progressing | `argocd app get <app>` ([login](<https://homelab.wlkr.ch/platform/argocd/index.md#cli-access>)), or `kubectl -n argocd get application <app> -o yaml` with Authentik down; a failed sync [retries itself](<https://homelab.wlkr.ch/architecture/gitops/index.md#sync-policy>), then needs `argocd app sync <app>` |
 | Cannot log in anywhere | [When Authentik is down](<https://homelab.wlkr.ch/platform/authentik/index.md#when-authentik-is-down>) |
 | `kubectl` times out, API unreachable | `kubectl --server https://<control plane>:6443`, then [who holds the VIP](<https://homelab.wlkr.ch/operations/control-plane-vip/index.md#verifying>) |
@@ -6252,8 +6240,8 @@ Every target in the `Makefile`, and the page that explains it. The ones that tou
 | `install-argo` | The argo-cd chart, at the pinned version | [Quickstart](<https://homelab.wlkr.ch/quickstart/index.md#setup>) |
 | `bootstrap-apps` | The AppProjects and the `argocd` Application; ArgoCD owns everything after | [Quickstart](<https://homelab.wlkr.ch/quickstart/index.md#setup>) |
 | `storage-check` | Walks the Rook chain and binds a test PVC | [Is storage ready?](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#is-storage-ready>) |
-| `bao-init` | Initialises, unseals and configures OpenBao once | [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md#bootstrap>) |
-| `bao-unseal` | Unseals every sealed replica from the key file (`KEYFILE=<file>` picks another) | [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md#unsealing-after-a-restart>) |
+| `bao-init` | Creates the seal key, initialises and configures OpenBao once | [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md#bootstrap>) |
+| `bao-seal-migrate` | Moves a Shamir-sealed cluster to the static seal | [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md#a-sealed-replica>) |
 | `bao-policies` | Rewrites ESO's policies and Kubernetes auth roles | [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md#kubernetes-auth>) |
 | `bao-secrets` | Prompts for the typed secrets and writes them | [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md#bootstrap>) |
 | `bao-rotate-root` | Replaces a kept root token with the operator login | [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md#operator-credential>) |

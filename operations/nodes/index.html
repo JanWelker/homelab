@@ -1887,17 +1887,6 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#after-any-node-reboot-unseal-openbao" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        After any node reboot: unseal OpenBao
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#after-a-power-loss" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2600,17 +2589,6 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#after-any-node-reboot-unseal-openbao" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        After any node reboot: unseal OpenBao
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#after-a-power-loss" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2842,19 +2820,12 @@ budget is a CloudNativePG cluster with its budget still on — see
 <a href="../../platform/cloudnative-pg/#the-contract">the contract</a>.</p>
 </li>
 <li>
-<p><strong>Unseal OpenBao</strong> if the node hosted a replica (below).</p>
+<p>If the node hosted an OpenBao replica, confirm it
+   <a href="../../platform/openbao/#a-sealed-replica">unsealed itself</a>.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span>get<span class="w"> </span>pods<span class="w"> </span>-L<span class="w"> </span>openbao-sealed<span class="w">    </span><span class="c1"># false on every row</span>
+</span></code></pre></div>
 </li>
 </ol>
-<h2 id="after-any-node-reboot-unseal-openbao">After any node reboot: unseal OpenBao<a class="headerlink" href="#after-any-node-reboot-unseal-openbao" title="Permanent link">&para;</a></h2>
-<p>OpenBao comes back sealed, looks healthy while sealed, and nothing unseals
-it for you — see <a href="../../platform/openbao/">OpenBao</a> for what that costs.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>make<span class="w"> </span>bao-unseal<span class="w">                      </span><span class="c1"># idempotent: unseals whatever is sealed</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="k">for</span><span class="w"> </span>pod<span class="w"> </span><span class="k">in</span><span class="w"> </span>openbao-0<span class="w"> </span>openbao-1<span class="w"> </span>openbao-2<span class="p">;</span><span class="w"> </span><span class="k">do</span>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">  </span>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span><span class="s2">"</span><span class="nv">$pod</span><span class="s2">"</span><span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>status<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>Sealed<span class="w">   </span><span class="c1"># false</span>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="k">done</span>
-</span></code></pre></div>
-<p>With <code>openbao-init.json</code> moved to a password manager, unseal
-<a href="../../platform/openbao/#unsealing-after-a-restart">by hand</a>.</p>
 <h2 id="after-a-power-loss">After a power loss<a class="headerlink" href="#after-a-power-loss" title="Permanent link">&para;</a></h2>
 <p>The nodes boot network-first, so the PXE menus decide every boot.</p>
 <ol>
@@ -2876,8 +2847,8 @@ it for you — see <a href="../../platform/openbao/">OpenBao</a> for what that c
 </span></code></pre></div>
 </li>
 <li>
-<p><a href="#after-any-node-reboot-unseal-openbao">Unseal OpenBao</a>, every replica.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>make<span class="w"> </span>bao-unseal
+<p>Confirm every OpenBao replica <a href="../../platform/openbao/#a-sealed-replica">unsealed itself</a>.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span>get<span class="w"> </span>pods<span class="w"> </span>-L<span class="w"> </span>openbao-sealed<span class="w">    </span><span class="c1"># false on every row</span>
 </span></code></pre></div>
 </li>
 <li>
@@ -3029,8 +3000,6 @@ the space.</p>
    OSD is new and backfills from the other two copies, and
    <a href="../../platform/rook-ceph/#is-storage-ready"><code>make storage-check</code></a> proves
    it took the disk.</li>
-<li><a href="#after-any-node-reboot-unseal-openbao">Unseal OpenBao</a> if a replica
-   moved.</li>
 </ol>
 
 

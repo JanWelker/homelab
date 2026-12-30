@@ -42,7 +42,7 @@ The cost: Ceph is the heaviest component in the cluster, wants at least three no
 
 Sealed-secrets and SOPS keep encrypted material in Git, so rotation is a commit and revocation is impossible after the fact — the ciphertext is in every clone, forever. OpenBao keeps secrets out of the repository and hands them to workloads as ordinary `Secret` objects through the External Secrets Operator.
 
-The cost is a manual unseal after every restart, taken deliberately over an auto-unseal dependency outside the house — see [Unsealing after a restart](<https://homelab.wlkr.ch/platform/openbao/index.md#unsealing-after-a-restart>).
+The cost is a [seal key](<https://homelab.wlkr.ch/platform/openbao/index.md#seal-key>) in the cluster: a KMS is a dependency outside the house, Shamir an operator at every restart.
 
 ## ArgoCD with an ApplicationSet, not Flux
 

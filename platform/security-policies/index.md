@@ -282,4 +282,4 @@ Work down until the node answers. An agent that cannot reach the API server hear
    until kubectl label node --all host-firewall.wlkr.ch/exempt=true; do sleep 2; done
    ```
 5. Still nothing: at the node's console, add `flatcar.autologin` to the boot entry in the GRUB menu, since `core` has no password, then run the inner command of step 2. Failing that, [rebuild the node](<https://homelab.wlkr.ch/operations/nodes/index.md#rebuilding-or-repartitioning-a-node>).
-6. Then [unseal OpenBao](<https://homelab.wlkr.ch/operations/nodes/index.md#after-any-node-reboot-unseal-openbao>) and revert in Git: the policy first; the switch only if the firewall itself is the fault, since that revert rolls every agent again.
+6. Then revert in Git: the policy first; the switch only if the firewall itself is the fault, since that revert rolls every agent again.

@@ -2891,7 +2891,7 @@ its reboot and cordon state are resolved and the cluster has recovered.</p>
 <code>time() - timestamp(kured:maintenance_ready)</code> for the proof's age.
 A missing check means inspect scrape targets and the rule group, not assume
 health. A missing readiness sample with green checks means the recovery
-window is incomplete. For OpenBao, <a href="../../operations/nodes/#after-any-node-reboot-unseal-openbao">unseal after reboot</a>;
+window is incomplete. For OpenBao, <a href="../openbao/#a-sealed-replica">a sealed replica</a>;
 for storage, check <code>ceph status</code>; for etcd, check every endpoint's health.</p>
 <p>Pause reboots during the gate rollout. Verify the DaemonSet has rolled
 and the rules are evaluating. Port-forward a new Kured pod on <code>9091</code> and

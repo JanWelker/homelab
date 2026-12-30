@@ -3024,10 +3024,9 @@ Kubernetes <code>Secret</code> objects through the
 <a href="../../platform/external-secrets/">External Secrets Operator</a>. Nothing
 sensitive is committed to Git.</p>
 <ul>
-<li>OpenBao is sealed with Shamir and
-  <a href="../../platform/openbao/#unsealing-after-a-restart">unsealed by hand</a>, so the
-  key shares are the root of trust for every other secret: keeping fewer than
-  the threshold loses everything.</li>
+<li>OpenBao unseals itself with a
+  <a href="../../platform/openbao/#seal-key">static key</a> held in a Secret, the root of
+  trust for every other secret: losing it loses everything.</li>
 <li>No root token is kept: <code>make bao-init</code> revokes it once it has created the
   <a href="../../platform/openbao/#operator-credential">operator login</a>, and one is
   generated from the shares when needed. The operator login reads and writes
