@@ -1,4 +1,17 @@
 ---
+# Verify the new bucket before switching the ObjectStore below.
+apiVersion: objectbucket.io/v1alpha1
+kind: ObjectBucketClaim
+metadata:
+  name: db-archive
+  namespace: authentik
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    argocd.argoproj.io/sync-wave: "-3"
+spec:
+  bucketName: authentik-db
+  storageClassName: ceph-bucket
+---
 # WAL and nightly base backups to this database's prefix of offsite; the
 # stanza and every choice in it: docs/platform/cloudnative-pg.md#backups
 apiVersion: ceph.rook.io/v1
