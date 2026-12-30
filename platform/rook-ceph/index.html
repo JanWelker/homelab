@@ -3251,7 +3251,8 @@ overhead than three replicas, safe at <code>failureDomain: host</code> only with
 workers than chunks.</p>
 <h3 id="off-cluster-reader">Off-cluster reader<a class="headerlink" href="#off-cluster-reader" title="Permanent link">&para;</a></h3>
 <p><code>offsite-reader</code> owns <code>offsite</code> even with <a href="../../operations/backups/#off-cluster-copy">Cloud Sync</a>
-disabled. Revoking its sole key jeopardises policy updates.</p>
+disabled. Keep its generated key. Rook can publish empty credentials with
+<code>spec.keys</code>; changing the user alone leaves the claim's Secret stale.</p>
 <table>
 <thead>
 <tr>
@@ -3262,7 +3263,7 @@ disabled. Revoking its sole key jeopardises policy updates.</p>
 <tbody>
 <tr>
 <td><code>CephObjectStoreUser</code> in <code>rook-ceph/offsite-reader.yaml</code></td>
-<td>After rotation verify <code>rook-ceph-object-user-object-store-offsite-reader</code> and the claim's Secret agree, the old key fails, and a policy update succeeds</td>
+<td>Rehearse rotation in isolation. Require matching nonempty user and claim Secrets, old-key rejection and a successful policy change. An unchanged <code>offsite-policy</code> run skips S3</td>
 </tr>
 <tr>
 <td><code>bucketOwner: offsite-reader</code> on <code>backup/offsite-bucket</code></td>
@@ -3279,9 +3280,8 @@ disabled. Revoking its sole key jeopardises policy updates.</p>
 </tbody>
 </table>
 <h3 id="backup-writers">Backup writers<a class="headerlink" href="#backup-writers" title="Permanent link">&para;</a></h3>
-<p>Each Ceph writer has a <code>CephObjectStoreUser</code> beside its job or database
-and a prefix <code>offsite/&lt;user&gt;/</code>. The etcd and OpenBao users remain for
-rollback from the <a href="../../operations/backups/#nas-buckets">NAS buckets</a>.</p>
+<p>Each <code>CephObjectStoreUser</code> writer has a prefix <code>offsite/&lt;user&gt;/</code>.
+Keep the etcd and OpenBao users for <a href="../../operations/backups/#nas-buckets">rollback</a>.</p>
 <table>
 <thead>
 <tr>
@@ -3291,12 +3291,16 @@ rollback from the <a href="../../operations/backups/#nas-buckets">NAS buckets</a
 </thead>
 <tbody>
 <tr>
-<td><code>allowUsersInNamespaces: ["*"]</code> on the store in <code>rook-ceph-cluster/application.yaml</code></td>
-<td>A user may live in any namespace, with <code>spec.clusterNamespace: rook-ceph</code>; Rook writes its keys to the Secret <code>rook-ceph-object-user-object-store-&lt;user&gt;</code> beside it (<code>AccessKey</code>, <code>SecretKey</code>, <code>Endpoint</code>)</td>
+<td><code>allowUsersInNamespaces: ["*"]</code> in <code>rook-ceph-cluster/application.yaml</code></td>
+<td>With <code>spec.clusterNamespace: rook-ceph</code>, Rook writes <code>rook-ceph-object-user-object-store-&lt;user&gt;</code> beside the user (<code>AccessKey</code>, <code>SecretKey</code>, <code>Endpoint</code>)</td>
+</tr>
+<tr>
+<td><code>spec.secretTemplate.labels</code></td>
+<td>Rook labels the owner's and database writers' Secrets <code>velero.io/exclude-from-backup=true</code>. On recovery let Rook reconcile them from the users. The <code>backup</code> namespace is <a href="../../operations/backups/#velero">excluded</a></td>
 </tr>
 <tr>
 <td>Named <code>&lt;namespace&gt;.&lt;purpose&gt;</code></td>
-<td>The S3 user ID is the CR's name, one ID space for the whole cluster, and Rook hands a CR the keys of an existing user with that ID. A namespace name cannot contain a dot, so the prefix before it names exactly one namespace; the <code>object-store-user-scope</code> <a href="../security-policies/#admission-policies">admission policy</a> enforces it outside <code>rook-ceph</code></td>
+<td>Rook gives a CR an existing user's keys if their names match. Namespace names cannot contain dots, so the <a href="../security-policies/#admission-policies">admission policy</a> enforces a unique prefix outside <code>rook-ceph</code></td>
 </tr>
 <tr>
 <td><code>offsite-policy</code> CronJob in <code>backup/offsite-policy.yaml</code></td>

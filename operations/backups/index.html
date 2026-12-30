@@ -3310,8 +3310,7 @@ archiving to Ceph. Losing the site takes both copies.</p>
 <p>Check <code>BackupCronJobStale</code>, <code>CNPGBackupStale</code> and <a href="../../platform/velero/#configuration">Velero alerts</a>.</p>
 <h2 id="velero">Velero<a class="headerlink" href="#velero" title="Permanent link">&para;</a></h2>
 <p><a href="https://velero.io/">Velero</a> backs up Kubernetes objects and volume data
-nightly. Chart values and why each is set are in
-<a href="../../platform/velero/">Velero</a>.</p>
+<a href="../../platform/velero/#configuration">nightly</a>.</p>
 <table>
 <thead>
 <tr>
@@ -3326,7 +3325,7 @@ nightly. Chart values and why each is set are in
 </tr>
 <tr>
 <td>Scope</td>
-<td>Excludes <a href="../../platform/velero/#pitfalls">Velero's namespace</a>, <code>kube-system</code>, <code>trivy-system</code>, events, session Secrets and PVCs labelled <code>velero.io/exclude-from-backup=true</code></td>
+<td>Excludes <a href="../../platform/velero/#pitfalls">Velero's namespace</a>, <code>kube-system</code>, <code>trivy-system</code>, events, session Secrets and objects labelled <code>velero.io/exclude-from-backup=true</code>, including <a href="../../platform/rook-ceph/#backup-writers">Ceph backup keys</a></td>
 </tr>
 <tr>
 <td>Destination</td>
@@ -3479,8 +3478,8 @@ destination as history through the last verified pull.</p>
    next direct uploads. Keep <a href="../../platform/rook-ceph/#backup-writers">Ceph writers and the owner</a>
    for rollback. Keep <code>default</code> writable through <a href="../../platform/velero/#configuration">Velero garbage collection</a>.</li>
 </ol>
-<p>Disabling the task leaves credentials valid. Velero resource archives can
-also contain Rook Secrets. Rotate the owner separately, after testing
+<p>Disabling the task leaves credentials valid. Protect existing Velero
+archives containing Rook Secrets. Rotate the owner separately after testing
 <a href="../../platform/rook-ceph/#off-cluster-reader">claim reconciliation</a>.</p>
 <h3 id="cloud-sync-rollback">Cloud Sync rollback<a class="headerlink" href="#cloud-sync-rollback" title="Permanent link">&para;</a></h3>
 <ol>

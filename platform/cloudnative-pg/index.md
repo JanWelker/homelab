@@ -63,7 +63,7 @@ The [Barman Cloud plugin](<https://cloudnative-pg.io/plugin-barman-cloud/>) inje
 
 ### Backing up a database
 
-Next to the `Cluster`, in the same namespace, with `<db>` the cluster's name. The S3 user writes `offsite/<namespace>.db/` and nothing else; a second database in the namespace gets a user with its own suffix. The sync wave puts the user and the store ahead of the `Cluster` that names them.
+Use `<db>` for the `Cluster` name. Give each database its own user and matching prefix. The sync wave creates the user and store before the `Cluster`. Exclude the [generated key](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#backup-writers>) from Velero.
 
 ```yaml
 ---
@@ -78,6 +78,9 @@ spec:
   store: object-store
   clusterNamespace: rook-ceph
   displayName: <namespace> database backups
+  secretTemplate:
+    labels:
+      velero.io/exclude-from-backup: "true"
 ---
 apiVersion: barmancloud.cnpg.io/v1
 kind: ObjectStore
