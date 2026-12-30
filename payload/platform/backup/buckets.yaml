@@ -1,6 +1,5 @@
 ---
-# TrueNAS still pulls database archives and older Velero backups; see
-# docs/operations/backups.md#off-cluster-copy
+# Keep the owner and policy for database archives and Velero expiry.
 apiVersion: objectbucket.io/v1alpha1
 kind: ObjectBucketClaim
 metadata:
@@ -8,7 +7,7 @@ metadata:
   namespace: backup
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
-    homelab.wlkr.ch/backup-exempt: "It is the backup TrueNAS pulls"
+    homelab.wlkr.ch/backup-exempt: "Local recovery archives; Velero backs up database volumes to TrueNAS"
 spec:
   bucketName: offsite
   storageClassName: ceph-bucket
