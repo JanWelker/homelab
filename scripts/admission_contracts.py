@@ -24,6 +24,9 @@ class Contracts:
         self.problems = []
 
     def request(self, label, args, *, manifest=None, controller=False, expected=None):
+        outcome, policy, value = expected or (None, None, None)
+        if outcome == 'labels':
+            args = [*args, '-o', 'jsonpath={.metadata.labels}']
         result = self.cluster.run(
             args,
             stdin=yaml.safe_dump(manifest) if manifest else None,
@@ -31,25 +34,24 @@ class Contracts:
             service_account=CERT_MANAGER if controller else None,
         )
         passed = result.returncode == 0
-        description = 'admission'
-        if expected:
-            outcome, policy, message = expected
-            description = f'{outcome} from {policy}'
-        if expected and outcome == 'deny':
+        description = f'{outcome} from {policy}' if expected else 'admission'
+        if outcome == 'labels':
+            passed = passed and json.loads(result.stdout or '{}') == value
+        elif outcome == 'deny':
             passed = (
                 result.returncode != 0
                 and f"ValidatingAdmissionPolicy '{policy}'" in result.stderr
-                and f'denied request: {message}' in result.stderr
+                and f'denied request: {value}' in result.stderr
             )
         elif expected:
             prefix = f"Warning: Validation failed for ValidatingAdmissionPolicy '{policy}'"
             warnings = [line for line in result.stderr.splitlines() if line.startswith(prefix)]
             if outcome == 'warn':
-                passed = passed and any(message in line for line in warnings)
+                passed = passed and any(value in line for line in warnings)
             else:
                 passed = passed and not warnings
         if not passed:
-            detail = result.stderr.strip() or 'request was admitted'
+            detail = result.stderr.strip() or (result.stdout if outcome == 'labels' else 'admitted')
             self.problems.append(f'{label}: expected {description}; {detail}')
         print(f'{label}: {"pass" if passed else "fail"}')
         return passed
@@ -297,6 +299,86 @@ def workload_contracts(check):
             )
 
 
+def database_claim_contracts(check, claim):
+    # An exemption cannot grant access to another bucket or overwrite a different Secret.
+    metadata = {**claim['metadata'], 'annotations': {'homelab.wlkr.ch/backup-exempt': 'fixture'}}
+    scope = 'obc-bucket-scope'
+    for label, name, spec in (
+        ('foreign bucket', 'db-archive', {'bucketName': 'offsite'}),
+        ('overlapping namespace', 'db-archive', {'bucketName': f'{NAMESPACE}-other-db'}),
+        ('different class', 'db-archive', {'storageClassName': 'other'}),
+        ('generated name', 'db-archive', {'generateBucketName': NAMESPACE}),
+        ('different claim name', 'other', {}),
+    ):
+        candidate = {
+            **claim,
+            'metadata': {**metadata, 'name': name},
+            'spec': {**claim['spec'], **spec},
+        }
+        check.create(label, candidate, expected=('deny', scope, 'Only db-archive may claim'))
+    check.create(
+        'restore a bound database claim',
+        {**claim, 'spec': {**claim['spec'], 'objectBucketName': f'obc-{NAMESPACE}-db-archive'}},
+    )
+    check.create(
+        'preselected foreign ObjectBucket',
+        {**claim, 'spec': {**claim['spec'], 'objectBucketName': 'obc-other-db-archive'}},
+        expected=('deny', scope, 'A database claim binds only'),
+    )
+
+
+def database_secret_contracts(check):
+    """Only empty fixtures in kind. Return just labels from the API server."""
+    name = 'db-archive'
+    metadata = {'name': name, 'namespace': NAMESPACE}
+    owner = {
+        'apiVersion': 'objectbucket.io/v1alpha1',
+        'kind': 'ObjectBucketClaim',
+        'name': name,
+        'uid': 'fixture',
+    }
+    labels = {'bucket-provisioner': 'rook-ceph.ceph.rook.io-bucket'}
+    exclude = 'velero.io/exclude-from-backup'
+    excluded = ('labels', 'db-archive-secret', {**labels, exclude: 'true'})
+    secret = {'apiVersion': 'v1', 'kind': 'Secret'}
+    generated = {**metadata, 'labels': labels, 'ownerReferences': [owner]}
+    check.create(
+        'generated archive Secret',
+        {**secret, 'metadata': generated},
+        expected=excluded,
+    )
+    check.create(
+        'Loki claim Secret',
+        {
+            **secret,
+            'metadata': {
+                **generated,
+                'name': 'loki-bucket',
+                'ownerReferences': [{**owner, 'name': 'loki-bucket'}],
+            },
+        },
+        expected=('labels', 'db-archive-secret', labels),
+    )
+    check.create(
+        'database application Secret',
+        {**secret, 'metadata': {**metadata, 'name': 'database-app'}},
+        expected=('labels', 'db-archive-secret', {}),
+    )
+    if check.create(
+        'same name without a claim owner',
+        {**secret, 'metadata': metadata},
+        expected=('labels', 'db-archive-secret', {}),
+        persist=True,
+    ):
+        check.patch(
+            'reconciled archive Secret',
+            'secret',
+            {'metadata': {'ownerReferences': [owner], 'labels': {**labels, exclude: 'false'}}},
+            name=name,
+            expected=excluded,
+        )
+
+
 def storage_contracts(check, apps):
     user = resource(
         'ceph.rook.io/v1',
@@ -307,9 +389,11 @@ def storage_contracts(check, apps):
     claim = resource(
         'objectbucket.io/v1alpha1',
         'ObjectBucketClaim',
-        {'generateBucketName': 'contract', 'storageClassName': 'ceph-bucket'},
+        {'bucketName': f'{NAMESPACE}-db', 'storageClassName': 'ceph-bucket'},
+        name='db-archive',
     )
-    claim['metadata']['annotations'] = {'homelab.wlkr.ch/backup-exempt': 'unscheduled CI fixture'}
+    database_claim_contracts(check, claim)
+    database_secret_contracts(check)
     for obj, kind, field, policy, message in [
         (
             user,
@@ -346,12 +430,38 @@ def storage_contracts(check, apps):
                 name=obj['metadata']['name'],
                 expected=('warn', policy, message),
             )
-    # A user-level limit on the real shared claim must not silence its warning.
+    bucket = 'objectbucketclaims.objectbucket.io'
+    check.patch(
+        'provisioner binds the database claim',
+        bucket,
+        {'spec': {'objectBucketName': f'obc-{NAMESPACE}-db-archive'}},
+        name='db-archive',
+    )
+    check.patch(
+        'database claim binding to another ObjectBucket',
+        bucket,
+        {'spec': {'objectBucketName': 'obc-other-db-archive'}},
+        name='db-archive',
+        expected=('deny', 'obc-bucket-scope', 'A database claim binds only'),
+    )
+    check.patch(
+        'database claim adding a bucket policy',
+        bucket,
+        {'spec': {'additionalConfig': {'bucketPolicy': '{}'}}},
+        name='db-archive',
+        expected=('deny', 'obc-bucket-scope', 'A database claim accepts quota settings only.'),
+    )
     offsite = next(
         obj
         for obj in apps['backup']
         if obj['kind'] == 'ObjectBucketClaim' and obj['metadata']['name'] == 'offsite-bucket'
     )
+    check.create(
+        'shared claim without backup exemption',
+        {**offsite, 'metadata': {'namespace': 'backup', 'name': 'offsite-bucket'}},
+        expected=('deny', 'obc-backup-exempt', 'A non-database claim carries'),
+    )
+    # A user-level limit on the real shared claim must not silence its warning.
     config = {**offsite['spec']['additionalConfig'], 'maxSize': '1Gi'}
     check.create(
         'shared offsite claim with an ineffective user quota',

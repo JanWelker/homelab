@@ -86,8 +86,8 @@ Keep the etcd and OpenBao users for [rollback](../operations/backups.md#nas-buck
 | `allowUsersInNamespaces: ["*"]` in `rook-ceph-cluster/application.yaml` | With `spec.clusterNamespace: rook-ceph`, Rook writes `rook-ceph-object-user-object-store-<user>` beside the user (`AccessKey`, `SecretKey`, `Endpoint`) |
 | `spec.secretTemplate.labels` | Rook labels the owner's and database writers' Secrets `velero.io/exclude-from-backup=true`. On recovery let Rook reconcile them from the users. The `backup` namespace is [excluded](../operations/backups.md#velero) |
 | Named `<namespace>.<purpose>` | Rook gives a CR an existing user's keys if their names match. Namespace names cannot contain dots, so the [admission policy](security-policies.md#admission-policies) enforces a unique prefix outside `rook-ceph` |
-| `offsite-policy` CronJob in `backup/offsite-policy.yaml` | Every few minutes, writes the `offsite` claim's `bucketPolicy` from the users that exist: each may list the bucket and do anything under its own prefix. Ceph's bucket policies have no `${aws:username}` variable, so the policy is generated. Argo CD ignores the field, see `backup/application.yaml` |
-| Listing is not per prefix | The S3 clients check the bucket before they touch their prefix, so every writer can list the object names of the others; it can read or change none of them |
+| `offsite-policy` CronJob in `backup/offsite-policy.yaml` | Generates the claim's `bucketPolicy` from existing users because Ceph lacks `${aws:username}`. Argo CD ignores that field (`backup/application.yaml`) |
+| Bucket-wide listing | S3 clients check the bucket first. Writers can list all names but read and change objects only in their own prefix |
 | `offsite-reader` may get every object | An object belongs to the user that wrote it, not to the bucket's owner |
 
 ### Monitoring
@@ -198,24 +198,28 @@ with two replicas sharing one RWO PVC schedules one pod and leaves the other in
 
 ### Requesting a bucket
 
-An `ObjectBucketClaim` provisions a bucket and a same-named ConfigMap
+A database `ObjectBucketClaim` reserves its name for the generated ConfigMap
 (`BUCKET_NAME`, `BUCKET_HOST`, `BUCKET_PORT`) and Secret
-(`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`):
+(`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`). Check both names and the
+bucket are free. The [apps project](argocd.md#projects) cannot submit claims yet.
 
 ```yaml
 apiVersion: objectbucket.io/v1alpha1
 kind: ObjectBucketClaim
 metadata:
-  name: my-app-bucket
+  name: db-archive
   namespace: my-app
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
-  generateBucketName: my-app
+  bucketName: my-app-db
   storageClassName: ceph-bucket
 ```
 
-Claims require `homelab.wlkr.ch/backup-exempt` with a reason (see
-[admission](security-policies.md#admission-policies)); use an
-[`offsite` writer](#backup-writers) for backups.
+The provisioner replaces Secret labels on reconciliation.
+[Admission](security-policies.md#admission-policies) excludes that Secret from
+Velero on creation and update. Keep [existing writers](#backup-writers)
+until their archives expire.
 
 ### Quotas
 

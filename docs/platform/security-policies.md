@@ -201,12 +201,10 @@ until someone adds it.
 
 ### Admission policies
 
-Trivy reports a bad image after it is running; `admission-policies.yaml`
-refuses or records it at admission with built-in `ValidatingAdmissionPolicy`,
-and one `MutatingAdmissionPolicy`, not a policy engine. The image policies
-match Pods, ephemeral containers and every controller producing them, so a bad
-Deployment fails at `kubectl apply`, not in its ReplicaSet. The others close
-what RBAC and the `apps` project cannot express.
+`admission-policies.yaml` uses Kubernetes `ValidatingAdmissionPolicy` and
+`MutatingAdmissionPolicy` for rules RBAC and the `apps` project cannot express.
+Image policies check Pods, ephemeral containers and their controllers so a bad
+Deployment fails at `kubectl apply`.
 
 | Policy | Action | Why |
 | --- | --- | --- |
@@ -218,11 +216,13 @@ what RBAC and the `apps` project cannot express.
 | `authentik-foreign-objects` | `Deny` | Only `authentik` and `security` may apply tracked objects there. The `apps` project excludes `authentik` and allowlists workload kinds |
 | `namespace-name-guard` | `Deny` | Reserve platform namespaces, `kube-*`, `velero` and `claude-<session>` for platform Applications to prevent relabelling and [prefix collisions](openbao.md#kubernetes-auth) |
 | `priority-class-scope` | `Deny` | Outside the platform namespaces a pod takes `batch` or no [priority class](index.md#priority-classes), so a workload cannot have the platform evicted first |
-| `obc-bucket-owner` | `Deny` | Only `backup/offsite-bucket` may set `bucketOwner` on an `ObjectBucketClaim`, and only to `offsite-reader`. Rook hands a claim the keys of the user it names, so any other claim could take over any S3 user, Rook's internal ones included — see [Off-cluster reader](rook-ceph.md#off-cluster-reader) |
+| `obc-bucket-owner` | `Deny` | Only the [shared claim](rook-ceph.md#off-cluster-reader) can name an owner because Rook hands it that user's keys |
+| `obc-bucket-scope` | `Deny` | Outside the shared and Loki claims, [database claims](rook-ceph.md#requesting-a-bucket) must use exactly `<namespace>-db` and may set only quotas. Prefixes overlap between namespaces |
+| `db-archive-secret` | Mutate | Excludes only the database claim's generated Secret from Velero |
 | `object-store-user-scope` | `Deny` | Outside `rook-ceph`, a `CephObjectStoreUser` is named `<namespace>.<purpose>` and carries no admin `capabilities`. Its name is its S3 user ID, so a free choice would hand one namespace another's keys — see [Backup writers](rook-ceph.md#backup-writers) |
 | `cnpg-cluster-backed-up` | `Deny` | A CloudNativePG `Cluster` names the Barman Cloud plugin as its WAL archiver |
 | `cnpg-objectstore-offsite` | `Deny` | A Barman Cloud `ObjectStore` writes to its namespace's `s3://offsite/<namespace>.<purpose>/` prefix |
-| `obc-backup-exempt` | `Deny` | A new `ObjectBucketClaim` says why it needs no backup; nothing copies a bucket off the cluster |
+| `obc-backup-exempt` | `Deny` | Non-database claims explain why they need no backup |
 | `object-store-quota`, `object-bucket-quota` | `Audit`, `Warn` | Validate positive [quotas](rook-ceph.md#quotas) on create and update |
 | `certificate-request-scope` | `Deny` | Only cert-manager creates issuance resources. Its startup check may dry-run `CertificateRequest` creation in `cert-manager`. |
 | `certificate-issuer-scope` | `Deny` | Which namespaces and certificate names may use the existing issuers, see [Issuer scope](cert-manager.md#issuer-scope) |
@@ -236,9 +236,8 @@ each yields to the annotation `homelab.wlkr.ch/backup-exempt` with the reason
 as its value, and none checks an object being deleted, so an operator's
 finalizer removal still goes through.
 
-Most policies ignore evaluation errors. `claude-writer-pod-limits`,
-`controller-pod-limits` and `arc-build-isolation` fail closed within scope;
-`selinuxd-memory-request` prevents preemption.
+`claude-writer-pod-limits`, `controller-pod-limits`, `arc-build-isolation`,
+`obc-bucket-scope`, `db-archive-secret` and `selinuxd-memory-request` fail closed within scope.
 
 ## Usage
 
