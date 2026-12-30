@@ -190,7 +190,7 @@ kubectl -n backup get cronjob offsite-policy    # LAST SCHEDULE within minutes
 
 Both jobs use `payload/platform/backup/nas-upload.yaml` for path-style S3 and retention. A failed size check or listing stops pruning. NAS downtime fails backups; applications keep running.
 
-1. [Configure TrueNAS S3](<https://www.truenas.com/docs/scale/27/shares/s3objectstorage/configurings3objectstorage/>) with a trusted TLS listener matching `payload/platform/backup/nas-credentials.yaml`. Create `backup-etcd` and `backup-openbao` under an encrypted parent **outside the Cloud Sync destination**. Verify recursive ZFS snapshots cover both.
+1. [Configure TrueNAS S3](<https://www.truenas.com/docs/scale/27/shares/s3objectstorage/configurings3objectstorage/>) with a trusted TLS listener matching `payload/platform/backup/nas-credentials.yaml`. Under **Shares → Object Storage (S3) Buckets → Add**, create `backup-etcd` and `backup-openbao` with **New Dataset** under an encrypted parent **outside the Cloud Sync destination**. Existing datasets are served read-only. Verify both rows are enabled and recursive ZFS snapshots cover their datasets.
 2. Give each bucket a dedicated owner and key without **Manage Buckets**. Keep recovery access independent of OpenBao. Run `make bao-policies`, then `make bao-secrets` on the deployment host.
 3. Test both upload paths before switching writers. Each Job checks bucket isolation, uploads temporary multipart data, verifies the download and deletes its test object. Require both Jobs to complete.
 
