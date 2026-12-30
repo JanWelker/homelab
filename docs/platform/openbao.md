@@ -94,12 +94,12 @@ a `bao kv put` replaces the whole path.
 | `shot-bridge/accounts` | `lm-username`, `lm-password`, `apns-key-id`, `apns-key-p8` | The Shot Timer bridge's La Marzocco login and APNs key — [Shot Timer bridge](https://homelab-apps.wlkr.ch/shot-bridge/#secrets); the APNs keys are empty until the key is created |
 | `arc-runners/github-app` | `app-id`, `installation-id`, `private-key` | The GitHub App the Actions runners register with — [GitHub runners](github-runners.md#github-app); empty until the app is created |
 | `claude-<session>/github` | `token` | One agent session's GitHub PAT, for any session name: `make claude-session-pat SESSION=<session>` stores it, adding `DELETE=1` removes the path. Not part of `make bao-secrets`; write it before the session's first sync. Empty until typed in |
-| `backup/nas-etcd`, `backup/nas-openbao` | `access-key-id`, `secret-access-key` | [NAS buckets](../operations/backups.md#nas-buckets) |
+| `backup/nas-etcd`, `backup/nas-openbao`, `backup/nas-velero` | `access-key-id`, `secret-access-key` | [NAS buckets](../operations/backups.md#nas-buckets) |
 | `velero/repository` (generated) | `password` | Velero, as the kopia password of every backup repository — [Repository password](velero.md#repository-password); changing it orphans every volume backup |
 | `<app>/oidc` | Only the client ID or secret shared with Authentik | Publish before granting read access in `scripts/lib/bao-platform.hcl` |
 | `dependency-track/sbom-upload` | `api-key` | The SBOM upload job, [Dependency-Track](https://homelab-apps.wlkr.ch/dependency-track/#secrets); written even when empty, so the job fails on its own rather than stalling the sync |
 
-The two `route53` leaves are separate IAM users on purpose: cert-manager's
+The `route53` leaves use separate IAM users: cert-manager's
 [policy](cert-manager.md#configuration) allows only `_acme-challenge` TXT
 records, while a stolen external-dns key can repoint hostnames.
 

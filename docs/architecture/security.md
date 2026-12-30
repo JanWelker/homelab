@@ -106,9 +106,9 @@ sensitive is committed to Git.
 - A Kubernetes `Secret` is base64, not encryption. Anyone with `get secrets` in
   a namespace can read what ESO materialised there. Encryption at rest protects
   the bytes in etcd, not the API.
-- Velero's resource backups hold every `Secret` as plain JSON under the `offsite`
-  bucket's `backup.velero/` prefix, so its keys and RGW bypass encryption at rest; only the volume data
-  is encrypted — see [Velero](../platform/velero.md#repository-password).
+- Velero archives included `Secret` objects as plain JSON. Protect both storage
+  locations and their keys like etcd; [Kopia](../platform/velero.md#repository-password)
+  encrypts only volume data.
 
 ### Encryption at rest
 

@@ -18,6 +18,7 @@
 #   BGP_PASSWORD                                    the TCP MD5 password of the BGP session, also set on the router
 #   NAS_ETCD_KEY_ID / NAS_ETCD_SECRET_KEY           the NAS's S3 key for the backup-etcd bucket
 #   NAS_OPENBAO_KEY_ID / NAS_OPENBAO_SECRET_KEY     the NAS's S3 key for the backup-openbao bucket
+#   NAS_VELERO_KEY_ID / NAS_VELERO_SECRET_KEY       the NAS's S3 key for the backup-velero bucket
 #
 # These are optional, because what issues them runs on the cluster or
 # outside it and need not exist yet. Enter writes the path with an empty value
@@ -173,6 +174,7 @@ decide WRITE_ARC          arc-runners/github-app
 decide WRITE_BGP          cilium/bgp
 decide WRITE_NAS_ETCD     backup/nas-etcd
 decide WRITE_NAS_OPENBAO  backup/nas-openbao
+decide WRITE_NAS_VELERO   backup/nas-velero
 echo
 
 if [ "$WRITE_CERT_MANAGER" = "0" ] && [ "$WRITE_EXTERNAL_DNS" = "0" ] \
@@ -180,7 +182,8 @@ if [ "$WRITE_CERT_MANAGER" = "0" ] && [ "$WRITE_EXTERNAL_DNS" = "0" ] \
   && [ "$WRITE_SBOM_UPLOAD" = "0" ] && [ "$WRITE_CLAUDE_ARGOCD" = "0" ] \
   && [ "$WRITE_SHOT_BRIDGE" = "0" ] \
   && [ "$WRITE_ARC" = "0" ] && [ "$WRITE_BGP" = "0" ] \
-  && [ "$WRITE_NAS_ETCD" = "0" ] && [ "$WRITE_NAS_OPENBAO" = "0" ]; then
+  && [ "$WRITE_NAS_ETCD" = "0" ] && [ "$WRITE_NAS_OPENBAO" = "0" ] \
+  && [ "$WRITE_NAS_VELERO" = "0" ]; then
   echo "Nothing to write -- every path exists and none was chosen for overwrite."
   exit 0
 fi
@@ -289,19 +292,22 @@ if [ "$WRITE_ARC" = "1" ]; then
     exit 1
   fi
 fi
-if [ "$WRITE_NAS_ETCD" = "1" ]; then
-  prompt_secret NAS_ETCD_KEY_ID          "NAS S3 access key ID for backup-etcd"
-  prompt_secret NAS_ETCD_SECRET_KEY      "  ...and its secret access key"
-fi
-if [ "$WRITE_NAS_OPENBAO" = "1" ]; then
-  prompt_secret NAS_OPENBAO_KEY_ID       "NAS S3 access key ID for backup-openbao"
-  prompt_secret NAS_OPENBAO_SECRET_KEY   "  ...and its secret access key"
-fi
-if [ "$WRITE_NAS_ETCD" = "1" ] && [ "$WRITE_NAS_OPENBAO" = "1" ] &&
-  [ "$NAS_ETCD_KEY_ID" = "$NAS_OPENBAO_KEY_ID" ]; then
-  echo "ERROR: each NAS bucket needs its own access key." >&2
-  exit 1
-fi
+nas_ids=()
+prompt_nas() {
+  local id="NAS_${1}_KEY_ID" prior
+  prompt_secret "$id" "NAS S3 access key ID for backup-$2"
+  for prior in "${nas_ids[@]:-}"; do
+    if [ "$prior" = "${!id}" ]; then
+      echo "ERROR: each NAS bucket needs its own access key." >&2
+      exit 1
+    fi
+  done
+  nas_ids+=("${!id}")
+  prompt_secret "NAS_${1}_SECRET_KEY" "  ...and its secret access key"
+}
+if [ "$WRITE_NAS_ETCD" = "1" ]; then prompt_nas ETCD etcd; fi
+if [ "$WRITE_NAS_OPENBAO" = "1" ]; then prompt_nas OPENBAO openbao; fi
+if [ "$WRITE_NAS_VELERO" = "1" ]; then prompt_nas VELERO velero; fi
 echo
 
 # --- Write -----------------------------------------------------------------
@@ -395,6 +401,11 @@ if [ "$WRITE_NAS_OPENBAO" = "1" ]; then
   put backup/nas-openbao \
     "access-key-id=${NAS_OPENBAO_KEY_ID}" \
     "secret-access-key=${NAS_OPENBAO_SECRET_KEY}"
+fi
+if [ "$WRITE_NAS_VELERO" = "1" ]; then
+  put backup/nas-velero \
+    "access-key-id=${NAS_VELERO_KEY_ID}" \
+    "secret-access-key=${NAS_VELERO_SECRET_KEY}"
 fi
 
 cat <<'EOF'

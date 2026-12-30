@@ -1,4 +1,4 @@
-"""Render disposable Jobs for the two NAS upload paths, without taking snapshots.
+"""Render disposable Jobs for the NAS upload paths, without taking snapshots.
 
 The operator runs these from the deployment host; see docs/operations/backups.md#nas-buckets.
 """
@@ -9,9 +9,14 @@ from pathlib import Path
 import yaml
 
 BACKUP = Path(__file__).resolve().parents[1] / 'payload/platform/backup'
+WRITERS = ('etcd', 'openbao', 'velero')
 PROBE = r"""
 set -eu
-: "${AWS_ACCESS_KEY_ID:?missing key ID}" "${AWS_SECRET_ACCESS_KEY:?missing secret}"
+if [ -n "${AWS_SHARED_CREDENTIALS_FILE:-}" ]; then
+    test -s "$AWS_SHARED_CREDENTIALS_FILE"
+else
+    : "${AWS_ACCESS_KEY_ID:?missing key ID}" "${AWS_SECRET_ACCESS_KEY:?missing secret}"
+fi
 case "$S3_ENDPOINT" in https://*) ;; *) echo "Expected HTTPS" >&2; exit 1 ;; esac
 export AWS_CONFIG_FILE=/tmp/aws-config
 printf '[default]\ns3 =\n    addressing_style = path\n    multipart_threshold = 8MB\n' \
@@ -19,15 +24,17 @@ printf '[default]\ns3 =\n    addressing_style = path\n    multipart_threshold = 
 s3() { aws --endpoint-url "$S3_ENDPOINT" "$@"; }
 
 s3 s3api head-bucket --bucket "$BUCKET" >/dev/null
-if s3 s3api list-objects-v2 --bucket "$OTHER" --max-keys 1 --no-paginate \
-    >/dev/null 2>/tmp/denial; then
-    echo "Unexpected list access to $OTHER" >&2
-    exit 1
-fi
-grep -Eq '[(](AccessDenied|403|Forbidden)[)]' /tmp/denial || {
-    echo "Could not confirm denial for $OTHER" >&2
-    exit 1
-}
+for other in $OTHERS; do
+    if s3 s3api list-objects-v2 --bucket "$other" --max-keys 1 --no-paginate \
+        >/dev/null 2>/tmp/denial; then
+        echo "Unexpected list access to $other" >&2
+        exit 1
+    fi
+    grep -Eq '[(](AccessDenied|403|Forbidden)[)]' /tmp/denial || {
+        echo "Could not confirm denial for $other" >&2
+        exit 1
+    }
+done
 
 key="preflight/$POD_UID"
 uri="s3://$BUCKET/$key"
@@ -52,8 +59,9 @@ echo "$BUCKET: multipart round trip, listing, deletion and isolation passed"
 """
 
 
-def probe(source, other, cronjob):
+def probe(source):
     """Reuse the pinned uploader and network placement, never host mounts or API tokens."""
+    cronjob = 'etcd-backup' if source == 'etcd' else 'openbao-snapshot'
     docs = yaml.safe_load_all((BACKUP / f'{cronjob}.yaml').read_text())
     cron = next(obj for obj in docs if obj['kind'] == 'CronJob')
     template = cron['spec']['jobTemplate']['spec']['template']
@@ -65,12 +73,12 @@ def probe(source, other, cronjob):
         'resources': upload['resources'],
         'securityContext': upload['securityContext'],
         'command': ['/bin/sh', '-c', PROBE],
-        'envFrom': [{'configMapRef': {'name': 'nas-s3'}}, {'secretRef': {'name': f'nas-{source}'}}],
+        'envFrom': [{'configMapRef': {'name': 'nas-s3'}}],
         'env': [
             {'name': 'HOME', 'value': '/tmp'},
             {'name': 'POD_UID', 'valueFrom': {'fieldRef': {'fieldPath': 'metadata.uid'}}},
             {'name': 'BUCKET', 'value': f'backup-{source}'},
-            {'name': 'OTHER', 'value': f'backup-{other}'},
+            {'name': 'OTHERS', 'value': ' '.join(f'backup-{w}' for w in WRITERS if w != source)},
         ],
         'volumeMounts': [{'name': 'tmp', 'mountPath': '/tmp'}],
     }
@@ -89,6 +97,16 @@ def probe(source, other, cronjob):
         'volumes': [{'name': 'tmp', 'emptyDir': {'sizeLimit': '64Mi'}}],
         'containers': [container],
     }
+    if source == 'velero':
+        # Match Velero's Cilium identity without mounting its API token.
+        pod['serviceAccountName'] = 'velero-server'
+        pod['volumes'].append({'name': 'aws', 'secret': {'secretName': 'nas-velero'}})
+        container['volumeMounts'].append({'name': 'aws', 'mountPath': '/aws', 'readOnly': True})
+        container['env'].append({'name': 'AWS_SHARED_CREDENTIALS_FILE', 'value': '/aws/cloud'})
+        metadata = {}
+    else:
+        container['envFrom'].append({'secretRef': {'name': f'nas-{source}'}})
+        metadata = template.get('metadata', {})
     return {
         'apiVersion': 'batch/v1',
         'kind': 'Job',
@@ -97,11 +115,10 @@ def probe(source, other, cronjob):
             'backoffLimit': 0,
             'activeDeadlineSeconds': 300,
             'ttlSecondsAfterFinished': 3600,
-            'template': {'metadata': template.get('metadata', {}), 'spec': pod},
+            'template': {'metadata': metadata, 'spec': pod},
         },
     }
 
 
 if __name__ == '__main__':
-    jobs = [probe('etcd', 'openbao', 'etcd-backup'), probe('openbao', 'etcd', 'openbao-snapshot')]
-    yaml.safe_dump_all(jobs, sys.stdout, sort_keys=False)
+    yaml.safe_dump_all([probe(w) for w in WRITERS], sys.stdout, sort_keys=False)

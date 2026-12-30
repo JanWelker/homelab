@@ -1,13 +1,12 @@
 ---
-description: "Velero backs up Kubernetes objects and PVC data nightly into the Ceph object store; the chart values that make it work against RGW."
+description: "Velero backups, CSI volume transfers, TrueNAS and Ceph storage locations."
 ---
 
 # Velero
 
-[Velero](https://velero.io/) backs up Kubernetes objects and, through CSI
-snapshots and its data mover, every PVC, nightly into its prefix of the
-`offsite` bucket. Coverage and restore runbooks are in
-[Backups & Recovery](../operations/backups.md); this page is the chart tuning.
+[Velero](https://velero.io/) backs up objects and PVCs nightly to Ceph.
+The `nas` location supports independent [TrueNAS](../operations/backups.md#nas-buckets)
+backups. See [coverage and restores](../operations/backups.md).
 
 ## At a glance
 
@@ -25,11 +24,11 @@ In `application.yaml`'s `valuesObject` unless a file is named:
 
 | Setting | Why |
 | --- | --- |
-| `checksumAlgorithm: ""` on the `BackupStorageLocation` | The AWS plugin's SDK sends a trailing checksum Ceph RGW rejects (`XAmzContentSHA256Mismatch`) |
-| `s3Url: https://s3.infra.k8s.wlkr.ch`, not the RGW Service | kopia signs plain-HTTP uploads with streaming SigV4, which Ceph RGW rejects since [CVE-2026-54330](https://docs.ceph.com/en/latest/security/CVE-2026-54330/); over TLS it sends `UNSIGNED-PAYLOAD` and RGW accepts it. The infra Gateway's Let's Encrypt wildcard means no CA has to reach Velero or the movers |
-| `velero-plugin-for-aws` init container | The plugin minor must match the chart's Velero appVersion |
-| `credentials.useSecret: false` with `extraEnvVars` | Keys come from the environment, fed by the `Secret` Rook writes for the `backup.velero` [backup writer](rook-ceph.md#backup-writers); nothing is rendered into a file or Git |
-| `bucket: offsite`, `prefix: backup.velero` | The only place the writer's keys may write |
+| Ceph `checksumAlgorithm` and HTTPS Gateway | RGW rejects trailing checksums and, since [CVE-2026-54330](https://docs.ceph.com/en/latest/security/CVE-2026-54330/), Kopia's plain-HTTP streaming signatures |
+| `velero-plugin-for-aws` | Check [compatibility](https://github.com/velero-io/velero-plugin-for-aws#compatibility) with the chart's appVersion |
+| `default` location | The [Ceph writer](rook-ceph.md#backup-writers) supplies environment credentials. Keep this location writable until expired backups are collected |
+| `nas` location | ESO renders `nas-velero` as an AWS credentials file. An explicit `profile` makes both the plugin and Kopia prefer it over the Ceph environment |
+| `velero-server` ServiceAccount | Restricts NAS egress to the server, agents, movers and maintenance Jobs |
 | `defaultSnapshotMoveData`, `deployNodeAgent`, `uploaderType: kopia` | A CSI snapshot lives in the same cluster; the data mover streams it into the bucket and deletes it |
 | `volumeSnapshotLocation: []` | The chart's placeholder renders a `VolumeSnapshotLocation` the CRD rejects, failing every sync; Helm replaces lists, so the empty list removes it |
 | `VolumeSnapshotClass` in `payload/platform/backup/volumesnapshotclass.yaml` | The `velero.io/csi-volumesnapshot-class` label is how Velero finds the class; without it volumes are skipped silently. `deletionPolicy: Delete`, because the durable copy is the data mover's. A `PartiallyFailed` backup with no volume data means the label is missing |
@@ -39,7 +38,7 @@ In `application.yaml`'s `valuesObject` unless a file is named:
 | `schedules.sessions` | `claude-*`, which `daily` excludes, without Secrets: their `ExternalSecret`s and `Certificate` recreate them. Velero cannot exclude a kind per namespace |
 | Node agent `containerSecurityContext` | Root and capabilities stay because kopia reads every pod volume; escalation is off and seccomp is on |
 | `configMaps.node-agent-config`, `--node-agent-configmap` | Data mover pods ignore `nodeAgent.priorityClassName`; this puts them in the backup [tier](index.md#priority-classes) |
-| `prometheusRule` | `VeleroBackupFailures` and `VeleroBackupPartialFailures` per schedule; `VeleroBackupTooOld`, which alone catches a backup hanging `InProgress`; `VeleroBackupInProgress`, [Kured](kured.md#configuration)'s reboot gate rather than a problem to mail |
+| `prometheusRule` | `VeleroBackupStorageLocationUnavailable` detects sustained validation failures per location. Schedule alerts cover failures, partial and overdue runs; `VeleroBackupInProgress` gates [Kured](kured.md#configuration) |
 
 ### Repository password
 
@@ -62,8 +61,14 @@ unreachable; see [Re-initialising the repositories](#re-initialising-the-reposit
 
 ## Usage
 
+Test the new location with a disposable PVC. Require a completed `DataUpload`,
+then [restore](../operations/backups.md#velero-restore) into an empty scratch
+namespace and verify its contents. `Available` verifies listing only.
+
 ```bash
-velero -n backup backup create manual-$(date +%s) --include-namespaces my-app
+velero -n backup backup create manual-$(date +%s) --storage-location nas \
+  --include-namespaces scratch --snapshot-move-data --wait
+kubectl -n backup get datauploads.velero.io
 ```
 
 ## Health check
@@ -85,7 +90,7 @@ kubectl -n backup get externalsecret velero-repo-credentials   # SecretSynced
     The password changed under existing repositories: OpenBao was rebuilt without its snapshot, `velero/repository` was deleted, or a backup ran on a fresh cluster before OpenBao was unsealed and initialised them with Velero's default. Volume data stops and backups end `PartiallyFailed`. Restore the old value into OpenBao if it exists anywhere; otherwise re-initialise as below.
 
 !!! warning "`repository not initialized in the provided storage` after a bucket or prefix change"
-    Velero re-establishes only some `BackupRepository` objects when the backup location moves; the rest stay `Ready` against a prefix that holds no repository, and their volumes fail. Delete them all with `kubectl -n backup delete backuprepositories.velero.io --all`; the next backup re-creates each under the new prefix.
+    Changing an existing location can leave repositories `Ready` against an empty prefix. Add a distinct location instead. `<namespace>-nas-kopia` is created independently of `<namespace>-default-kopia`. Preserve both and their shared password.
 
 !!! warning "Every `BackupRepository` without a phase, `failed to wait BackupRepository`"
     The repository controller waits for each maintenance job to finish, one at a time. A job whose pod cannot start, typically `CreateContainerConfigError` after the credentials Secret was renamed, blocks every other repository behind it; `KubeContainerWaiting` fires on the job's pod. Delete it, then restart `deploy/velero`.
@@ -94,8 +99,8 @@ kubectl -n backup get externalsecret velero-repo-credentials   # SecretSynced
 
 ### Re-initialising the repositories
 
-Discards every Velero backup, resource backups included: a `Backup` with
-unreachable snapshots never finishes deleting, so the prefix is emptied whole.
+Last resort after permanent password loss. This discards **all Ceph Velero
+backups**. Never run during a migration or with recoverable backups.
 
 1. Confirm the Secret carries the value from OpenBao, not Velero's default.
 
@@ -103,13 +108,14 @@ unreachable snapshots never finishes deleting, so the prefix is emptied whole.
     kubectl -n backup get externalsecret velero-repo-credentials   # SecretSynced
     ```
 
-2. Delete the repository objects.
+2. Review locations. Repeat the deletion for each confirmed Ceph repository.
 
     ```bash
-    kubectl -n backup delete backuprepositories.velero.io --all
+    kubectl -n backup get backuprepositories.velero.io
+    kubectl -n backup delete backuprepositories.velero.io <namespace>-default-kopia
     ```
 
-3. Empty Velero's prefix with its own keys, from a machine that reaches the infra Gateway.
+3. Empty the Ceph prefix with its own keys through the infra Gateway.
 
     ```bash
     export AWS_ACCESS_KEY_ID=$(kubectl -n backup get secret rook-ceph-object-user-object-store-backup.velero -o jsonpath='{.data.AccessKey}' | base64 -d)
@@ -125,10 +131,10 @@ unreachable snapshots never finishes deleting, so the prefix is emptied whole.
     kubectl -n backup rollout restart deployment/velero daemonset/node-agent
     ```
 
-5. Take a backup now and confirm it.
+5. Verify a new Ceph backup.
 
     ```bash
-    velero -n backup backup create --from-schedule velero-daily
+    velero -n backup backup create --storage-location default --snapshot-move-data --include-namespaces my-app
     kubectl -n backup get backups.velero.io               # Completed
     kubectl -n backup get backuprepositories.velero.io    # Ready
     ```

@@ -2,6 +2,7 @@
 
 import runpy
 import subprocess
+from configparser import ConfigParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -12,27 +13,54 @@ ROOT = Path(__file__).resolve().parents[1]
 PLATFORM = ROOT / 'payload/platform'
 CHECK = runpy.run_path(str(ROOT / 'scripts/nas-s3-check.py'))
 CONFIG, *SECRETS = yaml.safe_load_all((PLATFORM / 'backup/nas-credentials.yaml').read_text())
+APP = yaml.safe_load((PLATFORM / 'velero/application.yaml').read_text())
+VELERO = APP['spec']['source']['helm']['valuesObject']
 
 
-def test_nas_endpoint_matches_only_the_snapshot_uploader():
+def test_nas_endpoint_matches_only_the_uploaders():
     endpoint = urlsplit(CONFIG['data']['S3_ENDPOINT'])
     assert endpoint.scheme == 'https'
     policies = PLATFORM / 'security/network-policies/backup.yaml'
-    [(selector, rule)] = [
+    rules = [
         (policy['spec']['endpointSelector'], rule)
         for policy in yaml.safe_load_all(policies.read_text())
         for rule in policy['spec'].get('egress', [])
         if {'matchName': endpoint.hostname} in rule.get('toFQDNs', [])
     ]
-    assert selector == {'matchLabels': {'k8s:app.kubernetes.io/name': 'openbao-snapshot'}}
-    assert rule['toPorts'] == [{'ports': [{'port': str(endpoint.port), 'protocol': 'TCP'}]}]
+    assert [selector for selector, _ in rules] == [
+        {'matchLabels': {'k8s:app.kubernetes.io/name': 'openbao-snapshot'}},
+        {'matchLabels': {'k8s:io.cilium.k8s.policy.serviceaccount': 'velero-server'}},
+    ]
+    for _, rule in rules:
+        assert rule['toPorts'] == [{'ports': [{'port': str(endpoint.port), 'protocol': 'TCP'}]}]
 
 
-@pytest.mark.parametrize(
-    ('source', 'other', 'cronjob'),
-    [('etcd', 'openbao', 'etcd-backup'), ('openbao', 'etcd', 'openbao-snapshot')],
-)
-def test_nas_checks_use_only_the_expected_key_and_network(source, other, cronjob):
+def test_velero_uses_explicit_nas_profile_alongside_ceph():
+    config = VELERO['configuration']
+    locations = {loc['name']: loc for loc in config['backupStorageLocation']}
+    ceph, nas = locations['default'], locations['nas']
+    assert ceph['default'] and not nas.get('default')
+    assert ceph['bucket'] == 'offsite' and ceph['prefix'] == 'backup.velero'
+    assert {env['valueFrom']['secretKeyRef']['name'] for env in config['extraEnvVars']} == {
+        'rook-ceph-object-user-object-store-backup.velero'
+    }
+    assert nas['bucket'] == 'backup-velero' and nas['prefix'] == 'velero'
+    assert nas['credential'] == {'name': 'nas-velero', 'key': 'cloud'}
+    assert nas['config']['s3Url'] == CONFIG['data']['S3_ENDPOINT']
+    assert nas['config']['region'] == CONFIG['data']['AWS_DEFAULT_REGION']
+    assert nas['config']['s3ForcePathStyle'] == 'true'
+    assert 'insecureSkipTLSVerify' not in nas['config']
+    [target] = [s['spec']['target'] for s in SECRETS if s['metadata']['name'] == 'nas-velero']
+    profile = ConfigParser()
+    profile.read_string(target['template']['data']['cloud'])
+    assert dict(profile[nas['config']['profile']]) == {
+        'aws_access_key_id': '{{ .AWS_ACCESS_KEY_ID }}',
+        'aws_secret_access_key': '{{ .AWS_SECRET_ACCESS_KEY }}',
+    }
+
+
+@pytest.mark.parametrize('source', ['etcd', 'openbao', 'velero'])
+def test_nas_checks_use_only_the_expected_key_and_network(source):
     name = f'nas-{source}'
     [secret] = [s['spec'] for s in SECRETS if s['metadata']['name'] == name]
     assert secret['target']['name'] == name
@@ -47,19 +75,31 @@ def test_nas_checks_use_only_the_expected_key_and_network(source, other, cronjob
     assert f'path "kv/data/backup/{name}" {{\n  capabilities = ["read"]\n}}' in policy
     assert 'backup/*' not in policy
 
-    template = CHECK['probe'](source, other, cronjob)['spec']['template']
+    template = CHECK['probe'](source)['spec']['template']
     pod = template['spec']
     assert pod['automountServiceAccountToken'] is False
-    assert 'initContainers' not in pod and 'serviceAccountName' not in pod
-    assert all('emptyDir' in volume for volume in pod['volumes'])
+    assert 'initContainers' not in pod
     assert pod.get('hostNetwork', False) == (source == 'etcd')
     if source == 'openbao':
-        assert template['metadata']['labels']['app.kubernetes.io/name'] == cronjob
+        assert template['metadata']['labels']['app.kubernetes.io/name'] == 'openbao-snapshot'
     [container] = pod['containers']
-    assert container['envFrom'] == [
-        {'configMapRef': {'name': CONFIG['metadata']['name']}},
-        {'secretRef': {'name': name}},
-    ]
+    env = {v['name']: v.get('value') for v in container['env']}
+    assert set(env['OTHERS'].split()) == {'backup-etcd', 'backup-openbao', 'backup-velero'} - {
+        env['BUCKET']
+    }
+    config = {'configMapRef': {'name': CONFIG['metadata']['name']}}
+    if source == 'velero':
+        assert pod['serviceAccountName'] == 'velero-server'
+        assert container['envFrom'] == [config]
+        assert env['AWS_SHARED_CREDENTIALS_FILE'] == '/aws/cloud'
+        assert [v for v in pod['volumes'] if 'emptyDir' not in v] == [
+            {'name': 'aws', 'secret': {'secretName': name}}
+        ]
+        assert {'name': 'aws', 'mountPath': '/aws', 'readOnly': True} in container['volumeMounts']
+    else:
+        assert 'serviceAccountName' not in pod
+        assert all('emptyDir' in volume for volume in pod['volumes'])
+        assert container['envFrom'] == [config, {'secretRef': {'name': name}}]
 
 
 @pytest.mark.parametrize('failure', ['', 'shared', 'network', 'corrupt', 'delete'])
@@ -71,7 +111,8 @@ def test_nas_check_fails_closed(tmp_path, failure):
         case "$1 $2" in
             "s3api head-bucket") return 0 ;;
             "s3api list-objects-v2")
-                if [ "$4" = "$OTHER" ]; then
+                if [ "$4" = backup-openbao ]; then echo '(403)' >&2; return 1; fi
+                if [ "$4" = backup-velero ]; then
                     case "$failure" in
                         shared) return 0 ;;
                         network) return 1 ;;
@@ -102,7 +143,7 @@ def test_nas_check_fails_closed(tmp_path, failure):
             'AWS_SECRET_ACCESS_KEY': 'fixture',
             'POD_UID': 'test',
             'BUCKET': 'backup-etcd',
-            'OTHER': 'backup-openbao',
+            'OTHERS': 'backup-openbao backup-velero',
             'failure': failure,
         },
         check=False,
