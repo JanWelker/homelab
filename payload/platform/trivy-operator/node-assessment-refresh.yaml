@@ -1,0 +1,272 @@
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: node-assessment-refresh
+  namespace: trivy-system
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: trivy-node-assessment-refresh
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    resourceNames: ["bragi"]
+    verbs: ["get"]
+  - apiGroups: ["aquasecurity.github.io"]
+    resources: ["clusterinfraassessmentreports"]
+    resourceNames: ["node-bragi"]
+    verbs: ["get", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: trivy-node-assessment-refresh
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: trivy-node-assessment-refresh
+subjects:
+  - kind: ServiceAccount
+    name: node-assessment-refresh
+    namespace: trivy-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: node-assessment-refresh
+  namespace: trivy-system
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["trivy-operator"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["trivy-operator-config"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: node-assessment-refresh
+  namespace: trivy-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: node-assessment-refresh
+subjects:
+  - kind: ServiceAccount
+    name: node-assessment-refresh
+    namespace: trivy-system
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: node-assessment-refresh
+  namespace: trivy-system
+data:
+  refresh.py: |
+    """Renew at most one due Trivy assessment, then wait for its replacement."""
+    import json
+    import os
+    import ssl
+    import sys
+    import time
+    import urllib.error
+    import urllib.request
+    from collections import Counter
+    from datetime import UTC, datetime, timedelta
+    from pathlib import Path
+
+    REPORTS = "/apis/aquasecurity.github.io/v1alpha1/clusterinfraassessmentreports"
+    OPERATOR = "/apis/apps/v1/namespaces/trivy-system/deployments/trivy-operator"
+    CONFIG = "/api/v1/namespaces/trivy-system/configmaps/trivy-operator-config"
+    MAX_AGE = timedelta(days=14)
+
+
+    def api(path, delete=None):
+        sa = Path("/var/run/secrets/kubernetes.io/serviceaccount")
+        url = f"https://{os.environ['KUBERNETES_SERVICE_HOST']}:{os.environ['KUBERNETES_SERVICE_PORT']}"
+        request = urllib.request.Request(
+            url + path,
+            headers={"Authorization": f"Bearer {(sa / 'token').read_text()}",
+                     "Content-Type": "application/json"},
+            method="DELETE" if delete else "GET",
+            data=json.dumps(delete).encode() if delete else None,
+        )
+        context = ssl.create_default_context(cafile=sa / "ca.crt")
+        with urllib.request.urlopen(request, context=context, timeout=15) as response:
+            return json.load(response)
+
+
+    def check_operator():
+        deployment = api(OPERATOR)
+        status = deployment["status"]
+        replicas = deployment["spec"]["replicas"]
+        if (deployment["metadata"].get("deletionTimestamp") or not replicas
+                or status["observedGeneration"] != deployment["metadata"]["generation"]
+                or not all(status.get(k) == replicas for k in ("replicas", "updatedReplicas", "availableReplicas"))):
+            raise RuntimeError("Trivy Operator is unavailable or rolling out")
+        containers = deployment["spec"]["template"]["spec"]["containers"]
+        operator, = (c for c in containers if c["name"] == "trivy-operator")
+        if operator.get("envFrom") != [{"configMapRef": {"name": "trivy-operator-config"}}]:
+            raise RuntimeError("Unexpected Trivy configuration source")
+        config = dict(api(CONFIG)["data"])
+        config.update({e["name"]: e.get("value") for e in operator.get("env", [])})
+        if (config.get("OPERATOR_CONFIG_AUDIT_SCANNER_ENABLED") != "true"
+                or config.get("OPERATOR_INFRA_ASSESSMENT_SCANNER_ENABLED") != "true"
+                or config.get("OPERATOR_ALTERNATE_REPORT_STORAGE_ENABLED", "false") != "false"):
+            raise RuntimeError("Trivy cluster report collection disabled")
+
+
+    def ready_node(name):
+        node = api(f"/api/v1/nodes/{name}")
+        meta = node["metadata"]
+        ready, = (c for c in node["status"]["conditions"] if c["type"] == "Ready")
+        blocked = any(t["effect"] in ("NoSchedule", "NoExecute") for t in node["spec"].get("taints", []))
+        if (meta["name"] != name or meta.get("deletionTimestamp") or not meta["uid"]
+                or meta["labels"].get("kubernetes.io/hostname") != name or blocked
+                or node["spec"].get("unschedulable") or ready["status"] != "True"):
+            raise RuntimeError(f"{name}: node unavailable")
+        return meta["uid"], datetime.fromisoformat(ready["lastTransitionTime"])
+
+
+    def validate(item, name, uid):
+        meta = item["metadata"]
+        labels = meta["labels"]
+        owner, = meta["ownerReferences"]
+        if (item["apiVersion"] != "aquasecurity.github.io/v1alpha1"
+                or item["kind"] != "ClusterInfraAssessmentReport" or meta["name"] != f"node-{name}"
+                or meta.get("deletionTimestamp") or not meta["uid"] or not meta["resourceVersion"]
+                or labels.get("app.kubernetes.io/managed-by") != "trivy-operator"
+                or labels.get("trivy-operator.resource.kind") != "Node"
+                or labels.get("trivy-operator.resource.name") != name
+                or owner["kind"] != "Node" or owner["apiVersion"] != "v1"
+                or owner["name"] != name or owner["uid"] != uid or owner.get("controller") is not True):
+            raise RuntimeError(f"{name}: unexpected report identity")
+        report = item["report"]
+        scanner = report["scanner"]
+        if (scanner["name"] != "Trivy" or scanner["vendor"] != "Aqua Security"
+                or not scanner["version"] or not isinstance(report["checks"], list)):
+            raise RuntimeError(f"{name}: incomplete assessment")
+        failed = Counter(c["severity"] for c in report["checks"] if not c["success"])
+        for severity in ("critical", "high", "medium", "low"):
+            if report["summary"].get(severity + "Count") != failed[severity.upper()]:
+                raise RuntimeError(f"{name}: assessment summary disagrees with checks")
+        return datetime.fromisoformat(meta["creationTimestamp"])
+
+
+    def record(event, item):
+        meta, report = item["metadata"], item["report"]
+        print(json.dumps({
+            "event": event, "name": meta["name"], "uid": meta["uid"],
+            "created": meta["creationTimestamp"], "scanner": report["scanner"]["version"],
+            "summary": report["summary"],
+            "failed": sorted({c["checkID"] for c in report["checks"] if not c["success"]}),
+        }), flush=True)
+
+
+    def refresh(names):
+        now = datetime.now(UTC)
+        due = []
+        for name in names:
+            uid, ready_since = ready_node(name)
+            item = api(f"{REPORTS}/node-{name}")
+            created = validate(item, name, uid)
+            if created < ready_since or now - created >= MAX_AGE:
+                due.append((created, name, uid, item))
+        if not due:
+            print("No assessments due")
+            return
+
+        created, name, uid, old = min(due, key=lambda entry: entry[0])
+        check_operator()
+        record("before", old)
+        path = f"{REPORTS}/node-{name}"
+        api(path, delete={
+            "apiVersion": "v1", "kind": "DeleteOptions",
+            "preconditions": {k: old["metadata"][k] for k in ("uid", "resourceVersion")},
+        })
+        deadline = time.monotonic() + 1800
+        while time.monotonic() < deadline:
+            time.sleep(10)
+            try:
+                new = api(path)
+            except urllib.error.HTTPError as error:
+                if error.code == 404:
+                    continue
+                raise
+            if new["metadata"]["uid"] == old["metadata"]["uid"]:
+                continue
+            replaced = validate(new, name, uid)
+            current_uid, ready_since = ready_node(name)
+            if (current_uid != uid or replaced <= created or replaced < ready_since
+                    or replaced < now - timedelta(minutes=1)):
+                raise RuntimeError(f"{name}: node changed or replacement is stale")
+            record("renewed", new)
+            return
+        raise TimeoutError(f"{name}: no replacement assessment")
+
+
+    if __name__ == "__main__":
+        refresh(sys.argv[1:])
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: node-assessment-refresh
+  namespace: trivy-system
+spec:
+  schedule: "17 6 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 900
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 2100
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: node-assessment-refresh
+        spec:
+          priorityClassName: batch
+          serviceAccountName: node-assessment-refresh
+          automountServiceAccountToken: true
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: node-assessment-refresh
+              image: gcr.io/distroless/python3-debian13:nonroot@sha256:ea9e345788506e3b546f48ac256f461ab4c98bd08360878ae27fb1ec500304f0
+              command: ["python3", "-B", "/scripts/refresh.py"]
+              args: ["bragi"]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  memory: 64Mi
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                  readOnly: true
+          volumes:
+            - name: scripts
+              configMap:
+                name: node-assessment-refresh
