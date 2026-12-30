@@ -45,7 +45,7 @@ spec:
           limits:
             memory: 256Mi
 
-        # Keys come from the backup.velero user's Secret via extraEnvVars below
+        # Ceph uses extraEnvVars; the NAS location selects its own credentials.
         credentials:
           useSecret: false
 
@@ -68,7 +68,6 @@ spec:
                   name: rook-ceph-object-user-object-store-backup.velero
                   key: SecretKey
 
-          # The user may write only its own prefix; docs/platform/rook-ceph.md#backup-writers
           backupStorageLocation:
             - name: default
               provider: aws
@@ -82,6 +81,19 @@ spec:
                 s3Url: https://s3.infra.k8s.wlkr.ch
                 # Required: RGW rejects the SDK's trailing checksum otherwise
                 checksumAlgorithm: ""
+            - name: nas
+              provider: aws
+              bucket: backup-velero
+              prefix: velero
+              credential:
+                name: nas-velero
+                key: cloud
+              config:
+                # An explicit profile takes precedence over the Ceph environment.
+                profile: default
+                region: eu-central-1
+                s3ForcePathStyle: "true"
+                s3Url: https://bsnas1.somuch.cloud:9000
 
           features: EnableCSI
           defaultSnapshotMoveData: true
@@ -110,6 +122,15 @@ spec:
           prometheusRule:
             enabled: true
             spec:
+              - alert: VeleroBackupStorageLocationUnavailable
+                expr: >-
+                  max by (namespace, backup_location_name)
+                  (velero_backup_location_status_gauge{namespace="backup",job="velero"}) == 0
+                for: 15m
+                labels:
+                  severity: critical
+                annotations:
+                  message: Velero backup storage location {{ $labels.backup_location_name }} is unavailable.
               - alert: VeleroBackupPartialFailures
                 expr: increase(velero_backup_partial_failure_total{schedule!=""}[1h]) > 0
                 for: 15m
