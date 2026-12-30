@@ -3304,11 +3304,11 @@ Keep the etcd and OpenBao users for <a href="../../operations/backups/#nas-bucke
 </tr>
 <tr>
 <td><code>offsite-policy</code> CronJob in <code>backup/offsite-policy.yaml</code></td>
-<td>Every few minutes, writes the <code>offsite</code> claim's <code>bucketPolicy</code> from the users that exist: each may list the bucket and do anything under its own prefix. Ceph's bucket policies have no <code>${aws:username}</code> variable, so the policy is generated. Argo CD ignores the field, see <code>backup/application.yaml</code></td>
+<td>Generates the claim's <code>bucketPolicy</code> from existing users because Ceph lacks <code>${aws:username}</code>. Argo CD ignores that field (<code>backup/application.yaml</code>)</td>
 </tr>
 <tr>
-<td>Listing is not per prefix</td>
-<td>The S3 clients check the bucket before they touch their prefix, so every writer can list the object names of the others; it can read or change none of them</td>
+<td>Bucket-wide listing</td>
+<td>S3 clients check the bucket first. Writers can list all names but read and change objects only in their own prefix</td>
 </tr>
 <tr>
 <td><code>offsite-reader</code> may get every object</td>
@@ -3462,21 +3462,25 @@ or use another pod's admin socket. The cost is in
 with two replicas sharing one RWO PVC schedules one pod and leaves the other in
 <code>ContainerCreating</code> with a multi-attach error.</p>
 <h3 id="requesting-a-bucket">Requesting a bucket<a class="headerlink" href="#requesting-a-bucket" title="Permanent link">&para;</a></h3>
-<p>An <code>ObjectBucketClaim</code> provisions a bucket and a same-named ConfigMap
+<p>A database <code>ObjectBucketClaim</code> reserves its name for the generated ConfigMap
 (<code>BUCKET_NAME</code>, <code>BUCKET_HOST</code>, <code>BUCKET_PORT</code>) and Secret
-(<code>AWS_ACCESS_KEY_ID</code>, <code>AWS_SECRET_ACCESS_KEY</code>):</p>
+(<code>AWS_ACCESS_KEY_ID</code>, <code>AWS_SECRET_ACCESS_KEY</code>). Check both names and the
+bucket are free. The <a href="../argocd/#projects">apps project</a> cannot submit claims yet.</p>
 <div class="language-yaml highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nt">apiVersion</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">objectbucket.io/v1alpha1</span>
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ObjectBucketClaim</span>
 </span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="nt">metadata</span><span class="p">:</span>
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w">  </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">my-app-bucket</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w">  </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">db-archive</span>
 </span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="w">  </span><span class="nt">namespace</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">my-app</span>
-</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="nt">spec</span><span class="p">:</span>
-</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="w">  </span><span class="nt">generateBucketName</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">my-app</span>
-</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="w">  </span><span class="nt">storageClassName</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ceph-bucket</span>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="w">  </span><span class="nt">annotations</span><span class="p">:</span>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="w">    </span><span class="nt">argocd.argoproj.io/sync-options</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Prune=false,Delete=false</span>
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="nt">spec</span><span class="p">:</span>
+</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="w">  </span><span class="nt">bucketName</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">my-app-db</span>
+</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="w">  </span><span class="nt">storageClassName</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ceph-bucket</span>
 </span></code></pre></div>
-<p>Claims require <code>homelab.wlkr.ch/backup-exempt</code> with a reason (see
-<a href="../security-policies/#admission-policies">admission</a>); use an
-<a href="#backup-writers"><code>offsite</code> writer</a> for backups.</p>
+<p>The provisioner replaces Secret labels on reconciliation.
+<a href="../security-policies/#admission-policies">Admission</a> excludes that Secret from
+Velero on creation and update. Keep <a href="#backup-writers">existing writers</a>
+until their archives expire.</p>
 <h3 id="quotas">Quotas<a class="headerlink" href="#quotas" title="Permanent link">&para;</a></h3>
 <p>RGW checks the bucket owner's <code>spec.quotas.maxSize</code>, so writer quotas cannot
 isolate <code>offsite</code> prefixes. A claim's <code>additionalConfig.maxSize</code> limits its
