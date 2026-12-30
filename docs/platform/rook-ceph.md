@@ -65,8 +65,8 @@ workers than chunks.
 
 ### Off-cluster reader
 
-TrueNAS pulls the [off-cluster copy](../operations/backups.md#off-cluster-copy)
-of Velero and database backups as `offsite-reader`, the `offsite` bucket owner.
+TrueNAS [pulls](../operations/backups.md#off-cluster-copy) database archives
+and older backups as `offsite-reader`, the `offsite` bucket owner.
 
 | Setting | Why |
 | --- | --- |

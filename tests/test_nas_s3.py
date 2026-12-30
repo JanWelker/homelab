@@ -39,7 +39,6 @@ def test_velero_uses_explicit_nas_profile_alongside_ceph():
     config = VELERO['configuration']
     locations = {loc['name']: loc for loc in config['backupStorageLocation']}
     ceph, nas = locations['default'], locations['nas']
-    assert ceph['default'] and not nas.get('default')
     assert ceph['bucket'] == 'offsite' and ceph['prefix'] == 'backup.velero'
     assert {env['valueFrom']['secretKeyRef']['name'] for env in config['extraEnvVars']} == {
         'rook-ceph-object-user-object-store-backup.velero'

@@ -4,16 +4,16 @@ description: "Velero backups, CSI volume transfers, TrueNAS and Ceph storage loc
 
 # Velero
 
-[Velero](https://velero.io/) backs up objects and PVCs nightly to Ceph.
-The `nas` location supports independent [TrueNAS](../operations/backups.md#nas-buckets)
-backups. See [coverage and restores](../operations/backups.md).
+[Velero](https://velero.io/) backs up objects and PVCs nightly to
+[TrueNAS](../operations/backups.md#nas-buckets).
+See [coverage and restores](../operations/backups.md).
 
 ## At a glance
 
 | | |
 | --- | --- |
 | Namespace | `backup` |
-| Depends on | [Rook-Ceph](rook-ceph.md) for its S3 user and RBD snapshots |
+| Depends on | TrueNAS, OpenBao and [Rook-Ceph](rook-ceph.md) |
 | If it is down | Nightly backups stop; `VeleroBackupTooOld` fires |
 | Health check | `kubectl -n backup get backupstoragelocation` reads `Available` |
 | Files | [`payload/platform/velero/`](https://github.com/JanWelker/homelab/tree/main/payload/platform/velero), [`payload/platform/backup/`](https://github.com/JanWelker/homelab/tree/main/payload/platform/backup), [`payload/platform/snapshot-controller/`](https://github.com/JanWelker/homelab/tree/main/payload/platform/snapshot-controller) |
@@ -26,8 +26,8 @@ In `application.yaml`'s `valuesObject` unless a file is named:
 | --- | --- |
 | Ceph `checksumAlgorithm` and HTTPS Gateway | RGW rejects trailing checksums and, since [CVE-2026-54330](https://docs.ceph.com/en/latest/security/CVE-2026-54330/), Kopia's plain-HTTP streaming signatures |
 | `velero-plugin-for-aws` | Check [compatibility](https://github.com/velero-io/velero-plugin-for-aws#compatibility) with the chart's appVersion |
-| `default` location | The [Ceph writer](rook-ceph.md#backup-writers) supplies environment credentials. Keep this location writable until expired backups are collected |
-| `nas` location | ESO renders `nas-velero` as an AWS credentials file. An explicit `profile` makes both the plugin and Kopia prefer it over the Ceph environment |
+| `default` location | [Ceph](rook-ceph.md#backup-writers) supplies environment credentials. Keep it writable for restores, expiry and rollback |
+| `nas` location | Both schedules and the server default target it. An explicit `profile` makes the plugin and Kopia prefer ESO's `nas-velero` file over the Ceph environment |
 | `velero-server` ServiceAccount | Restricts NAS egress to the server, agents, movers and maintenance Jobs |
 | `defaultSnapshotMoveData`, `deployNodeAgent`, `uploaderType: kopia` | A CSI snapshot lives in the same cluster; the data mover streams it into the bucket and deletes it |
 | `volumeSnapshotLocation: []` | The chart's placeholder renders a `VolumeSnapshotLocation` the CRD rejects, failing every sync; Helm replaces lists, so the empty list removes it |
@@ -85,13 +85,13 @@ kubectl -n backup get backupstoragelocation       # Available
 kubectl -n backup get backups.velero.io           # Completed, not PartiallyFailed
 kubectl -n backup get volumesnapshotclass rook-ceph-block
 kubectl -n backup get backuprepositories.velero.io  # Ready
-kubectl -n backup get externalsecret velero-repo-credentials   # SecretSynced
+kubectl -n backup get externalsecret velero-repo-credentials nas-velero   # SecretSynced
 ```
 
 ## Pitfalls
 
 !!! warning "Every `BackupRepository` NotReady, `Access Denied` on `kopia.blobcfg`"
-    Objects upload, volume data does not: RGW logs `PUT /offsite/backup.velero/kopia/...` from `minio-go` with no authenticated user while the AWS SDK's PUTs succeed. The S3 URL is plain HTTP again; see `s3Url` above.
+    On Ceph, anonymous `minio-go` PUTs under `/offsite/backup.velero/kopia/` indicate a plain HTTP endpoint. Check `s3Url`.
 
 !!! warning "Every `BackupRepository` NotReady, `invalid repository password`"
     The password changed under existing repositories: OpenBao was rebuilt without its snapshot, `velero/repository` was deleted, or a backup ran on a fresh cluster before OpenBao was unsealed and initialised them with Velero's default. Volume data stops and backups end `PartiallyFailed`. Restore the old value into OpenBao if it exists anywhere; otherwise re-initialise as below.
@@ -148,8 +148,8 @@ backups**. Never run during a migration or with recoverable backups.
 
 ### Removing a deleted workload
 
-A removed namespace leaves its `BackupRepository` and its Kopia data in the
-bucket, which Velero never prunes.
+A removed namespace leaves Kopia data in each location. Wait for dependent
+backups to expire. These commands cover Ceph only.
 
 1. Delete the repository object and its finished maintenance Jobs.
 
