@@ -80,7 +80,7 @@ nightly. Chart values and why each is set are in
 
 | Property | Value |
 | --- | --- |
-| Schedule | The `schedules` block in `payload/platform/velero/application.yaml`: nightly, an hour after etcd so the two never contend for the object store, with a `ttl` long enough that a bad backup is noticed before the last good one expires |
+| Schedule | `schedules` in `payload/platform/velero/application.yaml` sets nightly backups and their `ttl` |
 | Scope | All namespaces except `kube-system` (rebuilt from Git, and large) and `trivy-system` (rescanned), minus `events` (they expire anyway), Secrets in `claude-*` and any PVC labelled `velero.io/exclude-from-backup`, which is only Prometheus's |
 | Destination | `offsite/backup.velero/` in the [Ceph object store](../platform/rook-ceph.md), written as its own [backup writer](../platform/rook-ceph.md#backup-writers) |
 | Volume data | CSI snapshot, streamed into the object store by the data mover (Kopia), snapshot deleted; the durable copy is in the object store |
@@ -239,10 +239,11 @@ fails backups; applications keep running.
     kubectl -n backup get jobs
     ```
 
-4. Trigger both jobs and retrieve both objects independently. Check
-   `etcdutl snapshot status` and `SHA256SUMS` in the OpenBao archive.
-   Verify recovery from ZFS and seven nightly runs before moving another
-   writer. On failure, revert the writer change; retain Ceph users and snapshots.
+4. Trigger both jobs. Download the objects independently, match their SHA-256
+   against the upload logs and check `etcdutl snapshot status` and the OpenBao
+   archive's `SHA256SUMS`. Verify recovery from ZFS and seven nightly runs
+   before moving another writer. On failure, revert the writer change;
+   retain Ceph users and snapshots.
 
 ### Checking the reader
 

@@ -1,5 +1,6 @@
 """Run the deployed snapshot uploader with a local stand-in for the AWS CLI."""
 
+import hashlib
 import subprocess
 from pathlib import Path
 
@@ -22,6 +23,7 @@ aws() {
             if [ "$failure" = size ]; then echo 0; else echo 3; fi ;;
         "s3api list-objects-v2")
             [ "$4" = "backup-$source" ] || exit 6
+            [ "$5" = "--encoding-type" ] && [ "$6" = url ] || exit 8
             cat fixture
             if [ "$failure" = partial ]; then return 1; fi ;;
         "s3 rm")
@@ -55,10 +57,12 @@ def test_snapshot_retention(tmp_path, source, count, failure):
     newest = f'{source}-20261230T010000Z.{ext}'
     old = [f'{source}-202612{day:02}T010000Z.{ext}' for day in range(1, count)]
     entries = [*reversed(old), f'{source}-manual.{ext}', f'other/{newest}', 'preflight/data']
+    entries.append(f'manual%0A{source}-20261130T010000Z.{ext}%0Aother')
     if count and failure != 'missing':
         entries += [newest, newest]
     (tmp_path / 'fixture').write_text('\n'.join(entries) + '\n')
-    (tmp_path / f'{source}.{ext}').write_bytes(b'abc')
+    snapshot = tmp_path / f'{source}.{ext}'
+    snapshot.write_bytes(b'abc')
     script = SCRIPT.replace('/tmp/', './').replace('/snapshot/', './')
     result = subprocess.run(
         ['sh', '-c', STUB + script, 'upload.sh', source],
@@ -73,8 +77,12 @@ def test_snapshot_retention(tmp_path, source, count, failure):
             'failure': failure,
         },
         check=False,
+        capture_output=True,
     )
     assert (result.returncode == 0) == (not failure)
+    if not failure:
+        digest = hashlib.sha256(snapshot.read_bytes()).hexdigest()
+        assert result.stdout.split()[0].decode() == digest
     removed = tmp_path / 'removed'
     expected = old[: max(0, count - 14)]
     if failure:
