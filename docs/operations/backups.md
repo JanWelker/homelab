@@ -224,8 +224,10 @@ fails backups; applications keep running.
 
 1. [Configure TrueNAS S3](https://www.truenas.com/docs/scale/27/shares/s3objectstorage/configurings3objectstorage/)
    with a trusted TLS listener matching `payload/platform/backup/nas-credentials.yaml`.
-   Create `backup-etcd` and `backup-openbao` under an encrypted parent **outside
-   the Cloud Sync destination**. Verify recursive ZFS snapshots cover both.
+   Under **Shares → Object Storage (S3) Buckets → Add**, create `backup-etcd`
+   and `backup-openbao` with **New Dataset** under an encrypted parent
+   **outside the Cloud Sync destination**. Existing datasets are served read-only.
+   Verify both rows are enabled and recursive ZFS snapshots cover their datasets.
 2. Give each bucket a dedicated owner and key without **Manage Buckets**.
    Keep recovery access independent of OpenBao. Run `make bao-policies`, then
    `make bao-secrets` on the deployment host.
