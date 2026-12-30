@@ -136,9 +136,9 @@ The disk layout is applied by Ignition at install only; [reprovisioning](<#repro
 
 > [!CAUTION]
 >
-> **The backups are inside the thing being wiped**
+> **Wiping Ceph destroys database archives**
 >
-> Every backup CronJob and Velero write to the Ceph object store this destroys — see [Backups & Recovery](<https://homelab.wlkr.ch/operations/backups/index.md#what-is-not-covered>). Copy anything you intend to restore from **off-cluster** first.
+> Verify [direct NAS backups](<https://homelab.wlkr.ch/operations/backups/index.md#nas-buckets>) and their ZFS snapshots before wiping storage.
 
 1. Confirm the [off-cluster copy](<https://homelab.wlkr.ch/operations/backups/index.md#off-cluster-copy>) ran after the last nightly backup, and copy anything in a PVC not reproducible from Git.
 2. Edit whatever needs editing under `ansible/`.

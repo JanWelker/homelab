@@ -43,7 +43,7 @@ One row per directory under `payload/platform/`, with the Application name where
 | snapshot-controller | `backup` | The CSI snapshot controller Velero's volume snapshots need — see [Backups & Recovery](<https://homelab.wlkr.ch/operations/backups/index.md>) |
 | [tetragon](<https://homelab.wlkr.ch/platform/tetragon/index.md>) | `kube-system` | Runtime detection: execs, credential changes and sensitive file reads from the kernel |
 | [trivy-operator](<https://homelab.wlkr.ch/platform/trivy-operator/index.md>) | `trivy-system` | Vulnerability, misconfiguration, secret, RBAC and CIS scanning, every finding a CRD |
-| [velero](<https://homelab.wlkr.ch/platform/velero/index.md>) | `backup` | Volume and resource backups to the Ceph object store |
+| [velero](<https://homelab.wlkr.ch/platform/velero/index.md>) | `backup` | Volume and resource backups to TrueNAS |
 
 Across the platform, memory limits are set at roughly 2.5x the measured peak working set and requests at steady state; CPU is requested but never limited. The control-plane static pods take their requests, and the API server a soft `GOMEMLIMIT` so its heap collects before it fills the node, from the kubeadm patches in `ansible/templates/butane_node_config.yaml.j2`; they carry no limits, because a limit on the API server or etcd would OOM-kill the control plane. CoreDNS is [its own component](<https://homelab.wlkr.ch/platform/coredns/index.md>).
 
@@ -132,7 +132,7 @@ Nothing enforces an order: every Application syncs as soon as it exists and conv
 | Certificates | `certificates`, `external-dns` | a working `ClusterSecretStore` and the Route53 credentials in OpenBao |
 | Ingress | `gateway-api` | the wildcard certificates the Gateways terminate TLS with |
 | Services | `arc-runners`, `argocd-config`, `authentik`, `backup`, `kube-prometheus-stack`, `logging`, `metrics-server` | secrets, storage, the Gateways, and approved kubelet certificates |
-| Backends | `loki`, `velero` | the buckets `logging` and `backup` claim |
+| Backends | `loki`, `velero` | Ceph buckets and NAS credentials |
 | Agents | `alloy`, `tetragon` | Loki, so the collector has somewhere to ship |
 | Policy | `descheduler`, `kured`, `security`, `security-profiles-operator`, `trivy-operator` | namespaces to label, a Prometheus to scrape and metrics-server for node usage; kured reboots only on a staged update, never on a fresh install |
 | Workloads | `workloads` | nothing on its own; the workloads it generates wait for the platform resources they reference — see the [workloads repository](<https://homelab.wlkr.ch/development/add-workload/index.md>) |

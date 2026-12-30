@@ -3145,12 +3145,12 @@
 <tr>
 <td>Kubernetes objects</td>
 <td>Nightly</td>
-<td><a href="#velero">Velero</a> to the Ceph object store</td>
+<td><a href="#velero">Velero</a> to TrueNAS</td>
 </tr>
 <tr>
 <td>Ceph RBD volumes (PVCs)</td>
 <td>Nightly</td>
-<td>Velero CSI snapshot, moved into the object store</td>
+<td>Velero moves CSI snapshots to TrueNAS</td>
 </tr>
 <tr>
 <td>PostgreSQL databases</td>
@@ -3195,24 +3195,25 @@
 </tbody>
 </table>
 <h2 id="backup-chain">Backup chain<a class="headerlink" href="#backup-chain" title="Permanent link">&para;</a></h2>
-<p>etcd and OpenBao upload to <a href="#nas-buckets">NAS buckets</a>. TrueNAS pulls Velero
-and database backups from Ceph's <code>offsite</code> bucket. Verify completion: jobs
-can overlap and databases archive WAL continuously.</p>
+<p>etcd, OpenBao and Velero upload to <a href="#nas-buckets">NAS buckets</a>. TrueNAS pulls
+database archives and older backups from Ceph. Verify completion: jobs overlap
+and WAL archiving is continuous.</p>
 <pre class="mermaid"><code>flowchart LR
     subgraph cluster["Cluster, Ceph object store"]
         offsite[("offsite")]
         etcd["etcd-backup&lt;br/&gt;CronJob"]
         bao["openbao-snapshot&lt;br/&gt;CronJob"]
-        velero["Velero&lt;br/&gt;schedule"] --&gt;|"backup.velero/"| offsite
+        velero["Velero&lt;br/&gt;schedules"]
         cnpg["CloudNativePG&lt;br/&gt;WAL + base backup"] --&gt;|"&amp;lt;namespace&amp;gt;.db/"| offsite
     end
     subgraph nas["TrueNAS"]
         pull["Cloud Sync&lt;br/&gt;PULL, SYNC"] --&gt; dataset[("encrypted&lt;br/&gt;dataset")]
         dataset --&gt; snaps["periodic&lt;br/&gt;ZFS snapshots"]
-        buckets[("backup-etcd&lt;br/&gt;backup-openbao")] --&gt; snaps
+        buckets[("backup-etcd&lt;br/&gt;backup-openbao&lt;br/&gt;backup-velero")] --&gt; snaps
     end
     etcd --&gt; buckets
     bao --&gt; buckets
+    velero --&gt; buckets
     offsite --&gt;|"offsite-reader keys"| pull</code></pre>
 <table>
 <thead>
@@ -3234,18 +3235,16 @@ can overlap and databases archive WAL continuously.</p>
 <td>07:00 local time, after the last of the above</td>
 </tr>
 <tr>
-<td>TrueNAS periodic snapshot task</td>
+<td>TrueNAS periodic snapshots</td>
 <td>The NAS</td>
-<td>09:00 local time, after the pull</td>
+<td>09:00 local time, pull destination and bucket datasets</td>
 </tr>
 </tbody>
 </table>
 <p>Update these times when changing the NAS tasks.</p>
 <h2 id="what-is-not-covered">What is not covered<a class="headerlink" href="#what-is-not-covered" title="Permanent link">&para;</a></h2>
-<p><strong>Velero's and the databases' backups land in the same cluster's Ceph
-first</strong>, which does not survive losing the cluster, so TrueNAS pulls a
-<a href="#off-cluster-copy">copy</a> nightly. The NAS sits on the same LAN, so a fire or
-theft can take both; nothing leaves the house yet.</p>
+<p><strong>NAS downtime</strong> interrupts direct backups and restores. PostgreSQL keeps
+archiving to Ceph. Losing the site takes both copies.</p>
 <p>Nothing backs up the deployment host's <code>output/</code> either:</p>
 <table>
 <thead>
@@ -3311,11 +3310,11 @@ nightly. Chart values and why each is set are in
 </tr>
 <tr>
 <td>Destination</td>
-<td><code>offsite/backup.velero/</code> in the <a href="../../platform/rook-ceph/">Ceph object store</a>, written as its own <a href="../../platform/rook-ceph/#backup-writers">backup writer</a></td>
+<td><a href="../../platform/velero/#configuration">Storage locations</a>: <code>nas</code> for new backups, <code>default</code> for earlier Ceph backups</td>
 </tr>
 <tr>
 <td>Volume data</td>
-<td>CSI snapshot, streamed into the object store by the data mover (Kopia), snapshot deleted; the durable copy is in the object store</td>
+<td>Kopia streams CSI snapshots to S3, then Velero deletes the snapshots</td>
 </tr>
 <tr>
 <td>Encryption</td>
@@ -3323,12 +3322,12 @@ nightly. Chart values and why each is set are in
 </tr>
 </tbody>
 </table>
-<p>The <code>velero</code> CLI defaults to the <code>velero</code> namespace; pass <code>-n backup</code> every
-time.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>backups.velero.io
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>backupstoragelocation<span class="w">     </span><span class="c1"># should be Available</span>
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>velero<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>backup<span class="w"> </span>create<span class="w"> </span>manual-<span class="k">$(</span>date<span class="w"> </span>+%s<span class="k">)</span><span class="w"> </span>--include-namespaces<span class="w"> </span>my-app
+<p>Check both schedules. Match completed uploads to eligible PVCs, including
+every database instance. Verify the backup directories and <code>kopia/</code> in the
+bucket and its next ZFS snapshot.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>schedules.velero.io,backups.velero.io
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>datauploads.velero.io<span class="w"> </span>-l<span class="w"> </span>velero.io/backup-name<span class="o">=</span>&lt;backup&gt;
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>velero<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>backup<span class="w"> </span>create<span class="w"> </span>manual-<span class="k">$(</span>date<span class="w"> </span>+%s<span class="k">)</span><span class="w"> </span>--from-schedule<span class="w"> </span>velero-daily
 </span></code></pre></div>
 <h2 id="etcd">etcd<a class="headerlink" href="#etcd" title="Permanent link">&para;</a></h2>
 <p>Velero restores <em>through</em> the API server, which is no use with no API server
@@ -3478,8 +3477,8 @@ hold the unseal keys and is useless without them — see
 <td>Retain earlier copies beyond cluster retention to recover from corruption or deletion</td>
 </tr>
 <tr>
-<td>Scheduled after the nightly backups</td>
-<td>A Kopia repository pulled while it is being written is inconsistent</td>
+<td>Pull after backups</td>
+<td>Check completion before relying on the copy</td>
 </tr>
 <tr>
 <td>Encrypted dataset</td>
@@ -3565,9 +3564,8 @@ Expect only <code>offsite</code>, with one prefix per writer:</p>
 </span></code></pre></div>
 <p>Keep the copy encrypted outside Git.</p>
 <h3 id="restoring-from-the-copy">Restoring from the copy<a class="headerlink" href="#restoring-from-the-copy" title="Permanent link">&para;</a></h3>
-<p>Restore Velero and CloudNativePG prefixes into the rebuilt cluster's <code>offsite</code>
-first. The policy grants access by prefix regardless of uploader. Restore
-etcd and OpenBao directly from their NAS buckets.</p>
+<p>Only database archives and older Ceph backups need copying into <code>offsite</code>.
+Restore direct uploads from their NAS buckets.</p>
 <ol>
 <li>
 <p>Once Rook has bound <code>offsite-bucket</code> again, export its keys and the
@@ -3712,10 +3710,9 @@ the CronJob uses. Upstream:
 </ol>
 <h3 id="rebuild-from-scratch">Rebuild from scratch<a class="headerlink" href="#rebuild-from-scratch" title="Permanent link">&para;</a></h3>
 <ol>
-<li>Have the Git repository, the OpenBao unseal keys and operator login, and
-   the newest snapshot in <code>backup-openbao</code> and the
-   <a href="#off-cluster-copy">off-cluster copy</a> of <code>backup.velero/</code>; an etcd
-   snapshot is optional and skips re-issuing certificates.</li>
+<li>Have Git, the OpenBao unseal keys and operator login, the latest Raft
+   snapshot and independent <a href="#nas-buckets">NAS access</a>. An etcd snapshot
+   saves reissuing certificates.</li>
 <li>Move the old <code>openbao-init.json</code> and <code>openbao-operator.json</code> out of
    <code>output/credentials/</code>: <code>make bao-init</code> refuses while either exists, because
    keys from another cluster unseal nothing.</li>
@@ -3725,9 +3722,8 @@ the CronJob uses. Upstream:
    re-enter the typed secrets with <code>make bao-secrets</code> and let the
    <code>PushSecret</code>s generate the rest anew — which loses whatever was encrypted
    with the old keys, Velero's volume backups among them.</li>
-<li>Once the platform is Synced and Healthy, push the <code>velero</code> copy back
-   (<a href="#restoring-from-the-copy">Restoring from the copy</a>) and restore
-   workloads with a Velero restore.</li>
+<li>Verify <code>nas</code> is Available and the original <a href="../../platform/velero/#repository-password">repository password</a>
+   recovered. Wait for Velero to discover backups, then <a href="#velero-restore">restore</a>.</li>
 </ol>
 
 

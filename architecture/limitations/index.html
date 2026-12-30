@@ -2623,9 +2623,9 @@ or work not yet done.</p>
 <td><a href="../boot-process/#every-boot-after-the-first">Boot &amp; Bootstrap Process</a></td>
 </tr>
 <tr>
-<td><strong>The object store survives one host down, no more</strong></td>
-<td>During every Kured reboot the RGW data pool, which holds the backups and Loki chunks, has no redundancy left, while <code>rbd-pool</code> still has some</td>
-<td>Accepted: a pool's erasure profile is fixed, so fixing it means a new pool and moving every bucket</td>
+<td><strong>The object store survives one host down</strong></td>
+<td>During Kured reboots the RGW pool holding database archives and Loki chunks has no redundancy left, while <code>rbd-pool</code> still has some</td>
+<td>A pool's erasure profile is fixed; changing it requires migrating every bucket</td>
 <td><a href="../../platform/rook-ceph/#object-storage">Object storage</a></td>
 </tr>
 <tr>
@@ -2666,9 +2666,9 @@ or work not yet done.</p>
 </tr>
 <tr>
 <td><strong>Single region, site and rack</strong></td>
-<td>Ceph replicates across nodes on one power feed and TrueNAS pulls the backups over the same LAN (<a href="../../operations/backups/#off-cluster-copy">Off-cluster copy</a>), so a site-level event takes everything</td>
-<td>Honest limit of a homelab: a copy off the site</td>
-<td>—</td>
+<td>Ceph and TrueNAS share a site, so a site-level event takes everything</td>
+<td>Store a copy off site</td>
+<td><a href="../../operations/backups/#backup-chain">Backup chain</a></td>
 </tr>
 <tr>
 <td><strong>No staging cluster</strong></td>
@@ -2683,9 +2683,9 @@ or work not yet done.</p>
 <td><a href="../../platform/cilium/#configuration">Cilium</a>, <a href="../../platform/authentik/#when-authentik-is-down">When Authentik is down</a></td>
 </tr>
 <tr>
-<td><strong>Backup copies hold plaintext Secrets and one all-powerful key</strong></td>
-<td>Velero's resource backups keep Secrets as plain JSON, and the NAS's <code>offsite-reader</code> key owns the bucket, so a leak of either exposes every Secret or the backups themselves</td>
-<td>Accepted; the NAS's snapshots outlive a deletion</td>
+<td><strong>Backup keys can read or delete backups</strong></td>
+<td>Velero's resource backups contain plaintext Secrets. The NAS's <code>offsite-reader</code> key owns the Ceph bucket</td>
+<td>Separate NAS keys and ZFS snapshots limit deletion damage</td>
 <td><a href="../../platform/velero/#repository-password">Repository password</a>, <a href="../../platform/rook-ceph/#off-cluster-reader">Off-cluster reader</a></td>
 </tr>
 </tbody>

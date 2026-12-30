@@ -34,7 +34,7 @@ A `CephObjectStore` provides an S3 endpoint at `http://rook-ceph-rgw-object-stor
 
 ### Off-cluster reader
 
-TrueNAS pulls the [off-cluster copy](<https://homelab.wlkr.ch/operations/backups/index.md#off-cluster-copy>) of Velero and database backups as `offsite-reader`, the `offsite` bucket owner.
+TrueNAS [pulls](<https://homelab.wlkr.ch/operations/backups/index.md#off-cluster-copy>) database archives and older backups as `offsite-reader`, the `offsite` bucket owner.
 
 | Setting | Why |
 | --- | --- |

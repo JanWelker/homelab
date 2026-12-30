@@ -2870,9 +2870,9 @@
 
 
 <h1 id="velero">Velero<a class="headerlink" href="#velero" title="Permanent link">&para;</a></h1>
-<p><a href="https://velero.io/">Velero</a> backs up objects and PVCs nightly to Ceph.
-The <code>nas</code> location supports independent <a href="../../operations/backups/#nas-buckets">TrueNAS</a>
-backups. See <a href="../../operations/backups/">coverage and restores</a>.</p>
+<p><a href="https://velero.io/">Velero</a> backs up objects and PVCs nightly to
+<a href="../../operations/backups/#nas-buckets">TrueNAS</a>.
+See <a href="../../operations/backups/">coverage and restores</a>.</p>
 <h2 id="at-a-glance">At a glance<a class="headerlink" href="#at-a-glance" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -2888,7 +2888,7 @@ backups. See <a href="../../operations/backups/">coverage and restores</a>.</p>
 </tr>
 <tr>
 <td>Depends on</td>
-<td><a href="../rook-ceph/">Rook-Ceph</a> for its S3 user and RBD snapshots</td>
+<td>TrueNAS, OpenBao and <a href="../rook-ceph/">Rook-Ceph</a></td>
 </tr>
 <tr>
 <td>If it is down</td>
@@ -2924,11 +2924,11 @@ backups. See <a href="../../operations/backups/">coverage and restores</a>.</p>
 </tr>
 <tr>
 <td><code>default</code> location</td>
-<td>The <a href="../rook-ceph/#backup-writers">Ceph writer</a> supplies environment credentials. Keep this location writable until expired backups are collected</td>
+<td><a href="../rook-ceph/#backup-writers">Ceph</a> supplies environment credentials. Keep it writable for restores, expiry and rollback</td>
 </tr>
 <tr>
 <td><code>nas</code> location</td>
-<td>ESO renders <code>nas-velero</code> as an AWS credentials file. An explicit <code>profile</code> makes both the plugin and Kopia prefer it over the Ceph environment</td>
+<td>Both schedules and the server default target it. An explicit <code>profile</code> makes the plugin and Kopia prefer ESO's <code>nas-velero</code> file over the Ceph environment</td>
 </tr>
 <tr>
 <td><code>velero-server</code> ServiceAccount</td>
@@ -3033,12 +3033,12 @@ unreachable; see <a href="#re-initialising-the-repositories">Re-initialising the
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>backups.velero.io<span class="w">           </span><span class="c1"># Completed, not PartiallyFailed</span>
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>volumesnapshotclass<span class="w"> </span>rook-ceph-block
 </span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>backuprepositories.velero.io<span class="w">  </span><span class="c1"># Ready</span>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>externalsecret<span class="w"> </span>velero-repo-credentials<span class="w">   </span><span class="c1"># SecretSynced</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>externalsecret<span class="w"> </span>velero-repo-credentials<span class="w"> </span>nas-velero<span class="w">   </span><span class="c1"># SecretSynced</span>
 </span></code></pre></div>
 <h2 id="pitfalls">Pitfalls<a class="headerlink" href="#pitfalls" title="Permanent link">&para;</a></h2>
 <div class="admonition warning">
 <p class="admonition-title">Every <code>BackupRepository</code> NotReady, <code>Access Denied</code> on <code>kopia.blobcfg</code></p>
-<p>Objects upload, volume data does not: RGW logs <code>PUT /offsite/backup.velero/kopia/...</code> from <code>minio-go</code> with no authenticated user while the AWS SDK's PUTs succeed. The S3 URL is plain HTTP again; see <code>s3Url</code> above.</p>
+<p>On Ceph, anonymous <code>minio-go</code> PUTs under <code>/offsite/backup.velero/kopia/</code> indicate a plain HTTP endpoint. Check <code>s3Url</code>.</p>
 </div>
 <div class="admonition warning">
 <p class="admonition-title">Every <code>BackupRepository</code> NotReady, <code>invalid repository password</code></p>
@@ -3091,8 +3091,8 @@ backups</strong>. Never run during a migration or with recoverable backups.</p>
 </li>
 </ol>
 <h3 id="removing-a-deleted-workload">Removing a deleted workload<a class="headerlink" href="#removing-a-deleted-workload" title="Permanent link">&para;</a></h3>
-<p>A removed namespace leaves its <code>BackupRepository</code> and its Kopia data in the
-bucket, which Velero never prunes.</p>
+<p>A removed namespace leaves Kopia data in each location. Wait for dependent
+backups to expire. These commands cover Ceph only.</p>
 <ol>
 <li>
 <p>Delete the repository object and its finished maintenance Jobs.</p>

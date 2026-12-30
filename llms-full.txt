@@ -1105,17 +1105,17 @@ Things this cluster does not do. None is a bug; each is an accepted tradeoff or 
 | **Automatic updates stop at patch releases** | Nodes follow the Kubernetes minor they were built with; a minor upgrade is manual | By design | [Nodes are pinned to a minor series](<https://homelab.wlkr.ch/operations/upgrades/index.md#nodes-are-pinned-to-a-minor-series>), [upgrading a minor deliberately](<https://homelab.wlkr.ch/operations/upgrades/index.md#upgrading-a-minor-version-deliberately>), [Kured](<https://homelab.wlkr.ch/platform/kured/index.md>) |
 | **The `infra` AppProject is permissive** | The `infra` AppProject allows every kind in every namespace, so a platform `application.yaml` can deploy anything anywhere | Narrow the projects | [Security Posture](<https://homelab.wlkr.ch/architecture/security/index.md#authorization>) |
 | **Reprovisioning needs the boot server on the segment** | Rebuilding a node needs `make serve` on the nodes' L2 segment, the DHCP pointing at it and a power cycle; there is no remote rebuild | A running node reboots and rejoins without it | [Boot & Bootstrap Process](<https://homelab.wlkr.ch/architecture/boot-process/index.md#every-boot-after-the-first>) |
-| **The object store survives one host down, no more** | During every Kured reboot the RGW data pool, which holds the backups and Loki chunks, has no redundancy left, while `rbd-pool` still has some | Accepted: a pool's erasure profile is fixed, so fixing it means a new pool and moving every bucket | [Object storage](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#object-storage>) |
+| **The object store survives one host down** | During Kured reboots the RGW pool holding database archives and Loki chunks has no redundancy left, while `rbd-pool` still has some | A pool's erasure profile is fixed; changing it requires migrating every bucket | [Object storage](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#object-storage>) |
 | **Cluster admin is a client certificate, not OIDC** | `output/kubeconfig` is `admin.conf`, a certificate only a CA rotation revokes; the API server has no OIDC | Accepted: one operator, LAN-only API | [Authorization](<https://homelab.wlkr.ch/architecture/security/index.md#authorization>) |
 | **OpenBao speaks plain HTTP inside the cluster** | Secrets and tokens cross the pod network unencrypted; WireGuard covers node-to-node | Accepted: a certificate would sit in the unseal path | [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md#at-a-glance>) |
 | **OSDs are unencrypted, the Rook toolbox is on, Loki has no tenants** | A pulled disk is readable; the toolbox is a standing Ceph admin shell; any Grafana Viewer reads every log line, the audit log included | Accepted: disks stay on site, runbooks need the toolbox, one Grafana user | [Rook-Ceph](<https://homelab.wlkr.ch/platform/rook-ceph/index.md>), [Logging](<https://homelab.wlkr.ch/platform/logging/index.md>) |
 | **SELinux is permissive on every node** | Flatcar's default: SELinux does not mediate a container escape, and Tetragon detects without confining | The denials are answered; enforce on one worker first | [Node hardening](<https://homelab.wlkr.ch/architecture/security/index.md#node-hardening>) |
 | **Ceph's daemons run privileged** | `hostpathRequiresPrivileged`, Rook's switch for SELinux hosts: `container_t` may not write their hostPath data. A privileged container has every capability and no seccomp filter | Accepted until the paths carry a label | [Rook Ceph](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#selinux>) |
 | **The `infra` hostnames and the LAN address are in public DNS** | The infra names resolve publicly to a LAN address, so anyone can list them; they stay LAN-only | Accepted: no split DNS to run | [external-dns](<https://homelab.wlkr.ch/platform/external-dns/index.md>) |
-| **Single region, site and rack** | Ceph replicates across nodes on one power feed and TrueNAS pulls the backups over the same LAN ([Off-cluster copy](<https://homelab.wlkr.ch/operations/backups/index.md#off-cluster-copy>)), so a site-level event takes everything | Honest limit of a homelab: a copy off the site | — |
+| **Single region, site and rack** | Ceph and TrueNAS share a site, so a site-level event takes everything | Store a copy off site | [Backup chain](<https://homelab.wlkr.ch/operations/backups/index.md#backup-chain>) |
 | **No staging cluster** | A merge to `main` is a production deployment | The pull request checks and diff preview | [Contributing](<https://homelab.wlkr.ch/development/contributing/index.md>) |
 | **The router and Authentik stand alone** | The router carries every Internet request and the BGP sessions; Authentik every UI login | LAN clients still reach the Gateways over L2 | [Cilium](<https://homelab.wlkr.ch/platform/cilium/index.md#configuration>), [When Authentik is down](<https://homelab.wlkr.ch/platform/authentik/index.md#when-authentik-is-down>) |
-| **Backup copies hold plaintext Secrets and one all-powerful key** | Velero's resource backups keep Secrets as plain JSON, and the NAS's `offsite-reader` key owns the bucket, so a leak of either exposes every Secret or the backups themselves | Accepted; the NAS's snapshots outlive a deletion | [Repository password](<https://homelab.wlkr.ch/platform/velero/index.md#repository-password>), [Off-cluster reader](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#off-cluster-reader>) |
+| **Backup keys can read or delete backups** | Velero's resource backups contain plaintext Secrets. The NAS's `offsite-reader` key owns the Ceph bucket | Separate NAS keys and ZFS snapshots limit deletion damage | [Repository password](<https://homelab.wlkr.ch/platform/velero/index.md#repository-password>), [Off-cluster reader](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#off-cluster-reader>) |
 
 # Security Posture
 
@@ -1299,7 +1299,7 @@ One row per directory under `payload/platform/`, with the Application name where
 | snapshot-controller | `backup` | The CSI snapshot controller Velero's volume snapshots need — see [Backups & Recovery](<https://homelab.wlkr.ch/operations/backups/index.md>) |
 | [tetragon](<https://homelab.wlkr.ch/platform/tetragon/index.md>) | `kube-system` | Runtime detection: execs, credential changes and sensitive file reads from the kernel |
 | [trivy-operator](<https://homelab.wlkr.ch/platform/trivy-operator/index.md>) | `trivy-system` | Vulnerability, misconfiguration, secret, RBAC and CIS scanning, every finding a CRD |
-| [velero](<https://homelab.wlkr.ch/platform/velero/index.md>) | `backup` | Volume and resource backups to the Ceph object store |
+| [velero](<https://homelab.wlkr.ch/platform/velero/index.md>) | `backup` | Volume and resource backups to TrueNAS |
 
 Across the platform, memory limits are set at roughly 2.5x the measured peak working set and requests at steady state; CPU is requested but never limited. The control-plane static pods take their requests, and the API server a soft `GOMEMLIMIT` so its heap collects before it fills the node, from the kubeadm patches in `ansible/templates/butane_node_config.yaml.j2`; they carry no limits, because a limit on the API server or etcd would OOM-kill the control plane. CoreDNS is [its own component](<https://homelab.wlkr.ch/platform/coredns/index.md>).
 
@@ -1388,7 +1388,7 @@ Nothing enforces an order: every Application syncs as soon as it exists and conv
 | Certificates | `certificates`, `external-dns` | a working `ClusterSecretStore` and the Route53 credentials in OpenBao |
 | Ingress | `gateway-api` | the wildcard certificates the Gateways terminate TLS with |
 | Services | `arc-runners`, `argocd-config`, `authentik`, `backup`, `kube-prometheus-stack`, `logging`, `metrics-server` | secrets, storage, the Gateways, and approved kubelet certificates |
-| Backends | `loki`, `velero` | the buckets `logging` and `backup` claim |
+| Backends | `loki`, `velero` | Ceph buckets and NAS credentials |
 | Agents | `alloy`, `tetragon` | Loki, so the collector has somewhere to ship |
 | Policy | `descheduler`, `kured`, `security`, `security-profiles-operator`, `trivy-operator` | namespaces to label, a Prometheus to scrape and metrics-server for node usage; kured reboots only on a staged update, never on a fresh install |
 | Workloads | `workloads` | nothing on its own; the workloads it generates wait for the platform resources they reference — see the [workloads repository](<https://homelab.wlkr.ch/development/add-workload/index.md>) |
@@ -3628,7 +3628,7 @@ A `CephObjectStore` provides an S3 endpoint at `http://rook-ceph-rgw-object-stor
 
 ### Off-cluster reader
 
-TrueNAS pulls the [off-cluster copy](<https://homelab.wlkr.ch/operations/backups/index.md#off-cluster-copy>) of Velero and database backups as `offsite-reader`, the `offsite` bucket owner.
+TrueNAS [pulls](<https://homelab.wlkr.ch/operations/backups/index.md#off-cluster-copy>) database archives and older backups as `offsite-reader`, the `offsite` bucket owner.
 
 | Setting | Why |
 | --- | --- |
@@ -4474,14 +4474,14 @@ A completed scan job counts against `concurrentScanJobsLimit` until `scanJobTTL`
 
 # Velero
 
-[Velero](<https://velero.io/>) backs up objects and PVCs nightly to Ceph. The `nas` location supports independent [TrueNAS](<https://homelab.wlkr.ch/operations/backups/index.md#nas-buckets>) backups. See [coverage and restores](<https://homelab.wlkr.ch/operations/backups/index.md>).
+[Velero](<https://velero.io/>) backs up objects and PVCs nightly to [TrueNAS](<https://homelab.wlkr.ch/operations/backups/index.md#nas-buckets>). See [coverage and restores](<https://homelab.wlkr.ch/operations/backups/index.md>).
 
 ## At a glance
 
 |  |  |
 | --- | --- |
 | Namespace | `backup` |
-| Depends on | [Rook-Ceph](<https://homelab.wlkr.ch/platform/rook-ceph/index.md>) for its S3 user and RBD snapshots |
+| Depends on | TrueNAS, OpenBao and [Rook-Ceph](<https://homelab.wlkr.ch/platform/rook-ceph/index.md>) |
 | If it is down | Nightly backups stop; `VeleroBackupTooOld` fires |
 | Health check | `kubectl -n backup get backupstoragelocation` reads `Available` |
 | Files | [`payload/platform/velero/`](<https://github.com/JanWelker/homelab/tree/main/payload/platform/velero>), [`payload/platform/backup/`](<https://github.com/JanWelker/homelab/tree/main/payload/platform/backup>), [`payload/platform/snapshot-controller/`](<https://github.com/JanWelker/homelab/tree/main/payload/platform/snapshot-controller>) |
@@ -4494,8 +4494,8 @@ In `application.yaml`'s `valuesObject` unless a file is named:
 | --- | --- |
 | Ceph `checksumAlgorithm` and HTTPS Gateway | RGW rejects trailing checksums and, since [CVE-2026-54330](<https://docs.ceph.com/en/latest/security/CVE-2026-54330/>), Kopia's plain-HTTP streaming signatures |
 | `velero-plugin-for-aws` | Check [compatibility](<https://github.com/velero-io/velero-plugin-for-aws#compatibility>) with the chart's appVersion |
-| `default` location | The [Ceph writer](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#backup-writers>) supplies environment credentials. Keep this location writable until expired backups are collected |
-| `nas` location | ESO renders `nas-velero` as an AWS credentials file. An explicit `profile` makes both the plugin and Kopia prefer it over the Ceph environment |
+| `default` location | [Ceph](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#backup-writers>) supplies environment credentials. Keep it writable for restores, expiry and rollback |
+| `nas` location | Both schedules and the server default target it. An explicit `profile` makes the plugin and Kopia prefer ESO's `nas-velero` file over the Ceph environment |
 | `velero-server` ServiceAccount | Restricts NAS egress to the server, agents, movers and maintenance Jobs |
 | `defaultSnapshotMoveData`, `deployNodeAgent`, `uploaderType: kopia` | A CSI snapshot lives in the same cluster; the data mover streams it into the bucket and deletes it |
 | `volumeSnapshotLocation: []` | The chart's placeholder renders a `VolumeSnapshotLocation` the CRD rejects, failing every sync; Helm replaces lists, so the empty list removes it |
@@ -4544,7 +4544,7 @@ kubectl -n backup get backupstoragelocation       # Available
 kubectl -n backup get backups.velero.io           # Completed, not PartiallyFailed
 kubectl -n backup get volumesnapshotclass rook-ceph-block
 kubectl -n backup get backuprepositories.velero.io  # Ready
-kubectl -n backup get externalsecret velero-repo-credentials   # SecretSynced
+kubectl -n backup get externalsecret velero-repo-credentials nas-velero   # SecretSynced
 ```
 
 ## Pitfalls
@@ -4553,7 +4553,7 @@ kubectl -n backup get externalsecret velero-repo-credentials   # SecretSynced
 >
 > **Every `BackupRepository` NotReady, `Access Denied` on `kopia.blobcfg`**
 >
-> Objects upload, volume data does not: RGW logs `PUT /offsite/backup.velero/kopia/...` from `minio-go` with no authenticated user while the AWS SDK's PUTs succeed. The S3 URL is plain HTTP again; see `s3Url` above.
+> On Ceph, anonymous `minio-go` PUTs under `/offsite/backup.velero/kopia/` indicate a plain HTTP endpoint. Check `s3Url`.
 
 > [!WARNING]
 >
@@ -4614,7 +4614,7 @@ Last resort after permanent password loss. This discards **all Ceph Velero backu
 
 ### Removing a deleted workload
 
-A removed namespace leaves its `BackupRepository` and its Kopia data in the bucket, which Velero never prunes.
+A removed namespace leaves Kopia data in each location. Wait for dependent backups to expire. These commands cover Ceph only.
 
 1. Delete the repository object and its finished maintenance Jobs.
 
@@ -4692,8 +4692,8 @@ The Rook toolbox pod is enabled, so `ceph status`, `ceph osd tree` and `ceph hea
 
 | Data | Backed up | How |
 | --- | --- | --- |
-| Kubernetes objects | Nightly | [Velero](<#velero>) to the Ceph object store |
-| Ceph RBD volumes (PVCs) | Nightly | Velero CSI snapshot, moved into the object store |
+| Kubernetes objects | Nightly | [Velero](<#velero>) to TrueNAS |
+| Ceph RBD volumes (PVCs) | Nightly | Velero moves CSI snapshots to TrueNAS |
 | PostgreSQL databases | Continuous WAL, nightly base backup | [CloudNativePG's Barman Cloud plugin](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#backups>), each database to its own prefix; restores to a point in time |
 | Grafana dashboards | Nightly | Its PVC is covered by the above |
 | etcd (raw) | Nightly | [CronJob](<#etcd>) straight to the NAS |
@@ -4705,7 +4705,7 @@ The Rook toolbox pod is enabled, so `ceph status`, `ceph osd tree` and `ceph hea
 
 ## Backup chain
 
-etcd and OpenBao upload to [NAS buckets](<#nas-buckets>). TrueNAS pulls Velero and database backups from Ceph's `offsite` bucket. Verify completion: jobs can overlap and databases archive WAL continuously.
+etcd, OpenBao and Velero upload to [NAS buckets](<#nas-buckets>). TrueNAS pulls database archives and older backups from Ceph. Verify completion: jobs overlap and WAL archiving is continuous.
 
 ```
 flowchart LR
@@ -4713,16 +4713,17 @@ flowchart LR
         offsite[("offsite")]
         etcd["etcd-backup<br/>CronJob"]
         bao["openbao-snapshot<br/>CronJob"]
-        velero["Velero<br/>schedule"] -->|"backup.velero/"| offsite
+        velero["Velero<br/>schedules"]
         cnpg["CloudNativePG<br/>WAL + base backup"] -->|"&lt;namespace&gt;.db/"| offsite
     end
     subgraph nas["TrueNAS"]
         pull["Cloud Sync<br/>PULL, SYNC"] --> dataset[("encrypted<br/>dataset")]
         dataset --> snaps["periodic<br/>ZFS snapshots"]
-        buckets[("backup-etcd<br/>backup-openbao")] --> snaps
+        buckets[("backup-etcd<br/>backup-openbao<br/>backup-velero")] --> snaps
     end
     etcd --> buckets
     bao --> buckets
+    velero --> buckets
     offsite -->|"offsite-reader keys"| pull
 ```
 
@@ -4730,13 +4731,13 @@ flowchart LR
 | --- | --- | --- |
 | etcd, OpenBao, Velero, databases | Their CronJobs, `payload/platform/velero/application.yaml` and each `ScheduledBackup`, in UTC | Nightly |
 | TrueNAS Cloud Sync task | The NAS | 07:00 local time, after the last of the above |
-| TrueNAS periodic snapshot task | The NAS | 09:00 local time, after the pull |
+| TrueNAS periodic snapshots | The NAS | 09:00 local time, pull destination and bucket datasets |
 
 Update these times when changing the NAS tasks.
 
 ## What is not covered
 
-**Velero's and the databases' backups land in the same cluster's Ceph first**, which does not survive losing the cluster, so TrueNAS pulls a [copy](<#off-cluster-copy>) nightly. The NAS sits on the same LAN, so a fire or theft can take both; nothing leaves the house yet.
+**NAS downtime** interrupts direct backups and restores. PostgreSQL keeps archiving to Ceph. Losing the site takes both copies.
 
 Nothing backs up the deployment host's `output/` either:
 
@@ -4759,17 +4760,16 @@ Check backup freshness alerts in [Monitoring](<https://homelab.wlkr.ch/platform/
 | --- | --- |
 | Schedule | `schedules` in `payload/platform/velero/application.yaml` sets nightly backups and their `ttl` |
 | Scope | All namespaces except `kube-system` (rebuilt from Git, and large) and `trivy-system` (rescanned), minus `events` (they expire anyway), Secrets in `claude-*` and any PVC labelled `velero.io/exclude-from-backup`, which is only Prometheus's |
-| Destination | `offsite/backup.velero/` in the [Ceph object store](<https://homelab.wlkr.ch/platform/rook-ceph/index.md>), written as its own [backup writer](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#backup-writers>) |
-| Volume data | CSI snapshot, streamed into the object store by the data mover (Kopia), snapshot deleted; the durable copy is in the object store |
+| Destination | [Storage locations](<https://homelab.wlkr.ch/platform/velero/index.md#configuration>): `nas` for new backups, `default` for earlier Ceph backups |
+| Volume data | Kopia streams CSI snapshots to S3, then Velero deletes the snapshots |
 | Encryption | Volume data only, with a password from OpenBao a restore needs; Secrets in the resource backups are plain JSON — see [Repository password](<https://homelab.wlkr.ch/platform/velero/index.md#repository-password>) |
 
-The `velero` CLI defaults to the `velero` namespace; pass `-n backup` every time.
+Check both schedules. Match completed uploads to eligible PVCs, including every database instance. Verify the backup directories and `kopia/` in the bucket and its next ZFS snapshot.
 
 ```bash
-kubectl -n backup get backups.velero.io
-kubectl -n backup get backupstoragelocation     # should be Available
-
-velero -n backup backup create manual-$(date +%s) --include-namespaces my-app
+kubectl -n backup get schedules.velero.io,backups.velero.io
+kubectl -n backup get datauploads.velero.io -l velero.io/backup-name=<backup>
+velero -n backup backup create manual-$(date +%s) --from-schedule velero-daily
 ```
 
 ## etcd
@@ -4852,7 +4852,7 @@ TrueNAS pulls [`offsite`](<#backup-chain>) independently of direct uploads.
 | `BackupCronJobStale`, `CNPGBackupStale` | Detect missed scheduled backups even without a failed Job |
 | Cloud Sync `PULL`, `SYNC` | Mirrors `offsite`, including deletions |
 | Periodic ZFS snapshots | Retain earlier copies beyond cluster retention to recover from corruption or deletion |
-| Scheduled after the nightly backups | A Kopia repository pulled while it is being written is inconsistent |
+| Pull after backups | Check completion before relying on the copy |
 | Encrypted dataset | Velero includes plaintext Secrets; [database backups](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#backups>) are also unencrypted |
 
 A removed writer's prefix stays in `offsite` until it is deleted by hand. Which users the bucket policy grants:
@@ -4921,7 +4921,7 @@ Keep the copy encrypted outside Git.
 
 ### Restoring from the copy
 
-Restore Velero and CloudNativePG prefixes into the rebuilt cluster's `offsite` first. The policy grants access by prefix regardless of uploader. Restore etcd and OpenBao directly from their NAS buckets.
+Only database archives and older Ceph backups need copying into `offsite`. Restore direct uploads from their NAS buckets.
 
 1. Once Rook has bound `offsite-bucket` again, export its keys and the path-style config.
 
@@ -5043,11 +5043,11 @@ Every etcd member restores from the same snapshot, then all three static pods co
 
 ### Rebuild from scratch
 
-1. Have the Git repository, the OpenBao unseal keys and operator login, and the newest snapshot in `backup-openbao` and the [off-cluster copy](<#off-cluster-copy>) of `backup.velero/`; an etcd snapshot is optional and skips re-issuing certificates.
+1. Have Git, the OpenBao unseal keys and operator login, the latest Raft snapshot and independent [NAS access](<#nas-buckets>). An etcd snapshot saves reissuing certificates.
 2. Move the old `openbao-init.json` and `openbao-operator.json` out of `output/credentials/`: `make bao-init` refuses while either exists, because keys from another cluster unseal nothing.
 3. Provision the cluster per the [Quickstart](<https://homelab.wlkr.ch/quickstart/index.md>) from step 1.
 4. When every `ExternalSecret` is Degraded, `make bao-init`, then either restore the OpenBao snapshot as above, which puts the old files back, or re-enter the typed secrets with `make bao-secrets` and let the `PushSecret`s generate the rest anew — which loses whatever was encrypted with the old keys, Velero's volume backups among them.
-5. Once the platform is Synced and Healthy, push the `velero` copy back ([Restoring from the copy](<#restoring-from-the-copy>)) and restore workloads with a Velero restore.
+5. Verify `nas` is Available and the original [repository password](<https://homelab.wlkr.ch/platform/velero/index.md#repository-password>) recovered. Wait for Velero to discover backups, then [restore](<#velero-restore>).
 
 # Control Plane VIP
 
@@ -5468,9 +5468,9 @@ The disk layout is applied by Ignition at install only; [reprovisioning](<#repro
 
 > [!CAUTION]
 >
-> **The backups are inside the thing being wiped**
+> **Wiping Ceph destroys database archives**
 >
-> Every backup CronJob and Velero write to the Ceph object store this destroys — see [Backups & Recovery](<https://homelab.wlkr.ch/operations/backups/index.md#what-is-not-covered>). Copy anything you intend to restore from **off-cluster** first.
+> Verify [direct NAS backups](<https://homelab.wlkr.ch/operations/backups/index.md#nas-buckets>) and their ZFS snapshots before wiping storage.
 
 1. Confirm the [off-cluster copy](<https://homelab.wlkr.ch/operations/backups/index.md#off-cluster-copy>) ran after the last nightly backup, and copy anything in a PVC not reproducible from Git.
 2. Edit whatever needs editing under `ansible/`.
