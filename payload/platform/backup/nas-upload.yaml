@@ -1,0 +1,44 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nas-upload
+  namespace: backup
+data:
+  upload.sh: |
+    set -eu
+    : "${AWS_ACCESS_KEY_ID:?missing key ID}" "${AWS_SECRET_ACCESS_KEY:?missing secret}"
+    case "$S3_ENDPOINT" in https://*) ;; *) echo "Expected HTTPS" >&2; exit 1 ;; esac
+    export HOME=/tmp AWS_CONFIG_FILE=/tmp/aws-config
+    printf '[default]\ns3 =\n    addressing_style = path\n' > "$AWS_CONFIG_FILE"
+    s3() { aws --endpoint-url "$S3_ENDPOINT" "$@"; }
+
+    case "$1" in
+      etcd) ext=db ;;
+      openbao) ext=snap ;;
+      *) exit 1 ;;
+    esac
+    bucket="backup-$1"
+    file="/snapshot/$1.$ext"
+    key="$1-$(date -u +%Y%m%dT%H%M%SZ).$ext"
+    s3 s3 cp "$file" "s3://$bucket/$key" --no-progress
+    bytes=$(s3 s3api head-object --bucket "$bucket" --key "$key" --query ContentLength --output text)
+    [ "$bytes" -eq "$(wc -c < "$file")" ] && [ "$bytes" -gt 0 ] || {
+      echo "Unexpected size for $key" >&2
+      exit 1
+    }
+    sha256sum "$file"
+
+    # Complete every page first. Explicit encoding keeps newlines inside keys escaped.
+    s3 s3api list-objects-v2 --bucket "$bucket" --encoding-type url \
+      --query 'Contents[].[Key]' --output text > /tmp/list
+    grep -E "^$1-[0-9]{8}T[0-9]{6}Z[.]$ext$" /tmp/list > /tmp/keys
+    LC_ALL=C sort -u /tmp/keys > /tmp/sorted
+    [ "$(tail -n 1 /tmp/sorted)" = "$key" ] || {
+      echo "Newest listed snapshot differs from $key; skipping deletion" >&2
+      exit 1
+    }
+    head -n -14 /tmp/sorted > /tmp/expired
+    while read -r old; do
+      s3 s3 rm "s3://$bucket/$old"
+    done < /tmp/expired

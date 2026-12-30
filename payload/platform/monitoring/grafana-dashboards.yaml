@@ -1,0 +1,290 @@
+---
+# Local dashboard for the agent-mooring usage exporter. The chart has none.
+# Pick one pod per account window by observation time, including for history.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: monitoring-grafana-dashboards
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+data:
+  ai-subscriptions.json: |
+    {
+      "title": "AI subscriptions",
+      "uid": "ai-subscriptions",
+      "description": "Claude and OpenAI account limits and model activity in the homelab OpenCode session.",
+      "tags": ["opencode", "claude", "openai"],
+      "timezone": "browser",
+      "schemaVersion": 39,
+      "editable": true,
+      "refresh": "1m",
+      "time": {"from": "now-24h", "to": "now"},
+      "links": [
+        {
+          "title": "Usage metrics",
+          "type": "link",
+          "icon": "doc",
+          "url": "https://homelab-apps.wlkr.ch/claude-agents/#usage-metrics",
+          "targetBlank": true
+        }
+      ],
+      "templating": {
+        "list": [
+          {
+            "name": "datasource",
+            "type": "datasource",
+            "query": "prometheus",
+            "label": "Data source",
+            "current": {},
+            "refresh": 1
+          },
+          {
+            "name": "period",
+            "label": "Model activity",
+            "type": "custom",
+            "query": "1h,5h,24h,7d",
+            "current": {"text": "24h", "value": "24h"},
+            "options": [
+              {"text": "1h", "value": "1h", "selected": false},
+              {"text": "5h", "value": "5h", "selected": false},
+              {"text": "24h", "value": "24h", "selected": true},
+              {"text": "7d", "value": "7d", "selected": false}
+            ]
+          }
+        ]
+      },
+      "panels": [
+        {
+          "id": 1,
+          "type": "table",
+          "title": "Account limits",
+          "description": "Latest report per account and window across running pods. Used and elapsed refer to the same observation. The estimate assumes the average pace since the window opened continues. No reading means the provider has not reported this window or it has reset. For OpenAI, enter a verified reading if available.",
+          "gridPos": {"x": 0, "y": 0, "w": 24, "h": 7},
+          "datasource": {"type": "prometheus", "uid": "${datasource}"},
+          "targets": [
+            {
+              "refId": "A", "format": "table", "instant": true, "range": false,
+              "expr": "label_join(max by (provider, window, source, outlook) (topk by (provider, window) (1, mooring_subscription_observed_timestamp_seconds{namespace=\"claude-homelab\"})) * 1000, \"plan\", \" · \", \"provider\", \"window\")"
+            },
+            {
+              "refId": "B", "format": "table", "instant": true, "range": false,
+              "expr": "max by (provider, window) (mooring_subscription_used_ratio{namespace=\"claude-homelab\"} and on (provider, window, pod) topk by (provider, window) (1, mooring_subscription_observed_timestamp_seconds{namespace=\"claude-homelab\"}))"
+            },
+            {
+              "refId": "C", "format": "table", "instant": true, "range": false,
+              "expr": "max by (provider, window) (mooring_subscription_elapsed_ratio{namespace=\"claude-homelab\"} and on (provider, window, pod) topk by (provider, window) (1, mooring_subscription_observed_timestamp_seconds{namespace=\"claude-homelab\"}))"
+            },
+            {
+              "refId": "D", "format": "table", "instant": true, "range": false,
+              "expr": "max by (provider, window) (mooring_subscription_reset_timestamp_seconds{namespace=\"claude-homelab\"} and on (provider, window, pod) topk by (provider, window) (1, mooring_subscription_observed_timestamp_seconds{namespace=\"claude-homelab\"})) * 1000"
+            },
+            {
+              "refId": "E", "format": "table", "instant": true, "range": false,
+              "expr": "max by (provider, window) (mooring_subscription_forecast_timestamp_seconds{namespace=\"claude-homelab\"} and on (provider, window, pod) topk by (provider, window) (1, mooring_subscription_observed_timestamp_seconds{namespace=\"claude-homelab\"})) * 1000"
+            }
+          ],
+          "transformations": [
+            {"id": "merge", "options": {}},
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {"Time": true, "provider": true, "window": true},
+                "indexByName": {"plan": 0, "Value #B": 1, "Value #C": 2, "outlook": 3, "Value #E": 4, "Value #D": 5, "Value #A": 6, "source": 7},
+                "renameByName": {
+                  "plan": "Subscription", "Value #B": "Used", "Value #C": "Time elapsed",
+                  "outlook": "Outlook", "Value #E": "Est. limit", "Value #D": "Resets",
+                  "Value #A": "Observed", "source": "Source"
+                }
+              }
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {"noValue": "—", "custom": {"align": "left", "minWidth": 125}},
+            "overrides": [
+              {
+                "matcher": {"id": "byRegexp", "options": "^(Used|Time elapsed)$"},
+                "properties": [
+                  {"id": "unit", "value": "percentunit"},
+                  {"id": "min", "value": 0}, {"id": "max", "value": 1}, {"id": "decimals", "value": 0},
+                  {"id": "custom.cellOptions", "value": {"type": "gauge", "mode": "basic", "valueDisplayMode": "text"}},
+                  {"id": "color", "value": {"mode": "fixed", "fixedColor": "light-blue"}}
+                ]
+              },
+              {
+                "matcher": {"id": "byName", "options": "Used"},
+                "properties": [
+                  {"id": "color", "value": {"mode": "thresholds"}},
+                  {"id": "thresholds", "value": {"mode": "absolute", "steps": [
+                    {"color": "green", "value": null}, {"color": "orange", "value": 0.8}, {"color": "red", "value": 0.95}
+                  ]}}
+                ]
+              },
+              {
+                "matcher": {"id": "byRegexp", "options": "^(Est. limit|Resets|Observed)$"},
+                "properties": [
+                  {"id": "unit", "value": "time:MMM D, HH:mm"},
+                  {"id": "mappings", "value": [{"type": "value", "options": {"0": {"text": "—"}}}]}
+                ]
+              },
+              {
+                "matcher": {"id": "byName", "options": "Outlook"},
+                "properties": [
+                  {"id": "custom.cellOptions", "value": {"type": "color-text"}},
+                  {"id": "mappings", "value": [{"type": "value", "options": {
+                    "Before reset": {"color": "orange"}, "Limit reached": {"color": "red"},
+                    "Resets first": {"color": "green"}, "Update needed": {"color": "orange"},
+                    "No reading": {"color": "text"}, "Too early": {"color": "blue"}
+                  }}]}
+                ]
+              },
+              {
+                "matcher": {"id": "byName", "options": "Source"},
+                "properties": [
+                  {"id": "custom.width", "value": 100},
+                  {"id": "mappings", "value": [{"type": "value", "options": {"None": {"text": "—"}}}]}
+                ]
+              }
+            ]
+          },
+          "options": {"showHeader": true, "cellHeight": "sm", "frozenColumns": 1, "sortBy": [{"displayName": "Subscription", "desc": false}]}
+        },
+        {
+          "id": 2,
+          "type": "bargauge",
+          "title": "Assistant steps by model · last $period",
+          "description": "One step per OpenCode assistant message, including tool steps, subagents and attempts without token reports. Only running pods contribute. Model activity sets the lookback from the end of the chosen time range.",
+          "gridPos": {"x": 0, "y": 7, "w": 12, "h": 7},
+          "datasource": {"type": "prometheus", "uid": "${datasource}"},
+          "targets": [
+            {
+              "refId": "A", "instant": true, "range": false, "legendFormat": "{{provider}} / {{model}}",
+              "expr": "sort_desc(sum by (provider, model) (mooring_opencode_model_steps{namespace=\"claude-homelab\",period=\"$period\"}))"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {"min": 0, "unit": "none", "decimals": 0, "color": {"mode": "fixed", "fixedColor": "orange"}},
+            "overrides": [
+              {
+                "matcher": {"id": "byRegexp", "options": "/^OpenAI/"},
+                "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "green"}}]
+              }
+            ]
+          },
+          "options": {
+            "orientation": "horizontal", "displayMode": "basic", "showUnfilled": true, "valueMode": "text",
+            "reduceOptions": {"values": false, "calcs": ["lastNotNull"], "fields": ""}
+          }
+        },
+        {
+          "id": 3,
+          "type": "bargauge",
+          "title": "Output tokens by model · last $period",
+          "description": "OpenCode output tokens from the same running pods. Models and providers can consume their subscription allowances at different rates.",
+          "gridPos": {"x": 12, "y": 7, "w": 12, "h": 7},
+          "datasource": {"type": "prometheus", "uid": "${datasource}"},
+          "targets": [
+            {
+              "refId": "A", "instant": true, "range": false, "legendFormat": "{{provider}} / {{model}}",
+              "expr": "sort_desc(sum by (provider, model) (mooring_opencode_model_output_tokens{namespace=\"claude-homelab\",period=\"$period\"}))"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {"min": 0, "unit": "locale", "decimals": 0, "color": {"mode": "fixed", "fixedColor": "orange"}},
+            "overrides": [
+              {
+                "matcher": {"id": "byRegexp", "options": "/^OpenAI/"},
+                "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "green"}}]
+              }
+            ]
+          },
+          "options": {
+            "orientation": "horizontal", "displayMode": "basic", "showUnfilled": true, "valueMode": "text",
+            "reduceOptions": {"values": false, "calcs": ["lastNotNull"], "fields": ""}
+          }
+        },
+        {
+          "id": 4,
+          "type": "timeseries",
+          "title": "Five-hour allowance used",
+          "description": "Last reported share of the five-hour allowance. A flat line can mean there is no new report. Gaps mean no current reading was available.",
+          "gridPos": {"x": 0, "y": 14, "w": 12, "h": 7},
+          "datasource": {"type": "prometheus", "uid": "${datasource}"},
+          "targets": [
+            {
+              "refId": "A", "range": true, "legendFormat": "{{provider}}",
+              "expr": "max by (provider) (mooring_subscription_used_ratio{namespace=\"claude-homelab\",window=\"5h\"} and on (provider, window, pod) topk by (provider) (1, mooring_subscription_observed_timestamp_seconds{namespace=\"claude-homelab\",window=\"5h\"}))"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit", "min": 0, "max": 1, "decimals": 0, "color": {"mode": "fixed", "fixedColor": "orange"},
+              "custom": {"lineInterpolation": "stepAfter", "fillOpacity": 9, "lineWidth": 2, "spanNulls": false, "showPoints": "auto"}
+            },
+            "overrides": [
+              {"matcher": {"id": "byName", "options": "OpenAI"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "green"}}]}
+            ]
+          },
+          "options": {"tooltip": {"mode": "multi"}, "legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}}
+        },
+        {
+          "id": 5,
+          "type": "timeseries",
+          "title": "Weekly allowance used",
+          "description": "Last reported share of the seven-day allowance. A flat line can mean there is no new report. Gaps mean no current reading was available.",
+          "gridPos": {"x": 12, "y": 14, "w": 12, "h": 7},
+          "datasource": {"type": "prometheus", "uid": "${datasource}"},
+          "targets": [
+            {
+              "refId": "A", "range": true, "legendFormat": "{{provider}}",
+              "expr": "max by (provider) (mooring_subscription_used_ratio{namespace=\"claude-homelab\",window=\"7d\"} and on (provider, window, pod) topk by (provider) (1, mooring_subscription_observed_timestamp_seconds{namespace=\"claude-homelab\",window=\"7d\"}))"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit", "min": 0, "max": 1, "decimals": 0, "color": {"mode": "fixed", "fixedColor": "orange"},
+              "custom": {"lineInterpolation": "stepAfter", "fillOpacity": 9, "lineWidth": 2, "spanNulls": false, "showPoints": "auto"}
+            },
+            "overrides": [
+              {"matcher": {"id": "byName", "options": "OpenAI"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "green"}}]}
+            ]
+          },
+          "options": {"tooltip": {"mode": "multi"}, "legend": {"displayMode": "list", "placement": "bottom", "showLegend": true}}
+        },
+        {
+          "id": 6,
+          "type": "text",
+          "title": "Reading the estimates",
+          "gridPos": {"x": 0, "y": 21, "w": 16, "h": 5},
+          "options": {
+            "mode": "markdown",
+            "content": "**Claude** updates when a reply includes usage. **OpenAI** needs a [manual reading](https://homelab-apps.wlkr.ch/claude-agents/#usage-metrics) with this sign-in.\n\n**Est. limit** assumes the average pace at the last report continues. Model rankings cover OpenCode on running pods only."
+          }
+        },
+        {
+          "id": 7,
+          "type": "stat",
+          "title": "OpenCode data by pod",
+          "description": "Ready means the local usage records were readable. Unreachable means the scrape failed. Sleeping workers are absent. If there is no data, check the PodMonitor and the module setting.",
+          "gridPos": {"x": 16, "y": 21, "w": 8, "h": 5},
+          "datasource": {"type": "prometheus", "uid": "${datasource}"},
+          "targets": [
+            {
+              "refId": "A", "instant": true, "range": false, "legendFormat": "{{pod}}",
+              "expr": "max by (pod) (mooring_opencode_read_success{namespace=\"claude-homelab\"} or on (pod) (up{namespace=\"claude-homelab\",endpoint=\"usage-metrics\"} * 0 - 1))"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "No targets", "color": {"mode": "fixed", "fixedColor": "text"},
+              "mappings": [{"type": "value", "options": {
+                "1": {"text": "Ready", "color": "green"}, "0": {"text": "Read failed", "color": "orange"},
+                "-1": {"text": "Unreachable", "color": "red"}
+              }}]
+            },
+            "overrides": []
+          },
+          "options": {"graphMode": "none", "colorMode": "value", "textMode": "value_and_name", "text": {"titleSize": 14, "valueSize": 22}, "reduceOptions": {"values": false, "calcs": ["lastNotNull"], "fields": ""}}
+        }
+      ]
+    }

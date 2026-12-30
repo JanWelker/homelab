@@ -7,14 +7,12 @@ metadata:
   annotations:
     argocd.argoproj.io/manifest-generate-paths: .
     link.argocd.argoproj.io/external-link: https://monitoring.infra.k8s.wlkr.ch
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
 spec:
   project: infra
   sources:
     - repoURL: https://prometheus-community.github.io/helm-charts
       chart: kube-prometheus-stack
-      targetRevision: 96.5.0
+      targetRevision: 96.11.0
       helm:
         valuesObject:
           # The CRDs are the prometheus-operator-crds Application.
@@ -70,12 +68,13 @@ spec:
             grafana.ini:
               server:
                 root_url: https://monitoring.infra.k8s.wlkr.ch
-              # Nothing leaves for Grafana Labs or Gravatar; see
-              # docs/platform/monitoring.md
+              # See docs/platform/monitoring.md#grafana
               analytics:
                 reporting_enabled: false
                 check_for_updates: false
                 check_for_plugin_updates: false
+              plugins:
+                disable_plugins: grafana-assistantonboarding-app
               security:
                 disable_gravatar: true
                 cookie_secure: true
@@ -115,6 +114,8 @@ spec:
             persistence:
               enabled: true
               type: pvc
+              annotations:
+                argocd.argoproj.io/sync-options: Prune=false,Delete=false
               storageClassName: rook-ceph-block
               accessModes:
                 - ReadWriteOnce
@@ -152,6 +153,8 @@ spec:
                           value: "strict-origin-when-cross-origin"
 
           prometheus:
+            annotations:
+              argocd.argoproj.io/sync-options: Prune=false,Delete=false
             serviceAccount:
               # The control-plane monitors read the pod's projected token
               # instead; see docs/platform/monitoring.md#scrape-targets
@@ -226,6 +229,8 @@ spec:
                   memory: 8Gi
 
           alertmanager:
+            annotations:
+              argocd.argoproj.io/sync-options: Prune=false,Delete=false
             # Nothing binds Alertmanager to RBAC; the token is only exposure.
             serviceAccount:
               automountServiceAccountToken: false

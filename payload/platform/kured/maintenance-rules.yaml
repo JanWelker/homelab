@@ -1,0 +1,87 @@
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: kured-maintenance
+  namespace: kured
+spec:
+  groups:
+    - name: kured-maintenance
+      interval: 30s
+      rules:
+        - record: kured:maintenance_check
+          labels:
+            check: etcd
+          expr: |
+            (
+              vector(1) and on() (
+                (count(count by (pod) (
+                  (etcd_server_has_leader{job="kube-etcd",pod=~"etcd-(odin|thor|loki)"} == 1)
+                  and (time() - timestamp(etcd_server_has_leader) < 90)
+                  and (time() - timestamp(etcd_server_is_leader) < 90)
+                  and on (namespace, job, instance) (up{job="kube-etcd"} == 1)
+                )) == 3)
+                and on() (
+                  sum(max by (pod) (etcd_server_is_leader{job="kube-etcd",pod=~"etcd-(odin|thor|loki)"})) == 1
+                )
+              )
+            ) or vector(0)
+        - record: kured:maintenance_check
+          labels:
+            check: ceph
+          expr: |
+            (
+              vector(1) and on() (
+                (ceph_health_status{namespace="rook-ceph"} == 0)
+                and (time() - timestamp(ceph_health_status) < 90)
+                and on (namespace, job, instance) (up{namespace="rook-ceph"} == 1)
+                and on (namespace, job, instance)
+                  (ceph_pool_metadata and (time() - timestamp(ceph_pool_metadata) < 90))
+                unless on (namespace, job, instance) (
+                  (ceph_pool_metadata or on (namespace, job, instance, pool_id) ceph_pg_total)
+                  unless on (namespace, job, instance, pool_id) (
+                    (ceph_pg_total > 0)
+                    and (time() - timestamp(ceph_pg_total) < 90)
+                    and on (namespace, job, instance, pool_id) (ceph_pg_total == ceph_pg_active)
+                    and on (namespace, job, instance, pool_id) (ceph_pg_total == ceph_pg_clean)
+                    and on (namespace, job, instance, pool_id) (time() - timestamp(ceph_pg_active) < 90)
+                    and on (namespace, job, instance, pool_id) (time() - timestamp(ceph_pg_clean) < 90)
+                  )
+                )
+              )
+            ) or vector(0)
+        - record: kured:maintenance_check
+          labels:
+            check: openbao
+          expr: |
+            (
+              vector(1) and on() (
+                (vault_core_unsealed{namespace="openbao",service="openbao-active"} == 1)
+                and (time() - timestamp(vault_core_unsealed) < 90)
+                and on (namespace, job, instance) (up{namespace="openbao",service="openbao-active"} == 1)
+              )
+              and on() (
+                count(count by (pod) (
+                  (kube_pod_labels{namespace="openbao",pod=~"openbao-[012]",label_openbao_sealed="false"} == 1)
+                  and (time() - timestamp(kube_pod_labels) < 90)
+                  and on (namespace, pod, job, instance) (
+                    (kube_pod_status_ready{namespace="openbao",condition="true"} == 1)
+                    and (time() - timestamp(kube_pod_status_ready) < 90)
+                  )
+                  and on (job, instance) (up{job="kube-state-metrics"} == 1)
+                )) == 3
+              )
+            ) or vector(0)
+        - record: kured:maintenance_healthy
+          expr: |
+            (
+              vector(1) and on() (
+                count((kured:maintenance_check == 1) and (timestamp(kured:maintenance_check) == time())) == 3
+              )
+            ) or vector(0)
+        - record: kured:maintenance_ready
+          expr: |
+            (kured:maintenance_healthy == 1)
+            and (timestamp(kured:maintenance_healthy) == time())
+            and (min_over_time(kured:maintenance_healthy[3m30s]) == 1)
+            and (count_over_time(kured:maintenance_healthy[3m30s]) == 7)

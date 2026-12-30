@@ -25,6 +25,8 @@ spec:
           # workloads repository, kept apart so its blast radius is one app.
           - path: payload/workloads/application.yaml
   syncPolicy:
+    # Retire missing Application identities explicitly.
+    applicationsSync: create-update
     # Otherwise every generated Application gains the resources finalizer.
     preserveResourcesOnDeletion: true
   template:

@@ -22,15 +22,14 @@ Certificate Transparency logs, but point at a LAN address.
 
 ## Provisioning
 
-Provisioning is the least protected phase: it runs before any of the cluster's
-own security exists.
+Provisioning runs before cluster security is in place.
 
 | Property | Detail |
 | --- | --- |
 | Ignition travels over HTTP | Isolate provisioning: per-address restrictions and the installer's hash authenticate neither the first download nor the LAN |
 | Those configs embed join credentials | The bootstrap `token`, and on control-plane nodes the `certificateKey`, together enough to join a new control-plane node. Only the init host has them in its kubeadm config; the others get a `0600` environment file that `bootstrap-k8s.service` names by variable. The service deletes both files once the node has joined, so neither `systemctl show` nor the disk keeps them |
 | The control-plane configs embed the etcd encryption key | `/etc/kubernetes/enc/encryption-config.yaml` is inlined with the key that encrypts every Secret at rest. It has no TTL: whoever fetched a control-plane config can read Secrets out of any etcd backup for the life of the cluster |
-| Join trust | `make config` pins the CA public key from `output/kubeconfig`. Only a missing file selects unpinned discovery; preserve it after bootstrap |
+| Join trust | Only a missing `output/kubeconfig` permits unpinned discovery. Preserve it after bootstrap so `make config` pins the CA key; validate a disposable join before rollout |
 | Sysext updates set `Verify=false` | On first boot Ignition checks each image against the sha256 the boot server was given, so a substituted image fails. Later sysupdate downloads travel over HTTPS with signature verification off; the transfer config naming their source is inlined from Git, not fetched |
 | The PXE kernel, initrd and bootloader are signature-checked | `make download` takes their sums only from a clearsigned file that `gpgv` verifies against a pinned key fingerprint: Flatcar's image signing key for `.DIGESTS.asc`, kernel.org's autosigner for syslinux's `sha256sums.asc` |
 | The OS image is signature-checked | `flatcar-install` is given `-b`/`-V`, so the node downloads the image and its detached signature and checks both against Flatcar's key before writing anything |
@@ -107,9 +106,9 @@ sensitive is committed to Git.
 - A Kubernetes `Secret` is base64, not encryption. Anyone with `get secrets` in
   a namespace can read what ESO materialised there. Encryption at rest protects
   the bytes in etcd, not the API.
-- Velero's resource backups hold every `Secret` as plain JSON under the `offsite`
-  bucket's `backup.velero/` prefix, so its keys and RGW bypass encryption at rest; only the volume data
-  is encrypted — see [Velero](../platform/velero.md#repository-password).
+- Velero archives included `Secret` objects as plain JSON. Protect both storage
+  locations and their keys like etcd; [Kopia](../platform/velero.md#repository-password)
+  encrypts only volume data.
 
 ### Encryption at rest
 
@@ -225,7 +224,7 @@ Roughly in order of value against effort:
    the mail path is not itself unmonitored.
 3. Move etcd encryption to a KMS provider, removing the static
    `encryption_key` in `output/credentials/`.
-4. Get a backup copy off the site: TrueNAS pulls the `offsite` bucket to the
-   LAN, which survives losing the cluster but not the site.
+4. Store a [backup](../operations/backups.md#backup-chain) off site. Ceph and
+   TrueNAS share the same site.
 
 See [Known Limitations](limitations.md) for the operational counterparts.

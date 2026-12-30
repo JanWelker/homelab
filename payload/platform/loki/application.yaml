@@ -6,14 +6,12 @@ metadata:
   namespace: argocd
   annotations:
     argocd.argoproj.io/manifest-generate-paths: .
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
 spec:
   project: infra
   source:
     repoURL: https://grafana-community.github.io/helm-charts
     chart: loki
-    targetRevision: 22.3.0
+    targetRevision: 22.8.0
     helm:
       valuesObject:
         deploymentMode: Monolithic
@@ -92,6 +90,8 @@ spec:
         singleBinary:
           replicas: 1
           priorityClassName: observability
+          annotations:
+            argocd.argoproj.io/sync-options: Prune=false,Delete=false
           # On singleBinary, not global, see docs/platform/logging.md
           extraArgs:
             - "-config.expand-env=true"
@@ -103,6 +103,7 @@ spec:
             enabled: true
             storageClass: rook-ceph-block
             size: 10Gi
+            enableStatefulSetAutoDeletePVC: false
           resources:
             requests:
               cpu: 100m

@@ -90,6 +90,7 @@ nav = [
     { "Adding a Workload" = "development/add-workload.md" },
     { "Adding a Platform Component" = "development/add-platform-component.md" },
     { "Maintenance" = "development/maintenance.md" },
+    { "Site Search" = "development/site-search.md" },
   ] },
 ]
 
@@ -97,6 +98,13 @@ nav = [
 # overrides/partials/integrations/analytics/custom.html, which carries the tag.
 [project.extra.analytics]
 provider = "custom"
+
+# The other half of the documentation. Its search index is merged into this
+# site's at load time, so one search box covers both:
+# docs/development/site-search.md.
+[project.extra.federated_search]
+url = "https://homelab-apps.wlkr.ch/"
+name = "Applications docs"
 
 [project.theme]
 variant = "modern"

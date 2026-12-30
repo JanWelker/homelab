@@ -1,6 +1,6 @@
 ---
 name: backup-ops
-description: Check, run or repair Velero, CloudNativePG WAL and base backups, etcd and OpenBao snapshots, the offsite copy or the TrueNAS pull. Use for backup alerts, missing data, restore readiness and cleanup after workload removal.
+description: Check, run or repair Velero, CloudNativePG, etcd and OpenBao backups. Use for backup alerts, migrations, NAS outage tests, TrueNAS Cloud Sync shutdown or rollback, restore rehearsals and workload cleanup.
 ---
 
 # Backup operations
@@ -23,27 +23,32 @@ kubectl -n backup get cronjobs,jobs
 | --- | --- | --- |
 | Velero | `velero backup create --from-schedule <schedule> -n backup` for the requested scope. Check `velero-daily` and the separate `velero-sessions`. | `Completed`, all expected volumes represented and DataUploads complete. `PartiallyFailed` or a transfer stuck in `Accepted` needs the node-agent logs. |
 | CloudNativePG | Create a one-off `Backup` from the database's `ScheduledBackup` spec, keeping its cluster and Barman plugin configuration. | `completed`, `ContinuousArchiving=True`, recent base backup and WAL in the correct prefix. For an idle database see `docs/platform/cloudnative-pg.md#backing-up-a-database`. |
-| etcd | `kubectl -n backup create job --from=cronjob/etcd-backup etcd-backup-manual-$(date +%s)` | Job complete and a new object under `offsite/backup.etcd/`. |
-| OpenBao | `kubectl -n backup create job --from=cronjob/openbao-snapshot openbao-snapshot-manual-$(date +%s)` | Both snapshot and upload succeeded, new object under `offsite/backup.openbao/`. |
+| etcd | `kubectl -n backup create job --from=cronjob/etcd-backup etcd-backup-manual-$(date +%s)` | Snapshot, verification and upload succeeded; new object in `backup-etcd` on TrueNAS. |
+| OpenBao | `kubectl -n backup create job --from=cronjob/openbao-snapshot openbao-snapshot-manual-$(date +%s)` | Snapshot and upload succeeded; new object in `backup-openbao` on TrueNAS. |
 
 ## End-to-end verification
 
 1. Check the source's result, timestamp and volume coverage. Qualify the API
    group: `kubectl get backup` may return only CloudNativePG objects.
-2. Have the operator verify newest objects and sizes per prefix using
-   `docs/operations/backups.md#checking-the-reader`. Never request reader keys.
-3. Confirm the TrueNAS Cloud Sync ran after the newest source object and the
-   ZFS snapshot after the pull. Ask for timestamps and size if needed. A
-   successful source job alone says nothing about the off-cluster copy.
+2. For etcd, OpenBao and Velero have the operator check the new objects in the
+   [NAS buckets](../../../docs/operations/backups.md#nas-buckets), including
+   sizes and a ZFS snapshot of each bucket dataset after upload. Verify both
+   Velero schedules use `nas`, daily excludes `backup` and every database PVC transferred.
+   If DataUploads are unreadable, match controller submissions to node-agent
+   completions by backup, transfer and `namespace/PVC`. Never request keys.
+3. Check PostgreSQL archives in Ceph. Confirm Cloud Sync's actual state
+   before claiming a current copy. Follow `docs/operations/backups.md#cloud-sync-shutdown`
+   and its rollback steps. Disabling the task leaves keys valid.
 
 ## Recovery boundaries
 
-- After a location change, stale `BackupRepository` **objects** can report
-  Ready against an empty prefix. Use `docs/platform/velero.md#pitfalls` for
-  object recreation. Re-initialising the repositories discards **every**
-  Velero backup. It is not a location-change repair.
+- Preserve both locations, repositories and their password through garbage collection.
+  Test `nas` with `docs/platform/velero.md#usage`. Never re-initialise
+  repositories during a migration; see `docs/platform/velero.md#pitfalls`.
 - Check for a blocked maintenance Job before diagnosing a storage outage.
   If the repository password changed, recover the original value first.
+- For a planned S3 interruption, agree a restart deadline, avoid active jobs
+  and check the location alert fires and clears while Ceph and WAL stay healthy.
 - Workload cleanup requires explicit scope and permission to delete backup
   data. Inventory the database prefix separately from the namespace's Kopia
   data. Use `docs/platform/velero.md#removing-a-deleted-workload` for the latter.

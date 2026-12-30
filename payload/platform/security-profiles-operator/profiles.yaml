@@ -42,3 +42,30 @@ spec:
   allow:
     unlabeled_t:
       file: [getattr, open, read]
+---
+# kube-vip's adopt init container checks for a static manifest. The observed
+# empty-directory check does not establish permission to remove a manifest.
+apiVersion: security-profiles-operator.x-k8s.io/v1
+kind: SelinuxProfile
+metadata:
+  name: kube-vip-adopt
+spec:
+  inherit:
+    - kind: System
+      name: container
+  allow:
+    unlabeled_t:
+      dir: [search]
+---
+# Rex socket diagnostics. No process tracing.
+apiVersion: security-profiles-operator.x-k8s.io/v1
+kind: SelinuxProfile
+metadata:
+  name: rex
+spec:
+  inherit:
+    - kind: System
+      name: container
+  allow:
+    "@self":
+      netlink_tcpdiag_socket: [nlmsg_read]

@@ -24,6 +24,7 @@ spec:
       # Kept a day for the logs, as long as KubeJobFailed looks at it
       ttlSecondsAfterFinished: 86400
       backoffLimit: 2
+      activeDeadlineSeconds: 1200
       template:
         metadata:
           labels:
@@ -43,6 +44,9 @@ spec:
               emptyDir: {}
             - name: tmp
               emptyDir: {}
+            - name: uploader
+              configMap:
+                name: nas-upload
           initContainers:
             - name: snapshot
               image: quay.io/openbao/openbao:2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908
@@ -58,7 +62,8 @@ spec:
                   bao operator raft snapshot save /snapshot/openbao.snap
                   bao token revoke -self
                   # A truncated archive fails the job instead of replacing a good one
-                  tar -tzf /snapshot/openbao.snap | grep -qx SHA256SUMS
+                  tar -tzf /snapshot/openbao.snap > /tmp/contents
+                  grep -qx SHA256SUMS /tmp/contents
               env:
                 - name: BAO_ADDR
                   value: http://openbao-active.openbao.svc.cluster.local:8200
@@ -82,54 +87,13 @@ spec:
                   memory: 128Mi
           containers:
             - name: upload
-              image: public.ecr.aws/aws-cli/aws-cli:2.44.5@sha256:ac9e777bb646806860458cb4f10d89301e3208f3c0e8d44dc20fc47af12d0835
-              command:
-                - /bin/sh
-                - -c
-                - |
-                  set -eu
-                  S3="$S3_ENDPOINT"
-                  DEST="s3://offsite/backup.openbao"
-                  # RGW needs path-style addressing; no env var exists for it
-                  mkdir -p "$HOME/.aws"
-                  printf '[default]\ns3 =\n    addressing_style = path\n' > "$HOME/.aws/config"
-
-                  TS="$(date -u +%Y%m%dT%H%M%SZ)"
-                  aws --endpoint-url "$S3" s3 cp \
-                    /snapshot/openbao.snap "${DEST}/openbao-${TS}.snap"
-
-                  # Keep the 14 most recent; the timestamp sorts chronologically
-                  aws --endpoint-url "$S3" s3 ls "${DEST}/" \
-                    | awk '{print $4}' | grep -E '^openbao-.*\.snap$' | sort \
-                    | head -n -14 \
-                    | while read -r key; do
-                        echo "pruning $key"
-                        aws --endpoint-url "$S3" s3 rm "${DEST}/${key}"
-                      done
-              # The backup.openbao user may write only its own prefix;
-              # docs/platform/rook-ceph.md#backup-writers
-              env:
-                # Not on EC2: without this aws-cli asks 169.254.169.254 for a
-                # region, and the policy drops the attempt
-                - name: AWS_EC2_METADATA_DISABLED
-                  value: "true"
-                - name: HOME
-                  value: /tmp
-                - name: AWS_ACCESS_KEY_ID
-                  valueFrom:
-                    secretKeyRef:
-                      name: rook-ceph-object-user-object-store-backup.openbao
-                      key: AccessKey
-                - name: AWS_SECRET_ACCESS_KEY
-                  valueFrom:
-                    secretKeyRef:
-                      name: rook-ceph-object-user-object-store-backup.openbao
-                      key: SecretKey
-                - name: S3_ENDPOINT
-                  valueFrom:
-                    secretKeyRef:
-                      name: rook-ceph-object-user-object-store-backup.openbao
-                      key: Endpoint
+              image: public.ecr.aws/aws-cli/aws-cli:2.44.10@sha256:6666d51cf623c206e4539b35bcedffa80114c2440a0322bf268921e7565b8ec9
+              command: ["/bin/sh", "/uploader/upload.sh", "openbao"]
+              envFrom:
+                - configMapRef:
+                    name: nas-s3
+                - secretRef:
+                    name: nas-openbao
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -138,6 +102,9 @@ spec:
               volumeMounts:
                 - name: snapshot
                   mountPath: /snapshot
+                  readOnly: true
+                - name: uploader
+                  mountPath: /uploader
                   readOnly: true
                 - name: tmp
                   mountPath: /tmp

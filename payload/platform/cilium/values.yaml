@@ -54,6 +54,10 @@ operator:
 
 envoy:
   rollOutPods: true
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
   # Pinned: the bootstrap's Helm field manager keeps the old key in
   # cilium-config; see docs/platform/cilium.md#pitfalls
   xdsMode: ads
@@ -72,6 +76,8 @@ serviceAccounts:
 
 # The chart creates cilium-secrets, so its Pod Security labels are set here;
 # see docs/platform/security-policies.md#pod-security-admission
+secretsNamespaceAnnotations:
+  argocd.argoproj.io/sync-options: Prune=false,Delete=false
 secretsNamespaceLabels:
   pod-security.kubernetes.io/enforce: restricted
   pod-security.kubernetes.io/audit: restricted

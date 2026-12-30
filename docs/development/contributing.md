@@ -32,15 +32,14 @@ uv run ruff check . && uv run ruff format --check .   # python only
 uv run scripts/render-charts.py --out output/rendered   # payload only
 uv run pytest -q                              # python, payload conventions
 (cd ansible && uv run ansible-lint)           # ansible only
-uv run scripts/server-dry-run.py output/rendered        # payload only, kind
+uv run scripts/server-dry-run.py --check-contracts output/rendered  # payload, kind
 make ignition-check                           # ansible only, not in pre-commit
 shellcheck -x --severity=warning scripts/*.sh scripts/lib/*.sh   # shell only
 actionlint && uvx zizmor .github/workflows   # workflows only
 uv run scripts/docs-length.py origin/main   # docs only: no page grows
 ```
 
-The dry run writes CRDs and policies to its context, so it refuses any but
-`kind-*`.
+Admission conformance installs prerequisites and fixtures in disposable `kind-*`.
 
 `--strict` is what CI uses. A page not registered in `nav` in `zensical.toml`
 fails the build, deliberately. On a pull request, the `argo-diff-preview`
@@ -144,9 +143,9 @@ uv run zensical build   # one-off build into site/ (gitignored)
 - Inline HTML is limited to `<div>` (`MD033` in `.markdownlint-cli2.yaml`),
     which the card grids on hub pages need.
 - Theme templates are overridden by a same-named file under `overrides/`
-    (`theme.custom_dir`). Currently only `partials/source.html`, which drops the
-    repository-facts call that 404s because this repository publishes no
-    releases.
+    (`theme.custom_dir`): `partials/source.html` drops the repository-facts
+    call that 404s without releases, and `main.html` loads the
+    [site search](site-search.md) script.
 
 ### Vendored assets
 

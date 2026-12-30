@@ -17,7 +17,7 @@ is enforced now; [Rollout](#rollout) is how new network policies get there.
 | Depends on | [Cilium](cilium.md) to enforce the network policies |
 | If it is down | Nothing at the time; the labels and policies stay applied and only stop being corrected |
 | Health check | See [Health check](#health-check) |
-| Pruning | Enabled, except for the Namespaces: each carries `argocd.argoproj.io/sync-options: Prune=false`, because pruning a Namespace deletes everything inside it, PVCs included. |
+| Retention | Namespaces are retained on prune and Application deletion; see [GitOps Strategy](../architecture/gitops.md#retiring-platform-applications). |
 | Files | [`payload/platform/security/`](https://github.com/JanWelker/homelab/tree/main/payload/platform/security), the network policies one file per namespace under `network-policies/` — see [Components](index.md#components) |
 
 ## Configuration
@@ -212,6 +212,7 @@ what RBAC and the `apps` project cannot express.
 | --- | --- | --- |
 | `image-tag-pinned` | `Deny` | A tag other than `latest`, or a digest: an unpinned image is one Renovate can neither track nor roll back |
 | `image-registry-allowed` | `Deny` | The registries the cluster pulls from; a reference with no registry counts as `docker.io` |
+| `arc-build-isolation` | `Deny` | Dedicated runner and [Buildah pods](github-runners.md#job-pods) only |
 | `claude-writer-pod-limits` | `Deny` | Host access and borrowed ServiceAccounts from the agent writer, see [Agent RBAC](#agent-rbac) |
 | `namespace-privileged-allowed` | `Deny` | A Namespace may carry `enforce: privileged` only if it is in the policy's list, the `privileged` rows above. The `apps` project creates its own Namespaces and their labels, so without it a workload could opt out of Pod Security |
 | `authentik-foreign-objects` | `Deny` | Only `authentik` and `security` may apply tracked objects there. The `apps` project excludes `authentik` and allowlists workload kinds |
@@ -220,10 +221,10 @@ what RBAC and the `apps` project cannot express.
 | `obc-bucket-owner` | `Deny` | Only `backup/offsite-bucket` may set `bucketOwner` on an `ObjectBucketClaim`, and only to `offsite-reader`. Rook hands a claim the keys of the user it names, so any other claim could take over any S3 user, Rook's internal ones included — see [Off-cluster reader](rook-ceph.md#off-cluster-reader) |
 | `object-store-user-scope` | `Deny` | Outside `rook-ceph`, a `CephObjectStoreUser` is named `<namespace>.<purpose>` and carries no admin `capabilities`. Its name is its S3 user ID, so a free choice would hand one namespace another's keys — see [Backup writers](rook-ceph.md#backup-writers) |
 | `cnpg-cluster-backed-up` | `Deny` | A CloudNativePG `Cluster` names the Barman Cloud plugin as its WAL archiver |
-| `cnpg-objectstore-offsite` | `Deny` | A Barman Cloud `ObjectStore` writes to `s3://offsite/<namespace>.<purpose>/`, the prefix TrueNAS pulls |
+| `cnpg-objectstore-offsite` | `Deny` | A Barman Cloud `ObjectStore` writes to its namespace's `s3://offsite/<namespace>.<purpose>/` prefix |
 | `obc-backup-exempt` | `Deny` | A new `ObjectBucketClaim` says why it needs no backup; nothing copies a bucket off the cluster |
 | `object-store-quota`, `object-bucket-quota` | `Audit`, `Warn` | Validate positive [quotas](rook-ceph.md#quotas) on create and update |
-| `certificate-request-scope` | `Deny` | cert-manager creates `CertificateRequest`, `Order` and `Challenge` itself; the approver would otherwise accept built-ins first |
+| `certificate-request-scope` | `Deny` | Only cert-manager creates issuance resources. Its startup check may dry-run `CertificateRequest` creation in `cert-manager`. |
 | `certificate-issuer-scope` | `Deny` | Which namespaces and certificate names may use the existing issuers, see [Issuer scope](cert-manager.md#issuer-scope) |
 | `controller-pod-limits` | `Deny` | No pods from the cert-manager controller, no host access for CloudNativePG's, see [Pods from the controllers](cert-manager.md#pods-from-the-controllers) |
 | `route-hostnames-reserved` | `Deny` | Which namespaces may claim platform, `ssh` and wollbi names, and their listener, see [Route hostnames](gateway-api.md#route-hostnames) |
@@ -235,10 +236,9 @@ each yields to the annotation `homelab.wlkr.ch/backup-exempt` with the reason
 as its value, and none checks an object being deleted, so an operator's
 finalizer removal still goes through.
 
-All but three carry `failurePolicy: Ignore`: an expression that errors lets the
-request through rather than stopping every pod. `claude-writer-pod-limits` and
-`controller-pod-limits` fail closed, since they match only named identities, and
-`selinuxd-memory-request` because a `selinuxd` pod at full request preempts others.
+Most policies ignore evaluation errors. `claude-writer-pod-limits`,
+`controller-pod-limits` and `arc-build-isolation` fail closed within scope;
+`selinuxd-memory-request` prevents preemption.
 
 ## Usage
 

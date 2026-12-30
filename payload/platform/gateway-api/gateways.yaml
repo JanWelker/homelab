@@ -55,6 +55,22 @@ spec:
       allowedRoutes:
         namespaces:
           from: All
+    # The apex, for the landing page. An exact name, so no wildcard
+    # certificate; see docs/platform/gateway-api.md
+    - name: https-apex
+      protocol: HTTPS
+      port: 443
+      hostname: "wlkr.ch"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - group: ""
+            kind: Secret
+            name: wlkr-apex-tls
+            namespace: kube-system
+      allowedRoutes:
+        namespaces:
+          from: All
     # SSH to the in-cluster Claude Code agents, tunnelled in TLS. Passthrough,
     # because Cilium rejects Terminate for a TLSRoute; the pod ends the TLS.
     # See docs/platform/gateway-api.md#ssh-listener

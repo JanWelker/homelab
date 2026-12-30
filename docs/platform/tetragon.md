@@ -59,8 +59,8 @@ taint hook of `kernel-module-load` record the host too. Every hook carries a
 | `dns-outside-cluster` | `ip_output` | A port 53 packet from a container to anything but the kube-dns ClusterIP: a hard-coded resolver, tunnel or exfiltration. The hook sees TCP and UDP, so musl's unconnected sends count; the alert skips pod and service addresses, CoreDNS's own, data-less TCP, which a timer sends under any process, `kube-system`, where CoreDNS forwards upstream, and `cert-manager`, whose DNS-01 check asks authoritative servers | Yes: `TetragonDnsOutsideCluster` from Loki |
 | `mount-in-container` | `security_sb_mount` | Any mount from a container except by `runc`, which mounts rootfs, proc and sysfs on every start. Escapes start with a mount of the host's disk, cgroup or proc; the alert leaves out `rook-ceph`, `cilium` and `kube-system`, which mount by design, and `/proc/self/exe` in the `arc-jobs` workflow pods, which is buildah mounting in its user namespace | Yes: `TetragonMountInContainer` |
 | `ptrace-in-container` | `security_ptrace_access_check` | An attach-mode access to another process from a container: ptrace, `process_vm_writev`, `/proc/<pid>/mem`. The read mode `ps` uses is left alone; the alert leaves out the sessions' `rex` | Yes: `TetragonPtraceInContainer` |
-| `kill-unprivileged-user-namespace` | `create_user_ns` | A user namespace created without `CAP_SYS_ADMIN` in a container, killed, except in `arc-jobs`. The only policy in `enforce` mode | Yes: `TetragonUserNamespaceCreated` |
-| `unprivileged-user-namespace-arc-jobs` | `create_user_ns` | The same in `arc-jobs`, recorded: buildah builds the images there in a user namespace, see [GitHub runners](github-runners.md) | No; every image build would fire it |
+| `kill-unprivileged-user-namespace` | `create_user_ns` | Kills unprivileged user namespace creation outside the two ARC job namespaces | Yes: `TetragonUserNamespaceCreated` |
+| `unprivileged-user-namespace-arc-jobs` | `create_user_ns` | Records the same in `arc-jobs` and `arc-builds`; see [GitHub runners](github-runners.md) | No; every image build would fire it |
 | `egress-outside-cluster` | `security_socket_connect` | An IPv4 `connect()`, TCP or UDP, from a container to anything outside the pod, service and site ranges | No; ACME, S3, the Trivy database and Home Assistant all do this routinely |
 
 The first policy's allow list is what reads key material in steady state. Add a binary there only after
@@ -89,9 +89,8 @@ Every policy but one only records. `kill-unprivileged-user-namespace`
 carries `policy-mode: enforce` and a `Sigkill`, because nothing here
 creates user namespaces and most kernel escalation chains start with one.
 It stays scoped to containers: a sysctl would cover the host too, where
-systemd's `PrivateUsers=` needs them. The one exception is `arc-jobs`,
-where buildah needs one for every image build; its `podSelector` excludes
-that namespace, at the price of the first seconds of every container
+systemd's `PrivateUsers=` needs them. Its `podSelector` excludes the ARC job
+namespaces for Buildah, at the price of the first seconds of every container
 (see Pitfalls), and a monitor-only twin records the events there.
 The limits, checked on the nodes: `Override` and enforcers
 need `CONFIG_FUNCTION_ERROR_INJECTION`, which Flatcar's kernel does not

@@ -7,14 +7,12 @@ metadata:
   annotations:
     argocd.argoproj.io/manifest-generate-paths: .
     link.argocd.argoproj.io/external-link: https://auth.k8s.wlkr.ch
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
 spec:
   project: infra
   sources:
     - repoURL: https://charts.goauthentik.io
       chart: authentik
-      targetRevision: 2026.11.0
+      targetRevision: 2026.11.1
       helm:
         valuesObject:
           global:

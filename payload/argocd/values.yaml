@@ -43,7 +43,7 @@ redis-ha:
     # Drop once argo-cd vendors redis-ha >= 4.39.1 (DandyDeveloper/charts#424).
     image:
       # renovate-digest: ecr-public.aws.com/docker/library/haproxy
-      tag: 3.5.1-alpine@sha256:b3655cd258dd979783745f9b58f9779c6943775a8c6846d84f5cb1308b8ccab2
+      tag: 3.5.2-alpine@sha256:18fa3042158162bc4864a6bd2a2f21e39eb3f3bf612ecc0733c9727c05aff3ca
     # 3 pods, hard anti-affinity, 3 nodes; see docs/platform/argocd.md#configuration
     deploymentStrategy:
       type: RollingUpdate
@@ -186,6 +186,7 @@ notifications:
 
 configs:
   params:
+    applicationsetcontroller.enable.policy.override: "true"
     # TLS terminates at the Gateway; the chart routes to the plaintext port.
     server.insecure: true
   cm:

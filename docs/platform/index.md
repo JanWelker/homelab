@@ -52,7 +52,7 @@ applications` shows — and the namespace it lands in.
 | snapshot-controller | `backup` | The CSI snapshot controller Velero's volume snapshots need — see [Backups & Recovery](../operations/backups.md) |
 | [tetragon](tetragon.md) | `kube-system` | Runtime detection: execs, credential changes and sensitive file reads from the kernel |
 | [trivy-operator](trivy-operator.md) | `trivy-system` | Vulnerability, misconfiguration, secret, RBAC and CIS scanning, every finding a CRD |
-| [velero](velero.md) | `backup` | Volume and resource backups to the Ceph object store |
+| [velero](velero.md) | `backup` | Volume and resource backups to TrueNAS |
 
 Across the platform, memory limits are set at roughly 2.5x the measured peak
 working set and requests at steady state; CPU is requested but never limited.
@@ -184,7 +184,7 @@ while it is not yet Healthy.
 | Certificates | `certificates`, `external-dns` | a working `ClusterSecretStore` and the Route53 credentials in OpenBao |
 | Ingress | `gateway-api` | the wildcard certificates the Gateways terminate TLS with |
 | Services | `arc-runners`, `argocd-config`, `authentik`, `backup`, `kube-prometheus-stack`, `logging`, `metrics-server` | secrets, storage, the Gateways, and approved kubelet certificates |
-| Backends | `loki`, `velero` | the buckets `logging` and `backup` claim |
+| Backends | `loki`, `velero` | Ceph buckets and NAS credentials |
 | Agents | `alloy`, `tetragon` | Loki, so the collector has somewhere to ship |
 | Policy | `descheduler`, `kured`, `security`, `security-profiles-operator`, `trivy-operator` | namespaces to label, a Prometheus to scrape and metrics-server for node usage; kured reboots only on a staged update, never on a fresh install |
 | Workloads | `workloads` | nothing on its own; the workloads it generates wait for the platform resources they reference — see the [workloads repository](../development/add-workload.md) |

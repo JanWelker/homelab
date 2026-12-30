@@ -1,0 +1,144 @@
+---
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+  - name: Node inventory distinguishes age from absence and ignores retired nodes
+    interval: 1m
+    input_series:
+      - series: kube_node_info{node="old"}
+        values: '1+0x130'
+      - series: kube_node_info{node="new"}
+        values: '1+0x130'
+      - series: kube_node_info{node="missing"}
+        values: '1+0x130'
+      - series: trivy_node_assessment_created_seconds{node="old",instance="a"}
+        values: '-2592000+0x120 7200+0x9'
+      - series: trivy_node_assessment_created_seconds{node="old",instance="b"}
+        values: '-4320000+0x130'
+      - series: trivy_node_assessment_created_seconds{node="new"}
+        values: '0+0x130'
+      - series: trivy_node_assessment_created_seconds{node="missing"}
+        values: '_x121 7200+0x9'
+      - series: trivy_node_assessment_created_seconds{node="retired"}
+        values: '-4320000+0x130'
+      - series: trivy_node_assessment_created_seconds
+        values: '-4320000+0x130'
+    promql_expr_test:
+      - expr: trivy_node_assessment_object_age_seconds
+        eval_time: 2h
+        exp_samples:
+          - labels: trivy_node_assessment_object_age_seconds{node="old"}
+            value: 2599200
+          - labels: trivy_node_assessment_object_age_seconds{node="new"}
+            value: 7200
+    alert_rule_test:
+      - eval_time: 119m
+        alertname: TrivyNodeAssessmentObjectOld
+        exp_alerts: []
+      - eval_time: 119m
+        alertname: TrivyNodeAssessmentMissing
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: TrivyNodeAssessmentObjectOld
+        exp_alerts:
+          - exp_labels: {node: old, severity: warning}
+            exp_annotations:
+              summary: Node assessment object for old is 30d 2h 0m 0s old
+              description: >-
+                Check successful Trivy report writes in the Kubernetes audit log
+                since maintenance. Object age does not date an in-place update.
+      - eval_time: 2h
+        alertname: TrivyNodeAssessmentMissing
+        exp_alerts:
+          - exp_labels: {node: missing, severity: warning}
+            exp_annotations:
+              summary: No node assessment observed for missing
+              description: >-
+                Check for a ClusterInfraAssessmentReport for this node. If it
+                exists, check kube-state-metrics; otherwise check node-collector.
+      - eval_time: 2h10m
+        alertname: TrivyNodeAssessmentObjectOld
+        exp_alerts: []
+      - eval_time: 2h10m
+        alertname: TrivyNodeAssessmentMissing
+        exp_alerts: []
+
+  - name: Running revisions and init containers require their own digests
+    interval: 1m
+    input_series:
+      - series: up{job="trivy-operator"}
+        values: '1+0x125 0+0x4'
+      - series: kube_pod_status_phase{namespace="apps",pod="old",phase="Running"}
+        values: '1+0x130'
+      - series: kube_pod_status_phase{namespace="apps",pod="new",phase="Running"}
+        values: '1+0x130'
+      - series: kube_pod_status_phase{namespace="apps",pod="wrong-pin",phase="Running"}
+        values: '1+0x130'
+      - series: kube_pod_status_phase{namespace="apps",pod="finished",phase="Running"}
+        values: '0+0x130'
+      # The immutable index matches despite a different runtime digest.
+      - series: 'kube_pod_container_info{namespace="apps",pod="old",container="web",image_spec="registry/web@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",image_id="registry/web@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}'
+        values: '1+0x130'
+      # The previous report must not cover the new tag's runtime digest.
+      - series: 'kube_pod_container_info{namespace="apps",pod="new",container="web",image_spec="registry/web:latest",image_id="registry/web@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}'
+        values: '1+0x130'
+      - series: 'kube_pod_init_container_info{namespace="apps",pod="new",container="prepare",image_id="registry/init@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}'
+        values: '1+0x130'
+      # A report for the runtime ID cannot cover a different immutable pin.
+      - series: 'kube_pod_container_info{namespace="apps",pod="wrong-pin",container="worker",image_spec="registry/worker@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",image_id="registry/worker@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}'
+        values: '1+0x130'
+      - series: 'kube_pod_container_info{namespace="apps",pod="finished",container="job",image_id="registry/job@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}'
+        values: '1+0x130'
+      - series: 'trivy_image_info{namespace="apps",container_name="web",image_digest="sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}'
+        values: '1+0x130'
+      - series: 'trivy_image_info{namespace="apps",container_name="worker",image_digest="sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}'
+        values: '1+0x130'
+      - series: 'trivy_image_info{namespace="other",container_name="web",image_digest="sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}'
+        values: '1+0x130'
+      - series: 'trivy_image_info{namespace="apps",container_name="web",image_digest="sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}'
+        values: '_x121 1+0x9'
+    alert_rule_test:
+      - eval_time: 119m
+        alertname: TrivyContainerNotScanned
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: TrivyContainerNotScanned
+        exp_alerts:
+          - exp_labels:
+              namespace: apps
+              container: web
+              image_digest: sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+              severity: warning
+            exp_annotations:
+              summary: Container apps/web has no vulnerability report
+              description: >-
+                No matching report for sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc. Check index
+                versus platform digest, tag drift, then scanner errors and report size.
+          - &missing_init
+            exp_labels:
+              namespace: apps
+              container: prepare
+              image_digest: sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+              severity: warning
+            exp_annotations:
+              summary: Container apps/prepare has no vulnerability report
+              description: >-
+                No matching report for sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd. Check index
+                versus platform digest, tag drift, then scanner errors and report size.
+          - &wrong_pin
+            exp_labels:
+              namespace: apps
+              container: worker
+              image_digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+              severity: warning
+            exp_annotations:
+              summary: Container apps/worker has no vulnerability report
+              description: >-
+                No matching report for sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa. Check index
+                versus platform digest, tag drift, then scanner errors and report size.
+      - eval_time: 2h5m
+        alertname: TrivyContainerNotScanned
+        exp_alerts: [*missing_init, *wrong_pin]
+      - eval_time: 2h10m
+        alertname: TrivyContainerNotScanned
+        exp_alerts: []

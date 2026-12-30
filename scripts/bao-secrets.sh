@@ -8,8 +8,7 @@
 # the ExternalSecret that reads it, from a Password generator, and never
 # overwritten; see docs/platform/openbao.md#generated-secrets.
 #
-# Ten values belong to accounts outside this cluster and are prompted for,
-# one per line, with the input hidden:
+# External credentials are prompted for one per line, with the input hidden:
 #
 #   CERT_MANAGER_KEY_ID / CERT_MANAGER_SECRET_KEY   Route53, TXT records only
 #   EXTERNAL_DNS_KEY_ID / EXTERNAL_DNS_SECRET_KEY   Route53, A and TXT records
@@ -17,8 +16,11 @@
 #   SMTP_TO                                         where alert mail is delivered
 #   SHOT_BRIDGE_LM_USERNAME / SHOT_BRIDGE_LM_PASSWORD  the shot bridge's La Marzocco account
 #   BGP_PASSWORD                                    the TCP MD5 password of the BGP session, also set on the router
+#   NAS_ETCD_KEY_ID / NAS_ETCD_SECRET_KEY           the NAS's S3 key for the backup-etcd bucket
+#   NAS_OPENBAO_KEY_ID / NAS_OPENBAO_SECRET_KEY     the NAS's S3 key for the backup-openbao bucket
+#   NAS_VELERO_KEY_ID / NAS_VELERO_SECRET_KEY       the NAS's S3 key for the backup-velero bucket
 #
-# Eight more are optional, because what issues them runs on the cluster or
+# These are optional, because what issues them runs on the cluster or
 # outside it and need not exist yet. Enter writes the path with an empty value
 # rather than skipping it -- see kv/dependency-track/sbom-upload below:
 #
@@ -170,13 +172,18 @@ decide WRITE_CLAUDE_ARGOCD claude-homelab/argocd
 decide WRITE_SHOT_BRIDGE  shot-bridge/accounts
 decide WRITE_ARC          arc-runners/github-app
 decide WRITE_BGP          cilium/bgp
+decide WRITE_NAS_ETCD     backup/nas-etcd
+decide WRITE_NAS_OPENBAO  backup/nas-openbao
+decide WRITE_NAS_VELERO   backup/nas-velero
 echo
 
 if [ "$WRITE_CERT_MANAGER" = "0" ] && [ "$WRITE_EXTERNAL_DNS" = "0" ] \
   && [ "$WRITE_MONITORING" = "0" ] && [ "$WRITE_KNEADTIME" = "0" ] \
   && [ "$WRITE_SBOM_UPLOAD" = "0" ] && [ "$WRITE_CLAUDE_ARGOCD" = "0" ] \
   && [ "$WRITE_SHOT_BRIDGE" = "0" ] \
-  && [ "$WRITE_ARC" = "0" ] && [ "$WRITE_BGP" = "0" ]; then
+  && [ "$WRITE_ARC" = "0" ] && [ "$WRITE_BGP" = "0" ] \
+  && [ "$WRITE_NAS_ETCD" = "0" ] && [ "$WRITE_NAS_OPENBAO" = "0" ] \
+  && [ "$WRITE_NAS_VELERO" = "0" ]; then
   echo "Nothing to write -- every path exists and none was chosen for overwrite."
   exit 0
 fi
@@ -285,6 +292,22 @@ if [ "$WRITE_ARC" = "1" ]; then
     exit 1
   fi
 fi
+nas_ids=()
+prompt_nas() {
+  local id="NAS_${1}_KEY_ID" prior
+  prompt_secret "$id" "NAS S3 access key ID for backup-$2"
+  for prior in "${nas_ids[@]:-}"; do
+    if [ "$prior" = "${!id}" ]; then
+      echo "ERROR: each NAS bucket needs its own access key." >&2
+      exit 1
+    fi
+  done
+  nas_ids+=("${!id}")
+  prompt_secret "NAS_${1}_SECRET_KEY" "  ...and its secret access key"
+}
+if [ "$WRITE_NAS_ETCD" = "1" ]; then prompt_nas ETCD etcd; fi
+if [ "$WRITE_NAS_OPENBAO" = "1" ]; then prompt_nas OPENBAO openbao; fi
+if [ "$WRITE_NAS_VELERO" = "1" ]; then prompt_nas VELERO velero; fi
 echo
 
 # --- Write -----------------------------------------------------------------
@@ -368,6 +391,22 @@ if [ "$WRITE_ARC" = "1" ]; then
     "private-key=${arc_key}"
 fi
 
+# See docs/operations/backups.md#nas-buckets
+if [ "$WRITE_NAS_ETCD" = "1" ]; then
+  put backup/nas-etcd \
+    "access-key-id=${NAS_ETCD_KEY_ID}" \
+    "secret-access-key=${NAS_ETCD_SECRET_KEY}"
+fi
+if [ "$WRITE_NAS_OPENBAO" = "1" ]; then
+  put backup/nas-openbao \
+    "access-key-id=${NAS_OPENBAO_KEY_ID}" \
+    "secret-access-key=${NAS_OPENBAO_SECRET_KEY}"
+fi
+if [ "$WRITE_NAS_VELERO" = "1" ]; then
+  put backup/nas-velero \
+    "access-key-id=${NAS_VELERO_KEY_ID}" \
+    "secret-access-key=${NAS_VELERO_SECRET_KEY}"
+fi
 
 cat <<'EOF'
 

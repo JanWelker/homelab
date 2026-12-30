@@ -6,8 +6,6 @@ metadata:
   namespace: argocd
   annotations:
     argocd.argoproj.io/manifest-generate-paths: .
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
 spec:
   project: infra
   source:
@@ -47,7 +45,7 @@ spec:
           limits:
             memory: 256Mi
 
-        # Keys come from the backup.velero user's Secret via extraEnvVars below
+        # Ceph uses extraEnvVars; the NAS location selects its own credentials.
         credentials:
           useSecret: false
 
@@ -70,13 +68,12 @@ spec:
                   name: rook-ceph-object-user-object-store-backup.velero
                   key: SecretKey
 
-          # The user may write only its own prefix; docs/platform/rook-ceph.md#backup-writers
+          defaultBackupStorageLocation: nas
           backupStorageLocation:
             - name: default
               provider: aws
               bucket: offsite
               prefix: backup.velero
-              default: true
               config:
                 region: eu-central-1
                 s3ForcePathStyle: "true"
@@ -84,6 +81,20 @@ spec:
                 s3Url: https://s3.infra.k8s.wlkr.ch
                 # Required: RGW rejects the SDK's trailing checksum otherwise
                 checksumAlgorithm: ""
+            - name: nas
+              provider: aws
+              bucket: backup-velero
+              prefix: velero
+              default: true
+              credential:
+                name: nas-velero
+                key: cloud
+              config:
+                # An explicit profile takes precedence over the Ceph environment.
+                profile: default
+                region: eu-central-1
+                s3ForcePathStyle: "true"
+                s3Url: https://bsnas1.somuch.cloud:9000
 
           features: EnableCSI
           defaultSnapshotMoveData: true
@@ -112,6 +123,15 @@ spec:
           prometheusRule:
             enabled: true
             spec:
+              - alert: VeleroBackupStorageLocationUnavailable
+                expr: >-
+                  max by (namespace, backup_location_name)
+                  (velero_backup_location_status_gauge{namespace="backup",job="velero"}) == 0
+                for: 15m
+                labels:
+                  severity: critical
+                annotations:
+                  message: Velero backup storage location {{ $labels.backup_location_name }} is unavailable.
               - alert: VeleroBackupPartialFailures
                 expr: increase(velero_backup_partial_failure_total{schedule!=""}[1h]) > 0
                 for: 15m
@@ -158,12 +178,14 @@ spec:
             schedule: "0 2 * * *"
             useOwnerReferencesInBackup: false
             template:
+              storageLocation: nas
               ttl: 336h
               snapshotMoveData: true
               includedNamespaces:
                 - "*"
-              # Both rebuild from Git and a rescan; see docs/operations/backups.md#velero
               excludedNamespaces:
+                # Historical DataUploads make a PVC restore ambiguous.
+                - backup
                 - kube-system
                 - trivy-system
                 # The sessions schedule below takes these.
@@ -178,6 +200,7 @@ spec:
             schedule: "0 2 * * *"
             useOwnerReferencesInBackup: false
             template:
+              storageLocation: nas
               ttl: 336h
               snapshotMoveData: true
               includedNamespaces:

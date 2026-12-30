@@ -6,7 +6,7 @@ metadata:
   name: authentik-db
   namespace: authentik
   annotations:
-    argocd.argoproj.io/sync-options: Prune=false
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
     argocd.argoproj.io/sync-wave: "-1"
 spec:
   instances: 3
@@ -30,7 +30,7 @@ spec:
           cnpg.io/cluster: authentik-db
           cnpg.io/podRole: instance
 
-  imageName: ghcr.io/cloudnative-pg/postgresql:19.0-minimal-trixie@sha256:bd26815770c863bc4b93365fa90a978b7c82003e4795bd371250cecc5de6637b
+  imageName: ghcr.io/cloudnative-pg/postgresql:19.0-minimal-trixie@sha256:6d49d27c46357c97e4e6b3226c5a7128abf20f342ee8efb5571ac501c64ba800
 
   storage:
     size: 16Gi

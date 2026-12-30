@@ -6,8 +6,6 @@ metadata:
   namespace: argocd
   annotations:
     argocd.argoproj.io/manifest-generate-paths: .
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
 spec:
   project: infra
   source:
@@ -23,7 +21,6 @@ spec:
     namespace: kube-system
   syncPolicy:
     automated:
-      # Namespaces carry Prune=false themselves; see docs/platform/security-policies.md
       prune: true
       selfHeal: true
     retry:

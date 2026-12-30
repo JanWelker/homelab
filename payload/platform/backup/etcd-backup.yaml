@@ -15,6 +15,7 @@ spec:
       # Kept a day for the logs, as long as KubeJobFailed looks at it
       ttlSecondsAfterFinished: 86400
       backoffLimit: 2
+      activeDeadlineSeconds: 1200
       template:
         spec:
           priorityClassName: batch
@@ -23,7 +24,7 @@ spec:
           automountServiceAccountToken: false
           # etcd listens on 127.0.0.1 of the control-plane node
           hostNetwork: true
-          # Otherwise the node's resolv.conf cannot resolve the RGW Service
+          # The cluster's resolver, like every other pod
           dnsPolicy: ClusterFirstWithHostNet
           nodeSelector:
             node-role.kubernetes.io/control-plane: ""
@@ -57,9 +58,9 @@ spec:
                 type: File
             - name: snapshot
               emptyDir: {}
-            # The only two places the upload container writes.
-            - name: aws-home
-              emptyDir: {}
+            - name: uploader
+              configMap:
+                name: nas-upload
             - name: tmp
               emptyDir: {}
           initContainers:
@@ -120,52 +121,13 @@ spec:
                   memory: 128Mi
           containers:
             - name: upload
-              image: public.ecr.aws/aws-cli/aws-cli:2.44.5@sha256:ac9e777bb646806860458cb4f10d89301e3208f3c0e8d44dc20fc47af12d0835
-              command:
-                - /bin/sh
-                - -c
-                - |
-                  set -eu
-                  S3="$S3_ENDPOINT"
-                  DEST="s3://offsite/backup.etcd"
-                  # RGW needs path-style addressing; no env var exists for it
-                  mkdir -p /root/.aws
-                  printf '[default]\ns3 =\n    addressing_style = path\n' > /root/.aws/config
-
-                  TS="$(date -u +%Y%m%dT%H%M%SZ)"
-                  aws --endpoint-url "$S3" s3 cp \
-                    /snapshot/etcd.db "${DEST}/etcd-${TS}.db"
-
-                  # Keep the 14 most recent; the timestamp sorts chronologically
-                  aws --endpoint-url "$S3" s3 ls "${DEST}/" \
-                    | awk '{print $4}' | grep -E '^etcd-.*\.db$' | sort \
-                    | head -n -14 \
-                    | while read -r key; do
-                        echo "pruning $key"
-                        aws --endpoint-url "$S3" s3 rm "${DEST}/${key}"
-                      done
-              # The backup.etcd user may write only its own prefix;
-              # docs/platform/rook-ceph.md#backup-writers
-              env:
-                # Not on EC2: without this aws-cli asks 169.254.169.254 for a
-                # region, and the policy drops the attempt
-                - name: AWS_EC2_METADATA_DISABLED
-                  value: "true"
-                - name: AWS_ACCESS_KEY_ID
-                  valueFrom:
-                    secretKeyRef:
-                      name: rook-ceph-object-user-object-store-backup.etcd
-                      key: AccessKey
-                - name: AWS_SECRET_ACCESS_KEY
-                  valueFrom:
-                    secretKeyRef:
-                      name: rook-ceph-object-user-object-store-backup.etcd
-                      key: SecretKey
-                - name: S3_ENDPOINT
-                  valueFrom:
-                    secretKeyRef:
-                      name: rook-ceph-object-user-object-store-backup.etcd
-                      key: Endpoint
+              image: public.ecr.aws/aws-cli/aws-cli:2.44.10@sha256:6666d51cf623c206e4539b35bcedffa80114c2440a0322bf268921e7565b8ec9
+              command: ["/bin/sh", "/uploader/upload.sh", "etcd"]
+              envFrom:
+                - configMapRef:
+                    name: nas-s3
+                - secretRef:
+                    name: nas-etcd
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -175,8 +137,9 @@ spec:
                 - name: snapshot
                   mountPath: /snapshot
                   readOnly: true
-                - name: aws-home
-                  mountPath: /root/.aws
+                - name: uploader
+                  mountPath: /uploader
+                  readOnly: true
                 - name: tmp
                   mountPath: /tmp
               resources:
