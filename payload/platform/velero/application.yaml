@@ -68,12 +68,12 @@ spec:
                   name: rook-ceph-object-user-object-store-backup.velero
                   key: SecretKey
 
+          defaultBackupStorageLocation: nas
           backupStorageLocation:
             - name: default
               provider: aws
               bucket: offsite
               prefix: backup.velero
-              default: true
               config:
                 region: eu-central-1
                 s3ForcePathStyle: "true"
@@ -85,6 +85,7 @@ spec:
               provider: aws
               bucket: backup-velero
               prefix: velero
+              default: true
               credential:
                 name: nas-velero
                 key: cloud
@@ -177,6 +178,7 @@ spec:
             schedule: "0 2 * * *"
             useOwnerReferencesInBackup: false
             template:
+              storageLocation: nas
               ttl: 336h
               snapshotMoveData: true
               includedNamespaces:
@@ -197,6 +199,7 @@ spec:
             schedule: "0 2 * * *"
             useOwnerReferencesInBackup: false
             template:
+              storageLocation: nas
               ttl: 336h
               snapshotMoveData: true
               includedNamespaces:

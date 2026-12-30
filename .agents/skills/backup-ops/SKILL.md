@@ -1,6 +1,6 @@
 ---
 name: backup-ops
-description: Check, run or repair Velero, CloudNativePG WAL and base backups, etcd and OpenBao snapshots, the offsite copy or the TrueNAS pull. Use for backup alerts, missing data, restore readiness and cleanup after workload removal.
+description: Check, run or repair Velero, CloudNativePG archives, etcd and OpenBao snapshots, TrueNAS S3 backups or Cloud Sync. Use for backup alerts, migrations, restore rehearsals and cleanup after workload removal.
 ---
 
 # Backup operations
@@ -30,21 +30,20 @@ kubectl -n backup get cronjobs,jobs
 
 1. Check the source's result, timestamp and volume coverage. Qualify the API
    group: `kubectl get backup` may return only CloudNativePG objects.
-2. For etcd and OpenBao have the operator check the new objects in the
+2. For etcd, OpenBao and Velero have the operator check the new objects in the
    [NAS buckets](../../../docs/operations/backups.md#nas-buckets), including
-   sizes and a ZFS snapshot of each bucket dataset after upload. Old Ceph
-   objects provide rollback only. Never request keys.
-3. For Velero and PostgreSQL verify object timestamps and sizes per prefix
+   sizes and a ZFS snapshot of each bucket dataset after upload. Verify both
+   Velero schedules use `nas` and every database PVC transferred. Never request keys.
+3. For PostgreSQL and older Ceph backups verify timestamps and sizes per prefix
    using `docs/operations/backups.md#checking-the-reader`. Confirm Cloud Sync
    copied the intended backups and ZFS snapped the copy after the pull.
    Schedules alone do not establish completeness.
 
 ## Recovery boundaries
 
-- After a location change, stale `BackupRepository` **objects** can report
-  Ready against an empty prefix. Use `docs/platform/velero.md#pitfalls` for
-  object recreation. Re-initialising the repositories discards **every**
-  Velero backup. It is not a location-change repair.
+- Preserve both locations, repositories and their password through expiry.
+  Test `nas` with `docs/platform/velero.md#usage`. Never re-initialise
+  repositories during a migration; see `docs/platform/velero.md#pitfalls`.
 - Check for a blocked maintenance Job before diagnosing a storage outage.
   If the repository password changed, recover the original value first.
 - Workload cleanup requires explicit scope and permission to delete backup

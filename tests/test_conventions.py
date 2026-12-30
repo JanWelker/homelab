@@ -274,6 +274,31 @@ def test_rook_pool_and_store_require_explicit_prune_approval(rendered):
     assert {'CephCluster', 'CephBlockPool', 'CephObjectStore'} <= kinds
 
 
+def test_velero_writes_to_nas_and_keeps_ceph_for_recovery(rendered):
+    velero = rendered['velero']
+    locations = {
+        o['metadata']['name']: o['spec'] for o in velero if o['kind'] == 'BackupStorageLocation'
+    }
+    assert set(locations) == {'default', 'nas'}
+    assert [name for name, spec in locations.items() if spec.get('default')] == ['nas']
+    assert all(spec['accessMode'] == 'ReadWrite' for spec in locations.values())
+    [server] = [o for o in velero if o['kind'] == 'Deployment']
+    [container] = [c for c in pod_spec(server)['containers'] if c['name'] == 'velero']
+    assert '--default-backup-storage-location=nas' in container['args']
+
+    schedules = {o['metadata']['name']: o['spec'] for o in velero if o['kind'] == 'Schedule'}
+    assert set(schedules) == {'velero-daily', 'velero-sessions'}
+    for spec in schedules.values():
+        assert not spec.get('paused')
+        assert spec['template']['storageLocation'] == 'nas'
+        assert spec['template']['snapshotMoveData'] is True
+    daily = schedules['velero-daily']['template']
+    sessions = schedules['velero-sessions']['template']
+    assert 'claude-*' in daily['excludedNamespaces']
+    assert sessions['includedNamespaces'] == ['claude-*']
+    assert 'secrets' in sessions['excludedNamespaceScopedResources']
+
+
 def cpu_limits(value, path=''):
     """Every path in an object where a `limits` mapping names cpu."""
     if isinstance(value, dict):
