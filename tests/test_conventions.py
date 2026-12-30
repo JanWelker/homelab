@@ -301,6 +301,17 @@ def test_velero_writes_to_nas_and_keeps_ceph_for_recovery(rendered):
     assert 'secrets' in sessions['excludedNamespaceScopedResources']
 
 
+def test_velero_skips_generated_ceph_keys(rendered):
+    """Rook needs the user definition to regenerate its Secret on recovery."""
+    exclude = 'velero.io/exclude-from-backup'
+    for app, user in objects(rendered, 'CephObjectStoreUser'):
+        if user['metadata']['namespace'] == 'backup':  # Already outside both schedules.
+            continue
+        labels = user['spec'].get('secretTemplate', {}).get('labels', {})
+        assert labels.get(exclude) == 'true', ref(app, user)
+        assert exclude not in user['metadata'].get('labels', {}), ref(app, user)
+
+
 def test_velero_covers_database_volumes(rendered):
     """The NAS recovery path needs every instance PVC, including replicas."""
     daily = next(
