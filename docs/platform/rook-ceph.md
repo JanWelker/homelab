@@ -77,14 +77,14 @@ disabled. Revoking its sole key jeopardises policy updates.
 
 ### Backup writers
 
-Each Ceph writer has a `CephObjectStoreUser` beside its job or database
-and a prefix `offsite/<user>/`. The etcd and OpenBao users remain for
-rollback from the [NAS buckets](../operations/backups.md#nas-buckets).
+Each `CephObjectStoreUser` writer has a prefix `offsite/<user>/`.
+Keep the etcd and OpenBao users for [rollback](../operations/backups.md#nas-buckets).
 
 | Setting | Why |
 | --- | --- |
-| `allowUsersInNamespaces: ["*"]` on the store in `rook-ceph-cluster/application.yaml` | A user may live in any namespace, with `spec.clusterNamespace: rook-ceph`; Rook writes its keys to the Secret `rook-ceph-object-user-object-store-<user>` beside it (`AccessKey`, `SecretKey`, `Endpoint`) |
-| Named `<namespace>.<purpose>` | The S3 user ID is the CR's name, one ID space for the whole cluster, and Rook hands a CR the keys of an existing user with that ID. A namespace name cannot contain a dot, so the prefix before it names exactly one namespace; the `object-store-user-scope` [admission policy](security-policies.md#admission-policies) enforces it outside `rook-ceph` |
+| `allowUsersInNamespaces: ["*"]` in `rook-ceph-cluster/application.yaml` | With `spec.clusterNamespace: rook-ceph`, Rook writes `rook-ceph-object-user-object-store-<user>` beside the user (`AccessKey`, `SecretKey`, `Endpoint`) |
+| `spec.secretTemplate.labels` | Rook labels the owner's and database writers' Secrets `velero.io/exclude-from-backup=true`. On recovery let Rook reconcile them from the users. The `backup` namespace is [excluded](../operations/backups.md#velero) |
+| Named `<namespace>.<purpose>` | Rook gives a CR an existing user's keys if their names match. Namespace names cannot contain dots, so the [admission policy](security-policies.md#admission-policies) enforces a unique prefix outside `rook-ceph` |
 | `offsite-policy` CronJob in `backup/offsite-policy.yaml` | Every few minutes, writes the `offsite` claim's `bucketPolicy` from the users that exist: each may list the bucket and do anything under its own prefix. Ceph's bucket policies have no `${aws:username}` variable, so the policy is generated. Argo CD ignores the field, see `backup/application.yaml` |
 | Listing is not per prefix | The S3 clients check the bucket before they touch their prefix, so every writer can list the object names of the others; it can read or change none of them |
 | `offsite-reader` may get every object | An object belongs to the user that wrote it, not to the bucket's owner |

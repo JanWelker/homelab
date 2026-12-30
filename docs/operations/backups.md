@@ -72,13 +72,12 @@ Check `BackupCronJobStale`, `CNPGBackupStale` and [Velero alerts](../platform/ve
 ## Velero
 
 [Velero](https://velero.io/) backs up Kubernetes objects and volume data
-nightly. Chart values and why each is set are in
-[Velero](../platform/velero.md).
+[nightly](../platform/velero.md#configuration).
 
 | Property | Value |
 | --- | --- |
 | Schedule | `schedules` in `payload/platform/velero/application.yaml` sets nightly backups and their `ttl` |
-| Scope | Excludes [Velero's namespace](../platform/velero.md#pitfalls), `kube-system`, `trivy-system`, events, session Secrets and PVCs labelled `velero.io/exclude-from-backup=true` |
+| Scope | Excludes [Velero's namespace](../platform/velero.md#pitfalls), `kube-system`, `trivy-system`, events, session Secrets and objects labelled `velero.io/exclude-from-backup=true`, including [Ceph backup keys](../platform/rook-ceph.md#backup-writers) |
 | Destination | [Storage locations](../platform/velero.md#configuration): `nas` for new backups, `default` for earlier Ceph backups |
 | Volume data | Kopia streams CSI snapshots to S3, then Velero deletes the snapshots |
 | Encryption | Volume data only, with a password from OpenBao a restore needs; Secrets in the resource backups are plain JSON — see [Repository password](../platform/velero.md#repository-password) |
@@ -191,8 +190,8 @@ destination as history through the last verified pull.
    next direct uploads. Keep [Ceph writers and the owner](../platform/rook-ceph.md#backup-writers)
    for rollback. Keep `default` writable through [Velero garbage collection](../platform/velero.md#configuration).
 
-Disabling the task leaves credentials valid. Velero resource archives can
-also contain Rook Secrets. Rotate the owner separately, after testing
+Disabling the task leaves credentials valid. Protect existing Velero
+archives containing Rook Secrets. Rotate the owner separately after testing
 [claim reconciliation](../platform/rook-ceph.md#off-cluster-reader).
 
 ### Cloud Sync rollback
