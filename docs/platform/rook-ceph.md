@@ -202,15 +202,18 @@ See [Authentik's claim](https://github.com/JanWelker/homelab/blob/main/payload/p
 The [apps project](argocd.md#projects) cannot submit claims yet.
 Recreating a claim changes its [generated RGW user](https://github.com/rook/rook/blob/bc13753df71b0667c2a2afa511e2d07c0ead3b69/pkg/operator/ceph/object/bucket/rgw-handlers.go#L118-L125).
 
-1. Run `radosgw-admin bucket list` with `--rgw-realm`, `--rgw-zonegroup` and
-   `--rgw-zone` from the gateway's arguments. Require `loki` and `offsite`.
-   Check `<namespace>-db` in RGW, `obc-<namespace>-db-archive` (`ObjectBucket`)
-   and `db-archive` (claim, ConfigMap and Secret) are free. Rook replaces both
-   generated objects on reconciliation.
-2. Require `Bound`, matching `BUCKET_NAME` and the [Velero exclusion](security-policies.md#admission-policies)
-   on the owned Secret after creation and updates. Keep the claim in Velero.
-3. Before switching Barman, verify emptiness, upload, readback, deletion and
-   cross-bucket denials with `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
+1. Check `radosgw-admin bucket list` with the gateway's `--rgw-realm`, `--rgw-zonegroup`
+   and `--rgw-zone`. Require `loki`, `offsite` and no `<namespace>-db`. Reserve
+   `obc-<namespace>-db-archive` (`ObjectBucket`) and `db-archive` (claim, ConfigMap
+   and Secret). Rook replaces both generated objects.
+2. Use a trusted deployment host: `kubectl` receives the Secret. Check ownership,
+   [exclusion](security-policies.md#admission-policies) and the empty bucket before switching Barman:
+
+    ```bash
+    uv run scripts/check-db-archive.py <namespace> --context <context> --probe
+    ```
+
+3. Require the expected signer, denied cross-bucket listing, multipart readback and cleanup.
    Keep [existing writers](#backup-writers) through archive expiry.
 
 ### Quotas

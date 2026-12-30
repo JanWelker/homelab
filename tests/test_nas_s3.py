@@ -11,7 +11,9 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 PLATFORM = ROOT / 'payload/platform'
-CHECK = runpy.run_path(str(ROOT / 'scripts/nas-s3-check.py'))
+with pytest.MonkeyPatch.context() as patch:
+    patch.syspath_prepend(ROOT / 'scripts')
+    CHECK = runpy.run_path(str(ROOT / 'scripts/nas-s3-check.py'))
 CONFIG, *SECRETS = yaml.safe_load_all((PLATFORM / 'backup/nas-credentials.yaml').read_text())
 APP = yaml.safe_load((PLATFORM / 'velero/application.yaml').read_text())
 VELERO = APP['spec']['source']['helm']['valuesObject']
@@ -101,22 +103,53 @@ def test_nas_checks_use_only_the_expected_key_and_network(source):
         assert container['envFrom'] == [config, {'secretRef': {'name': name}}]
 
 
-@pytest.mark.parametrize('failure', ['', 'shared', 'network', 'corrupt', 'delete'])
-def test_nas_check_fails_closed(tmp_path, failure):
+@pytest.mark.parametrize('empty', [False, True])
+@pytest.mark.parametrize(
+    'failure',
+    [
+        '',
+        'shared',
+        'network',
+        'corrupt',
+        'delete',
+        'in-use',
+        'multipart',
+        'list-error',
+        'signer',
+        'versioning',
+        'generic-403',
+        'lost-response',
+    ],
+)
+def test_s3_check_fails_closed(tmp_path, failure, empty):
     # Stub only the AWS CLI. The probe still compares bytes and checks list results.
     stub = r"""
     aws() {
         shift 2
         case "$1 $2" in
             "s3api head-bucket") return 0 ;;
+            "s3api list-buckets")
+                if [ "$failure" = signer ]; then echo other; else echo owner; fi ;;
+            "s3api get-bucket-versioning")
+                if [ "$failure" = versioning ]; then echo false; else echo true; fi ;;
+            "s3api list-multipart-uploads")
+                if [ "$failure" = multipart ]; then echo 1; else echo 0; fi ;;
             "s3api list-objects-v2")
-                if [ "$4" = backup-openbao ]; then echo '(403)' >&2; return 1; fi
+                if [ "$4" = backup-openbao ]; then
+                    if [ "$failure" = generic-403 ]; then echo '(403)' >&2; return 1; fi
+                    echo '(AccessDenied) when calling the ListObjectsV2 operation' >&2; return 1
+                fi
                 if [ "$4" = backup-velero ]; then
                     case "$failure" in
                         shared) return 0 ;;
                         network) return 1 ;;
-                        *) echo '(AccessDenied)' >&2; return 1 ;;
+                        *) echo '(AccessDenied) when calling the ListObjectsV2 operation' >&2
+                           return 1 ;;
                     esac
+                fi
+                if [ "$6" = 1 ]; then
+                    if [ "$failure" = in-use ]; then echo 1; return 0; fi
+                    if [ "$failure" = list-error ]; then echo 0; return 1; fi
                 fi
                 if [ -e object ]; then echo 1; else echo 0; fi ;;
             "s3 cp")
@@ -124,7 +157,9 @@ def test_nas_check_fails_closed(tmp_path, failure):
                     cp object "$4"
                     if [ "$failure" = corrupt ]; then echo x >>"$4"; fi
                 else
+                    touch wrote
                     cp "$3" object
+                    if [ "$failure" = lost-response ]; then return 1; fi
                 fi ;;
             "s3 rm")
                 [ "$3" = "s3://$BUCKET/preflight/$POD_UID" ] || exit 2
@@ -133,8 +168,10 @@ def test_nas_check_fails_closed(tmp_path, failure):
         esac
     }
     """
+    pod = CHECK['probe']('etcd')['spec']['template']['spec']
+    program = pod['containers'][0]['command'][-1]
     result = subprocess.run(
-        ['sh', '-c', stub + CHECK['PROBE'].replace('/tmp/', './')],
+        ['sh', '-c', stub + program.replace('/tmp/', './')],
         cwd=tmp_path,
         env={
             **CONFIG['data'],
@@ -143,9 +180,21 @@ def test_nas_check_fails_closed(tmp_path, failure):
             'POD_UID': 'test',
             'BUCKET': 'backup-etcd',
             'OTHERS': 'backup-openbao backup-velero',
+            'REQUIRE_EMPTY': 'true' if empty else 'false',
+            'EXPECTED_OWNER': 'owner',
             'failure': failure,
         },
         check=False,
     )
-    assert (result.returncode == 0) == (not failure)
+    initial = failure in {
+        'in-use',
+        'multipart',
+        'list-error',
+        'signer',
+        'versioning',
+        'generic-403',
+    }
+    assert (result.returncode == 0) == (not failure or (initial and not empty))
+    if (empty and initial) or failure in {'shared', 'network'}:
+        assert not (tmp_path / 'wrote').exists()
     assert (tmp_path / 'object').exists() == (failure == 'delete')
