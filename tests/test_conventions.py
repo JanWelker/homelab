@@ -331,7 +331,8 @@ def test_velero_covers_database_volumes(rendered):
     for app, obj in objects(sources, 'Cluster', 'PersistentVolumeClaim'):
         metadata = obj['metadata']
         labels = metadata.get('labels', {})
-        if obj['kind'] == 'Cluster' and obj['apiVersion'].startswith('postgresql.cnpg.io/'):
+        group = obj['apiVersion'].partition('/')[0]
+        if obj['kind'] == 'Cluster' and group == 'postgresql.cnpg.io':
             inherited = obj['spec'].get('inheritedMetadata', {}).get('labels', {})
             assert 'velero.io/exclude-from-backup' not in inherited, ref(app, obj)
         elif obj['kind'] != 'PersistentVolumeClaim' or 'cnpg.io/cluster' not in labels:
