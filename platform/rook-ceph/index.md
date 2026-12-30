@@ -25,8 +25,8 @@ Ignition declares it with `format: none` and `wipe_filesystem: true`, because `c
 
 | StorageClass | Provides | Notes |
 | --- | --- | --- |
-| `rook-ceph-block` | RBD block volumes, cluster default | `ReadWriteOnce` only; `ReadWriteMany` needs CephFS, which is not enabled. Block PVs are deleted with their claim, and every Application prunes, so removing a PVC from Git removes the volume — see [Backups](<https://homelab.wlkr.ch/operations/backups/index.md>) |
-| `ceph-bucket` | S3 buckets from the object store | Reclaim `Retain`, so deleting a claim cannot delete the bucket |
+| `rook-ceph-block` | RBD block volumes, cluster default | `ReadWriteOnce` only; `ReadWriteMany` needs CephFS. Pruning a PVC deletes its volume; see [Backups](<https://homelab.wlkr.ch/operations/backups/index.md>) |
+| `ceph-bucket` | S3 buckets | `Retain` preserves data. Deleting the owner's claim can [revoke owner and writer access](<https://github.com/rook/rook/blob/bc13753df71b0667c2a2afa511e2d07c0ead3b69/pkg/operator/ceph/object/bucket/provisioner.go#L343-L363>) |
 
 ### Object storage
 
@@ -41,7 +41,7 @@ A `CephObjectStore` provides an S3 endpoint at `http://rook-ceph-rgw-object-stor
 | `CephObjectStoreUser` in `rook-ceph/offsite-reader.yaml` | Rehearse rotation in isolation. Require matching nonempty user and claim Secrets, old-key rejection and a successful policy change. An unchanged `offsite-policy` run skips S3 |
 | `bucketOwner: offsite-reader` on `backup/offsite-bucket` | TrueNAS lists buckets owned by its S3 user. Keep the owner and claim together |
 | Full `opMask` | Rook creates an owned bucket and sets its policy with the owner's own keys |
-| `obcAllowAdditionalConfigFields` in `rook-ceph-operator/kustomization.yaml` | Rook ignores `bucketPolicy` and `bucketOwner` unless listed. `bucketOwner` hands a claim the keys of the user it names, so the `obc-bucket-owner` [admission policy](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>) allows it on that one claim only |
+| `obcAllowAdditionalConfigFields` in `rook-ceph-operator/kustomization.yaml` | Enables `bucketPolicy` and `bucketOwner`. [Admission](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>) restricts owner selection to this claim because it receives the owner's keys |
 
 ### Backup writers
 
@@ -142,22 +142,11 @@ Add `storageClassName: rook-ceph-block` to say so explicitly. A Deployment with 
 
 ### Requesting a bucket
 
-A database `ObjectBucketClaim` reserves its name for the generated ConfigMap (`BUCKET_NAME`, `BUCKET_HOST`, `BUCKET_PORT`) and Secret (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`). Check both names and the bucket are free. The [apps project](<https://homelab.wlkr.ch/platform/argocd/index.md#projects>) cannot submit claims yet.
+See [Authentik's claim](<https://github.com/JanWelker/homelab/blob/main/payload/platform/authentik/backup.yaml>). The [apps project](<https://homelab.wlkr.ch/platform/argocd/index.md#projects>) cannot submit claims yet. Recreating a claim changes its [generated RGW user](<https://github.com/rook/rook/blob/bc13753df71b0667c2a2afa511e2d07c0ead3b69/pkg/operator/ceph/object/bucket/rgw-handlers.go#L118-L125>).
 
-```yaml
-apiVersion: objectbucket.io/v1alpha1
-kind: ObjectBucketClaim
-metadata:
-  name: db-archive
-  namespace: my-app
-  annotations:
-    argocd.argoproj.io/sync-options: Prune=false,Delete=false
-spec:
-  bucketName: my-app-db
-  storageClassName: ceph-bucket
-```
-
-The provisioner replaces Secret labels on reconciliation. [Admission](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>) excludes that Secret from Velero on creation and update. Keep [existing writers](<#backup-writers>) until their archives expire.
+1. Run `radosgw-admin bucket list` with `--rgw-realm`, `--rgw-zonegroup` and `--rgw-zone` from the gateway's arguments. Require `loki` and `offsite`. Check `<namespace>-db` in RGW, `obc-<namespace>-db-archive` (`ObjectBucket`) and `db-archive` (claim, ConfigMap and Secret) are free. Rook replaces both generated objects on reconciliation.
+2. Require `Bound`, matching `BUCKET_NAME` and the [Velero exclusion](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>) on the owned Secret after creation and updates. Keep the claim in Velero.
+3. Before switching Barman, verify emptiness, upload, readback, deletion and cross-bucket denials with `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Keep [existing writers](<#backup-writers>) through archive expiry.
 
 ### Quotas
 
