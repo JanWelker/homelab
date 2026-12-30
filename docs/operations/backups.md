@@ -315,8 +315,8 @@ The commands follow upstream; the etcd sequence has not been exercised here.
 
 ### Database restore
 
-A PostgreSQL database restores from its own archive:
-[Point-in-time restore](../platform/cloudnative-pg.md#point-in-time-restore).
+Use [point-in-time restore](../platform/cloudnative-pg.md#point-in-time-restore)
+or rehearse [NAS volume recovery](../platform/cloudnative-pg.md#nas-volume-rehearsal).
 
 ### Velero restore
 
