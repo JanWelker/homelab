@@ -1,4 +1,4 @@
-"""Offline checks: no S3, container runtime, unseal shares or live cluster."""
+"""Offline checks: no S3, container runtime, seal key or live cluster."""
 
 import hashlib
 import runpy
@@ -35,7 +35,7 @@ def check_isolation(cmd, path):
     assert cmd[-7].startswith('quay.io/openbao/openbao@sha256:')
     assert cmd[-6:-2] == ['-s', 'KILL', '900', '/bin/sh']
     assert cmd[-2:] == ['-c', HELPER['REHEARSE']]
-    assert cmd[-1].index('stty -echo') < cmd[-1].index('bao operator unseal\n')
+    assert cmd[-1].index('stty -echo') < cmd[-1].index('IFS= read -r key\n')
 
 
 @pytest.mark.parametrize('failure', ['', 'download', 'corrupt', 'unseal', 'interrupt'])

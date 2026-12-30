@@ -238,9 +238,9 @@ manages its own repositories.
 5. Rehearse both restores and monitor seven nightly runs. On failure,
    revert the writer change; retain Ceph users and snapshots.
 
-    For Shamir, use `aws` and Apple `container` on an encrypted Mac. Enter S3
-    credentials, then original shares at the isolated server's hidden prompts.
-    Restarting reloads the restored threshold.
+    For OpenBao, use `aws` and Apple `container` on an encrypted Mac. Enter S3
+    credentials, then the seal key at the isolated server's hidden prompt.
+    Restarting proves the key alone opens the restored storage.
 
     ```bash
     uv run scripts/rehearse-openbao.py <object-name> <upload-sha256>
