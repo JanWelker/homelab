@@ -3309,8 +3309,6 @@ archiving to Ceph. Losing the site takes both copies.</p>
 </table>
 <p>Check <code>BackupCronJobStale</code>, <code>CNPGBackupStale</code> and <a href="../../platform/velero/#configuration">Velero alerts</a>.</p>
 <h2 id="velero">Velero<a class="headerlink" href="#velero" title="Permanent link">&para;</a></h2>
-<p><a href="https://velero.io/">Velero</a> backs up Kubernetes objects and volume data
-<a href="../../platform/velero/#configuration">nightly</a>.</p>
 <table>
 <thead>
 <tr>
@@ -3321,11 +3319,11 @@ archiving to Ceph. Losing the site takes both copies.</p>
 <tbody>
 <tr>
 <td>Schedule</td>
-<td><code>schedules</code> in <code>payload/platform/velero/application.yaml</code> sets nightly backups and their <code>ttl</code></td>
+<td><code>payload/platform/velero/application.yaml</code> sets both schedules and their <code>ttl</code></td>
 </tr>
 <tr>
 <td>Scope</td>
-<td>Excludes <a href="../../platform/velero/#pitfalls">Velero's namespace</a>, <code>kube-system</code>, <code>trivy-system</code>, events, session Secrets and objects labelled <code>velero.io/exclude-from-backup=true</code>, including <a href="../../platform/rook-ceph/#backup-writers">Ceph backup keys</a></td>
+<td>Excludes <a href="../../platform/velero/#pitfalls">Velero's namespace</a>, <code>kube-system</code>, <code>trivy-system</code>, events, session Secrets and objects labelled <code>velero.io/exclude-from-backup=true</code></td>
 </tr>
 <tr>
 <td>Destination</td>
@@ -3341,10 +3339,12 @@ archiving to Ceph. Losing the site takes both copies.</p>
 </tr>
 </tbody>
 </table>
-<p>Match both schedules' completed uploads to eligible PVCs by namespace and
-name, including replicas. In the next <a href="#nas-buckets">ZFS snapshot</a>, check
-<code>velero/kopia/</code> and compare each <code>velero/backups/&lt;backup&gt;/</code> archive and
-<code>velero-backup.json</code> with the live bucket. Test gzip integrity without extracting Secrets.</p>
+<p>Match completed uploads to eligible PVCs by namespace and name, including
+replicas. In the next <a href="#nas-buckets">ZFS snapshot</a>, check <code>velero/kopia/</code>
+and compare both <code>velero/backups/&lt;backup&gt;/</code> archives and <code>velero-backup.json</code>
+files with the live bucket. Run <code>gzip -t</code>. Check daily archive names with
+<code>tar -tzf</code> without extracting Secrets: expect each database's <code>&lt;cluster&gt;-app</code>
+and no <a href="../../platform/rook-ceph/#backup-writers">Ceph backup keys</a>.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>schedules.velero.io,backups.velero.io
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>datauploads.velero.io<span class="w"> </span>-l<span class="w"> </span>velero.io/backup-name<span class="o">=</span>&lt;backup&gt;
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>velero<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>backup<span class="w"> </span>create<span class="w"> </span>manual-<span class="k">$(</span>date<span class="w"> </span>+%s<span class="k">)</span><span class="w"> </span>--from-schedule<span class="w"> </span>velero-daily
@@ -3463,24 +3463,25 @@ snapshot nightly, between the etcd snapshot and Velero.</p>
 hold the seal key and is useless without it — see
 <a href="../../platform/openbao/#seal-key">OpenBao</a>.</p>
 <h2 id="off-cluster-copy">Off-cluster copy<a class="headerlink" href="#off-cluster-copy" title="Permanent link">&para;</a></h2>
-<p>Direct uploads are independent of TrueNAS Cloud Sync. Its legacy <code>PULL</code>,
-<code>SYNC</code> task mirrors <code>offsite</code>, including deletions. Treat the encrypted
-destination as history through the last verified pull.</p>
+<p>The legacy <code>PULL</code> / <code>SYNC</code> mirrors <code>offsite</code>, including deletions.
+Its encrypted history ends at the last verified pull.</p>
 <h3 id="cloud-sync-shutdown">Cloud Sync shutdown<a class="headerlink" href="#cloud-sync-shutdown" title="Permanent link">&para;</a></h3>
 <ol>
-<li>Verify <a href="#nas-buckets">NAS restores</a>, both <a href="../../platform/cloudnative-pg/#nas-volume-rehearsal">database rehearsals</a>
-   and <a href="#velero">Velero snapshot files</a>. Check the last successful pull and
-   a subsequent snapshot of its destination. Confirm all direct backups survived the pull.</li>
-<li>In <strong>Data Protection → Cloud Sync Tasks</strong>, confirm the <code>offsite</code> pull
-   is idle and turn off <strong>Enable</strong>. Preserve its dataset, snapshots and
-   task configuration. Leave both periodic snapshot tasks enabled.</li>
-<li>Verify <a href="../../platform/cloudnative-pg/#health-check">archiving</a> and the
-   next direct uploads. Keep <a href="../../platform/rook-ceph/#backup-writers">Ceph writers and the owner</a>
-   for rollback. Keep <code>default</code> writable through <a href="../../platform/velero/#configuration">Velero garbage collection</a>.</li>
+<li>Verify <a href="#nas-buckets">NAS restores</a> and both <a href="../../platform/cloudnative-pg/#nas-volume-rehearsal">database rehearsals</a>.
+   Snapshot the destination before and after the final successful pull.
+   Compare prefixes and recheck direct uploads, including <a href="#velero">Velero files</a>.</li>
+<li>Under <strong>Data Protection → Cloud Sync Tasks</strong>, disable the idle <code>offsite</code>
+   task. Preserve its configuration, credential, dataset and snapshots.
+   Leave both periodic snapshot tasks enabled.</li>
+<li>Verify <a href="../../platform/cloudnative-pg/#health-check">archiving</a> and subsequent uploads.
+   Retain <a href="../../platform/rook-ceph/#backup-writers">Ceph writers and owner</a> for
+   rollback and keep <code>default</code> writable through <a href="../../platform/velero/#configuration">garbage collection</a>.</li>
 </ol>
-<p>Disabling the task leaves credentials valid. Protect existing Velero
-archives containing Rook Secrets. Rotate the owner separately after testing
-<a href="../../platform/rook-ceph/#off-cluster-reader">claim reconciliation</a>.</p>
+<p>TrueNAS blocks deletion of credentials referenced by Cloud Sync or Cloud
+Backup tasks, including disabled ones. Disabling tasks leaves Ceph keys
+valid. Protect older Velero archives containing Rook Secrets. Test
+<a href="../../platform/rook-ceph/#off-cluster-reader">claim reconciliation</a> before
+rotating the owner.</p>
 <h3 id="cloud-sync-rollback">Cloud Sync rollback<a class="headerlink" href="#cloud-sync-rollback" title="Permanent link">&para;</a></h3>
 <ol>
 <li>Verify the <a href="#checking-the-reader">reader</a> and source prefixes. If needed,
