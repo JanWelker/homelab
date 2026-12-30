@@ -71,7 +71,7 @@ Check backup freshness alerts in [Monitoring](<https://homelab.wlkr.ch/platform/
 | Property | Value |
 | --- | --- |
 | Schedule | `schedules` in `payload/platform/velero/application.yaml` sets nightly backups and their `ttl` |
-| Scope | All namespaces except `kube-system` (rebuilt from Git, and large) and `trivy-system` (rescanned), minus `events` (they expire anyway), Secrets in `claude-*` and any PVC labelled `velero.io/exclude-from-backup`, which is only Prometheus's |
+| Scope | Excludes [Velero's namespace](<https://homelab.wlkr.ch/platform/velero/index.md#pitfalls>), `kube-system`, `trivy-system`, events, session Secrets and PVCs labelled `velero.io/exclude-from-backup=true` |
 | Destination | [Storage locations](<https://homelab.wlkr.ch/platform/velero/index.md#configuration>): `nas` for new backups, `default` for earlier Ceph backups |
 | Volume data | Kopia streams CSI snapshots to S3, then Velero deletes the snapshots |
 | Encryption | Volume data only, with a password from OpenBao a restore needs; Secrets in the resource backups are plain JSON — see [Repository password](<https://homelab.wlkr.ch/platform/velero/index.md#repository-password>) |
@@ -263,7 +263,7 @@ A PostgreSQL database restores from its own archive: [Point-in-time restore](<ht
 
 ### Velero restore
 
-1. Find the backup.
+1. Choose a backup that excludes Velero's namespace.
 
    ```bash
    velero -n backup backup get

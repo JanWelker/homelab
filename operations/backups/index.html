@@ -3306,7 +3306,7 @@ nightly. Chart values and why each is set are in
 </tr>
 <tr>
 <td>Scope</td>
-<td>All namespaces except <code>kube-system</code> (rebuilt from Git, and large) and <code>trivy-system</code> (rescanned), minus <code>events</code> (they expire anyway), Secrets in <code>claude-*</code> and any PVC labelled <code>velero.io/exclude-from-backup</code>, which is only Prometheus's</td>
+<td>Excludes <a href="../../platform/velero/#pitfalls">Velero's namespace</a>, <code>kube-system</code>, <code>trivy-system</code>, events, session Secrets and PVCs labelled <code>velero.io/exclude-from-backup=true</code></td>
 </tr>
 <tr>
 <td>Destination</td>
@@ -3597,7 +3597,7 @@ nothing else. Almost every Application runs with <code>prune: true</code> (<code
 <h3 id="velero-restore">Velero restore<a class="headerlink" href="#velero-restore" title="Permanent link">&para;</a></h3>
 <ol>
 <li>
-<p>Find the backup.</p>
+<p>Choose a backup that excludes Velero's namespace.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>velero<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>backup<span class="w"> </span>get
 </span></code></pre></div>
 </li>

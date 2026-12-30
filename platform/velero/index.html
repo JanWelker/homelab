@@ -2956,7 +2956,7 @@ See <a href="../../operations/backups/">coverage and restores</a>.</p>
 </tr>
 <tr>
 <td><code>schedules.daily</code></td>
-<td>Excludes what rebuilds from Git or a rescan, listed in <a href="../../operations/backups/#velero">Backups</a>. Its <code>ttl</code> is the window <a href="../cloudnative-pg/#backups">CloudNativePG</a>'s <code>retentionPolicy</code> mirrors</td>
+<td><a href="../../operations/backups/#velero">Scope</a>. Match <code>ttl</code> to <a href="../cloudnative-pg/#backups">CloudNativePG</a>'s retention</td>
 </tr>
 <tr>
 <td><code>schedules.sessions</code></td>
@@ -3003,8 +3003,8 @@ compiled-in default, which protects nothing, so
 <td>The resource backup lands in the same bucket as the repositories the password unlocks</td>
 </tr>
 <tr>
-<td>Secrets stay in the resource backup, outside <code>claude-*</code></td>
-<td>The tarball under <code>backups/</code> is not encrypted, so every backed-up <code>Secret</code> sits in the bucket as JSON. Excluding them would break a namespace restore: CloudNativePG, the bucket claims, cert-manager and Argo CD generate Secrets that exist nowhere else. Velero's prefix and every key that reads it are as sensitive as an unencrypted etcd</td>
+<td>Secrets in the resource backup</td>
+<td>Namespace restores need generated Secrets. The tarball stores them as plaintext JSON; protect bucket access like unencrypted etcd</td>
 </tr>
 </tbody>
 </table>
@@ -3036,6 +3036,10 @@ unreachable; see <a href="#re-initialising-the-repositories">Re-initialising the
 </span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>externalsecret<span class="w"> </span>velero-repo-credentials<span class="w"> </span>nas-velero<span class="w">   </span><span class="c1"># SecretSynced</span>
 </span></code></pre></div>
 <h2 id="pitfalls">Pitfalls<a class="headerlink" href="#pitfalls" title="Permanent link">&para;</a></h2>
+<div class="admonition warning">
+<p class="admonition-title"><code>multiple DataUpload result cms found</code></p>
+<p>Exclude <code>backup</code>: Velero adds current transfers automatically, but collecting older ones makes restores ambiguous even with a PVC selector. Use a clean backup. Preserve affected archives and repositories.</p>
+</div>
 <div class="admonition warning">
 <p class="admonition-title">Every <code>BackupRepository</code> NotReady, <code>Access Denied</code> on <code>kopia.blobcfg</code></p>
 <p>On Ceph, anonymous <code>minio-go</code> PUTs under <code>/offsite/backup.velero/kopia/</code> indicate a plain HTTP endpoint. Check <code>s3Url</code>.</p>
