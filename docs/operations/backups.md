@@ -10,7 +10,7 @@ description: "What is backed up, what is not, how to take a backup by hand, and 
 | --- | --- | --- |
 | Kubernetes objects | Nightly | [Velero](#velero) to TrueNAS |
 | Ceph RBD volumes (PVCs) | Nightly | Velero moves CSI snapshots to TrueNAS |
-| PostgreSQL databases | Continuous WAL, nightly base backup | [CloudNativePG's Barman Cloud plugin](../platform/cloudnative-pg.md#backups), each database to its own prefix; restores to a point in time |
+| PostgreSQL databases | Continuous WAL, nightly base backup | [Barman Cloud](../platform/cloudnative-pg.md#backups) to Ceph for point-in-time recovery; nightly [volume recovery](../platform/cloudnative-pg.md#nas-volume-rehearsal) from TrueNAS |
 | Grafana dashboards | Nightly | Its PVC is covered by the above |
 | etcd (raw) | Nightly | [CronJob](#etcd) straight to the NAS |
 | OpenBao secrets | Nightly | [Raft snapshot CronJob](#openbao) straight to the NAS |
@@ -21,9 +21,9 @@ description: "What is backed up, what is not, how to take a backup by hand, and 
 
 ## Backup chain
 
-etcd, OpenBao and Velero upload to [NAS buckets](#nas-buckets). TrueNAS pulls
-database archives and older backups from Ceph. Verify completion: jobs overlap
-and WAL archiving is continuous.
+etcd, OpenBao and Velero upload to [NAS buckets](#nas-buckets). PostgreSQL
+archives to Ceph. With [Cloud Sync](#off-cluster-copy) disabled, losing Ceph
+leaves each database at its last recoverable Velero snapshot.
 
 ```mermaid
 flowchart LR
@@ -35,21 +35,19 @@ flowchart LR
         cnpg["CloudNativePG<br/>WAL + base backup"] -->|"&lt;namespace&gt;.db/"| offsite
     end
     subgraph nas["TrueNAS"]
-        pull["Cloud Sync<br/>PULL, SYNC"] --> dataset[("encrypted<br/>dataset")]
-        dataset --> snaps["periodic<br/>ZFS snapshots"]
-        buckets[("backup-etcd<br/>backup-openbao<br/>backup-velero")] --> snaps
+        buckets[("backup-etcd<br/>backup-openbao<br/>backup-velero")] --> snaps["recursive<br/>ZFS snapshots"]
     end
     etcd --> buckets
     bao --> buckets
     velero --> buckets
-    offsite -->|"offsite-reader keys"| pull
+    cnpg -->|"instance PVCs"| velero
 ```
 
 | Step | Scheduled in | When |
 | --- | --- | --- |
 | etcd, OpenBao, Velero, databases | Their CronJobs, `payload/platform/velero/application.yaml` and each `ScheduledBackup`, in UTC | Nightly |
-| TrueNAS Cloud Sync task | The NAS | 07:00 local time, after the last of the above |
-| TrueNAS periodic snapshots | The NAS | 09:00 local time, pull destination and bucket datasets |
+| Legacy [Cloud Sync](#off-cluster-copy) | TrueNAS | 07:00 local time when enabled |
+| Periodic snapshots | TrueNAS | 09:00 local time, bucket datasets and retained pull destination |
 
 Update these times when changing the NAS tasks.
 
@@ -69,7 +67,7 @@ Nothing backs up the deployment host's `output/` either:
 | `credentials/kubeadm_token_*`, `credentials/certificate_key` | Join credentials | `make config` generates and installs new ones |
 | `credentials/ssh_host_<node>_ed25519` | Node SSH host key | Still in the node's `/etc/ssh/`; a new one from `make config` mismatches until the node is reinstalled |
 
-Check backup freshness alerts in [Monitoring](../platform/monitoring.md).
+Check `BackupCronJobStale`, `CNPGBackupStale` and [Velero alerts](../platform/velero.md#configuration).
 
 ## Velero
 
@@ -85,9 +83,10 @@ nightly. Chart values and why each is set are in
 | Volume data | Kopia streams CSI snapshots to S3, then Velero deletes the snapshots |
 | Encryption | Volume data only, with a password from OpenBao a restore needs; Secrets in the resource backups are plain JSON — see [Repository password](../platform/velero.md#repository-password) |
 
-Check both schedules. Match completed uploads to eligible PVCs, including
-every database instance. Verify the backup directories and `kopia/` in the
-bucket and its next ZFS snapshot.
+Match both schedules' completed uploads to eligible PVCs by namespace and
+name, including replicas. In the next [ZFS snapshot](#nas-buckets), check
+`velero/kopia/` and compare each `velero/backups/<backup>/` archive and
+`velero-backup.json` with the live bucket. Test gzip integrity without extracting Secrets.
 
 ```bash
 kubectl -n backup get schedules.velero.io,backups.velero.io
@@ -176,44 +175,35 @@ hold the unseal keys and is useless without them — see
 
 ## Off-cluster copy
 
-TrueNAS pulls [`offsite`](#backup-chain) independently of direct uploads.
+Direct uploads are independent of TrueNAS Cloud Sync. Its legacy `PULL`,
+`SYNC` task mirrors `offsite`, including deletions. Treat the encrypted
+destination as history through the last verified pull.
 
-| Property | Why |
-| --- | --- |
-| [Ceph writers](../platform/rook-ceph.md#backup-writers) | Each can change only `offsite/<user>/` |
-| [Admission](../platform/security-policies.md#admission-policies) | Requires WAL archiving, scoped database prefixes and justified exemptions for new bucket claims |
-| [`offsite-reader`](../platform/rook-ceph.md#off-cluster-reader) | TrueNAS uses the bucket owner's keys, which also allow deletion |
-| `BackupCronJobStale`, `CNPGBackupStale` | Detect missed scheduled backups even without a failed Job |
-| Cloud Sync `PULL`, `SYNC` | Mirrors `offsite`, including deletions |
-| Periodic ZFS snapshots | Retain earlier copies beyond cluster retention to recover from corruption or deletion |
-| Pull after backups | Check completion before relying on the copy |
-| Encrypted dataset | Velero includes plaintext Secrets; [database backups](../platform/cloudnative-pg.md#backups) are also unencrypted |
+### Cloud Sync shutdown
 
-A removed writer's prefix stays in `offsite` until it is deleted by hand.
-Which users the bucket policy grants:
+1. Verify [NAS restores](#nas-buckets), both [database rehearsals](../platform/cloudnative-pg.md#nas-volume-rehearsal)
+   and [Velero snapshot files](#velero). Check the last successful pull and
+   a subsequent snapshot of its destination. Confirm all direct backups survived the pull.
+2. In **Data Protection → Cloud Sync Tasks**, confirm the `offsite` pull
+   is idle and turn off **Enable**. Preserve its dataset, snapshots and
+   task configuration. Leave both periodic snapshot tasks enabled.
+3. Verify [archiving](../platform/cloudnative-pg.md#health-check) and the
+   next direct uploads. Keep [Ceph writers and the owner](../platform/rook-ceph.md#backup-writers)
+   for rollback. Keep `default` writable through [Velero garbage collection](../platform/velero.md#configuration).
 
-```bash
-kubectl -n backup get objectbucketclaim offsite-bucket -o jsonpath='{.spec.additionalConfig.bucketPolicy}' | jq -r '.Statement[].Resource[]'
-kubectl -n backup get cronjob offsite-policy    # LAST SCHEDULE within minutes
-```
+Disabling the task leaves credentials valid. Velero resource archives can
+also contain Rook Secrets. Rotate the owner separately, after testing
+[claim reconciliation](../platform/rook-ceph.md#off-cluster-reader).
 
-### Setting up the TrueNAS pull
+### Cloud Sync rollback
 
-1. Read the reader's keys from the `offsite-bucket` claim's Secret:
-   `AWS_ACCESS_KEY_ID` is the **Access Key ID**, `AWS_SECRET_ACCESS_KEY` the
-   **Secret Access Key**.
-
-    ```bash
-    kubectl -n backup get secret offsite-bucket -o jsonpath='{.data.AWS_ACCESS_KEY_ID}' | base64 -d; echo
-    kubectl -n backup get secret offsite-bucket -o jsonpath='{.data.AWS_SECRET_ACCESS_KEY}' | base64 -d; echo
-    ```
-
-2. Under **Credentials → Backup Credentials → Cloud Credentials**, add an
-   `Amazon S3` credential with those keys, **Endpoint URL**
-   `https://s3.infra.k8s.wlkr.ch` and **Region** `eu-central-1`.
-3. Under **Data Protection**, configure Cloud Sync and Periodic Snapshot Tasks
-   on a dedicated encrypted dataset per the [schedule](#backup-chain).
-4. Run the pull manually and confirm `SUCCESS` before snapshotting.
+1. Verify the [reader](#checking-the-reader) and source prefixes. If needed,
+   restore the **Amazon S3** credential under **Credentials → Backup Credentials**
+   from the `backup/offsite-bucket` Secret using the reader endpoint and region.
+2. Check the encrypted destination and its latest snapshot. **Dry Run** the
+   pull and review deletions. Stop if the source is incomplete.
+3. Enable the task, select **Run Now**, verify `SUCCESS` and compare
+   objects before snapshotting. Reverting a writer also requires its Ceph prefix.
 
 ### NAS buckets
 
@@ -259,6 +249,13 @@ manages its own repositories.
 
 ### Checking the reader
 
+Inspect grants without retrieving credentials:
+
+```bash
+kubectl -n backup get objectbucketclaim offsite-bucket -o jsonpath='{.spec.additionalConfig.bucketPolicy}' | jq -r '.Statement[].Resource[]'
+kubectl -n backup get cronjob offsite-policy
+```
+
 On the LAN export the reader's `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
 Expect only `offsite`, with one prefix per writer:
 
@@ -281,8 +278,8 @@ Keep the copy encrypted outside Git.
 
 ### Restoring from the copy
 
-Only database archives and older Ceph backups need copying into `offsite`.
-Restore direct uploads from their NAS buckets.
+Restore direct uploads from their NAS buckets. Copy only verified database
+archives or older backups into a fresh `offsite`. Never overlay live WAL.
 
 1. Once Rook has bound `offsite-bucket` again, export its keys and the
    path-style config.

@@ -577,9 +577,8 @@ spec:
         object.spec.configuration.destinationPath.startsWith(
           's3://offsite/' + object.metadata.namespace + '.')
       message: >-
-        A Barman Cloud ObjectStore writes to s3://offsite/<namespace>.<purpose>/,
-        the prefix TrueNAS pulls, or carries homelab.wlkr.ch/backup-exempt with
-        the reason.
+        A Barman Cloud ObjectStore writes to s3://offsite/<namespace>.<purpose>/
+        or carries homelab.wlkr.ch/backup-exempt with the reason.
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -609,9 +608,8 @@ spec:
         'homelab.wlkr.ch/backup-exempt' in object.metadata.annotations &&
         object.metadata.annotations['homelab.wlkr.ch/backup-exempt'] != ''
       message: >-
-        Nothing copies a bucket off the cluster: a claim carries
-        homelab.wlkr.ch/backup-exempt with the reason, and data worth keeping
-        goes into a backup writer's prefix of offsite instead.
+        A claim carries homelab.wlkr.ch/backup-exempt with the reason.
+        Arrange an independent backup for any irreplaceable bucket data.
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1

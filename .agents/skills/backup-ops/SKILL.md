@@ -1,6 +1,6 @@
 ---
 name: backup-ops
-description: Check, run or repair Velero, CloudNativePG archives, etcd and OpenBao snapshots, TrueNAS S3 backups or Cloud Sync. Use for backup alerts, migrations, restore rehearsals and cleanup after workload removal.
+description: Check, run or repair Velero, CloudNativePG, etcd and OpenBao backups. Use for backup alerts, migrations, NAS outage tests, TrueNAS Cloud Sync shutdown or rollback, restore rehearsals and workload cleanup.
 ---
 
 # Backup operations
@@ -33,19 +33,22 @@ kubectl -n backup get cronjobs,jobs
 2. For etcd, OpenBao and Velero have the operator check the new objects in the
    [NAS buckets](../../../docs/operations/backups.md#nas-buckets), including
    sizes and a ZFS snapshot of each bucket dataset after upload. Verify both
-   Velero schedules use `nas` and every database PVC transferred. Never request keys.
-3. For PostgreSQL and older Ceph backups verify timestamps and sizes per prefix
-   using `docs/operations/backups.md#checking-the-reader`. Confirm Cloud Sync
-   copied the intended backups and ZFS snapped the copy after the pull.
-   Schedules alone do not establish completeness.
+   Velero schedules use `nas`, daily excludes `backup` and every database PVC transferred.
+   If DataUploads are unreadable, match controller submissions to node-agent
+   completions by backup, transfer and `namespace/PVC`. Never request keys.
+3. Check PostgreSQL archives in Ceph. Confirm Cloud Sync's actual state
+   before claiming a current copy. Follow `docs/operations/backups.md#cloud-sync-shutdown`
+   and its rollback steps. Disabling the task leaves keys valid.
 
 ## Recovery boundaries
 
-- Preserve both locations, repositories and their password through expiry.
+- Preserve both locations, repositories and their password through garbage collection.
   Test `nas` with `docs/platform/velero.md#usage`. Never re-initialise
   repositories during a migration; see `docs/platform/velero.md#pitfalls`.
 - Check for a blocked maintenance Job before diagnosing a storage outage.
   If the repository password changed, recover the original value first.
+- For a planned S3 interruption, agree a restart deadline, avoid active jobs
+  and check the location alert fires and clears while Ceph and WAL stay healthy.
 - Workload cleanup requires explicit scope and permission to delete backup
   data. Inventory the database prefix separately from the namespace's Kopia
   data. Use `docs/platform/velero.md#removing-a-deleted-workload` for the latter.

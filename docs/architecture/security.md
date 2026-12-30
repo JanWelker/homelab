@@ -224,7 +224,7 @@ Roughly in order of value against effort:
    the mail path is not itself unmonitored.
 3. Move etcd encryption to a KMS provider, removing the static
    `encryption_key` in `output/credentials/`.
-4. Get a backup copy off the site: TrueNAS pulls the `offsite` bucket to the
-   LAN, which survives losing the cluster but not the site.
+4. Store a [backup](../operations/backups.md#backup-chain) off site. Ceph and
+   TrueNAS share the same site.
 
 See [Known Limitations](limitations.md) for the operational counterparts.

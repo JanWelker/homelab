@@ -57,7 +57,7 @@ WAL segments and takes base backups for `ScheduledBackup`.
 | Choice | Why |
 | --- | --- |
 | The plugin, not `spec.backup.barmanObjectStore` | The in-tree field is deprecated upstream and due for removal |
-| One [backup writer](rook-ceph.md#backup-writers) per database, in its own namespace | Its keys exist only there and reach only its prefix of `offsite` |
+| One [backup writer](rook-ceph.md#backup-writers) per database | Each writes only its own `offsite` prefix. [Protect archived credentials](../operations/backups.md#off-cluster-copy) |
 | RGW over the HTTPS Gateway | TLS protects database contents in transit |
 | Nightly base backups | WAL covers the intervals. Archiving to Ceph keeps a NAS outage from filling database volumes |
 | `retentionPolicy` | Match Velero's `ttl` in each `backup.yaml` for a common recovery window |
