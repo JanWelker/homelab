@@ -259,7 +259,7 @@ The commands follow upstream; the etcd sequence has not been exercised here.
 
 ### Database restore
 
-A PostgreSQL database restores from its own archive: [Point-in-time restore](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#point-in-time-restore>).
+Use [point-in-time restore](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#point-in-time-restore>) or rehearse [NAS volume recovery](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#nas-volume-rehearsal>).
 
 ### Velero restore
 
