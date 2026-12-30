@@ -23,18 +23,21 @@ kubectl -n backup get cronjobs,jobs
 | --- | --- | --- |
 | Velero | `velero backup create --from-schedule <schedule> -n backup` for the requested scope. Check `velero-daily` and the separate `velero-sessions`. | `Completed`, all expected volumes represented and DataUploads complete. `PartiallyFailed` or a transfer stuck in `Accepted` needs the node-agent logs. |
 | CloudNativePG | Create a one-off `Backup` from the database's `ScheduledBackup` spec, keeping its cluster and Barman plugin configuration. | `completed`, `ContinuousArchiving=True`, recent base backup and WAL in the correct prefix. For an idle database see `docs/platform/cloudnative-pg.md#backing-up-a-database`. |
-| etcd | `kubectl -n backup create job --from=cronjob/etcd-backup etcd-backup-manual-$(date +%s)` | Job complete and a new object under `offsite/backup.etcd/`. |
-| OpenBao | `kubectl -n backup create job --from=cronjob/openbao-snapshot openbao-snapshot-manual-$(date +%s)` | Both snapshot and upload succeeded, new object under `offsite/backup.openbao/`. |
+| etcd | `kubectl -n backup create job --from=cronjob/etcd-backup etcd-backup-manual-$(date +%s)` | Snapshot, verification and upload succeeded; new object in `backup-etcd` on TrueNAS. |
+| OpenBao | `kubectl -n backup create job --from=cronjob/openbao-snapshot openbao-snapshot-manual-$(date +%s)` | Snapshot and upload succeeded; new object in `backup-openbao` on TrueNAS. |
 
 ## End-to-end verification
 
 1. Check the source's result, timestamp and volume coverage. Qualify the API
    group: `kubectl get backup` may return only CloudNativePG objects.
-2. Have the operator verify newest objects and sizes per prefix using
-   `docs/operations/backups.md#checking-the-reader`. Never request reader keys.
-3. Confirm the TrueNAS Cloud Sync ran after the newest source object and the
-   ZFS snapshot after the pull. Ask for timestamps and size if needed. A
-   successful source job alone says nothing about the off-cluster copy.
+2. For etcd and OpenBao have the operator check the new objects in the
+   [NAS buckets](../../../docs/operations/backups.md#nas-buckets), including
+   sizes and a ZFS snapshot of each bucket dataset after upload. Old Ceph
+   objects provide rollback only. Never request keys.
+3. For Velero and PostgreSQL verify object timestamps and sizes per prefix
+   using `docs/operations/backups.md#checking-the-reader`. Confirm Cloud Sync
+   copied the intended backups and ZFS snapped the copy after the pull.
+   Schedules alone do not establish completeness.
 
 ## Recovery boundaries
 

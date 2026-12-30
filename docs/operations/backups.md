@@ -12,8 +12,8 @@ description: "What is backed up, what is not, how to take a backup by hand, and 
 | Ceph RBD volumes (PVCs) | Nightly | Velero CSI snapshot, moved into the object store |
 | PostgreSQL databases | Continuous WAL, nightly base backup | [CloudNativePG's Barman Cloud plugin](../platform/cloudnative-pg.md#backups), each database to its own prefix; restores to a point in time |
 | Grafana dashboards | Nightly | Its PVC is covered by the above |
-| etcd (raw) | Nightly | [CronJob](#etcd) to the object store |
-| OpenBao secrets | Nightly | [Raft snapshot CronJob](#openbao) to the object store |
+| etcd (raw) | Nightly | [CronJob](#etcd) straight to the NAS |
+| OpenBao secrets | Nightly | [Raft snapshot CronJob](#openbao) straight to the NAS |
 | OpenBao unseal keys | Manual, off-cluster | Written once to `output/credentials/openbao-init.json` by `make bao-init` |
 | Prometheus metrics | **No** | Its PVC carries `velero.io/exclude-from-backup`; metrics live for the `retention` in `payload/platform/monitoring/application.yaml`, then are gone |
 | Trivy reports and vulnerability database | **No** | `trivy-system` is excluded; the operator rescans and the server downloads the database again |
@@ -21,23 +21,26 @@ description: "What is backed up, what is not, how to take a backup by hand, and 
 
 ## Backup chain
 
-Each backup writes to its own prefix in Ceph's `offsite` bucket. TrueNAS
-pulls the bucket and snapshots the copy. Check completion: jobs can overlap
-and databases archive WAL continuously.
+etcd and OpenBao upload to [NAS buckets](#nas-buckets). TrueNAS pulls Velero
+and database backups from Ceph's `offsite` bucket. Verify completion: jobs
+can overlap and databases archive WAL continuously.
 
 ```mermaid
 flowchart LR
     subgraph cluster["Cluster, Ceph object store"]
         offsite[("offsite")]
-        etcd["etcd-backup<br/>CronJob"] -->|"backup.etcd/"| offsite
-        bao["openbao-snapshot<br/>CronJob"] -->|"backup.openbao/"| offsite
+        etcd["etcd-backup<br/>CronJob"]
+        bao["openbao-snapshot<br/>CronJob"]
         velero["Velero<br/>schedule"] -->|"backup.velero/"| offsite
         cnpg["CloudNativePG<br/>WAL + base backup"] -->|"&lt;namespace&gt;.db/"| offsite
     end
     subgraph nas["TrueNAS"]
         pull["Cloud Sync<br/>PULL, SYNC"] --> dataset[("encrypted<br/>dataset")]
         dataset --> snaps["periodic<br/>ZFS snapshots"]
+        buckets[("backup-etcd<br/>backup-openbao")] --> snaps
     end
+    etcd --> buckets
+    bao --> buckets
     offsite -->|"offsite-reader keys"| pull
 ```
 
@@ -51,12 +54,10 @@ Update these times when changing the NAS tasks.
 
 ## What is not covered
 
-**Every automated backup lands in the same cluster's Ceph first.** That
-protects against operator error (a deleted PVC, a bad `prune`, a corrupted
-database) and not against losing the cluster, so TrueNAS pulls a
-[copy](#off-cluster-copy) nightly. The NAS sits on
-the same LAN, so a fire or theft that takes the cluster can take the copy too;
-nothing leaves the house yet.
+**Velero's and the databases' backups land in the same cluster's Ceph
+first**, which does not survive losing the cluster, so TrueNAS pulls a
+[copy](#off-cluster-copy) nightly. The NAS sits on the same LAN, so a fire or
+theft can take both; nothing leaves the house yet.
 
 Nothing backs up the deployment host's `output/` either:
 
@@ -79,7 +80,7 @@ nightly. Chart values and why each is set are in
 
 | Property | Value |
 | --- | --- |
-| Schedule | The `schedules` block in `payload/platform/velero/application.yaml`: nightly, an hour after etcd so the two never contend for the object store, with a `ttl` long enough that a bad backup is noticed before the last good one expires |
+| Schedule | `schedules` in `payload/platform/velero/application.yaml` sets nightly backups and their `ttl` |
 | Scope | All namespaces except `kube-system` (rebuilt from Git, and large) and `trivy-system` (rescanned), minus `events` (they expire anyway), Secrets in `claude-*` and any PVC labelled `velero.io/exclude-from-backup`, which is only Prometheus's |
 | Destination | `offsite/backup.velero/` in the [Ceph object store](../platform/rook-ceph.md), written as its own [backup writer](../platform/rook-ceph.md#backup-writers) |
 | Volume data | CSI snapshot, streamed into the object store by the data mover (Kopia), snapshot deleted; the durable copy is in the object store |
@@ -106,12 +107,7 @@ etcd.
 | Schedule | `payload/platform/backup/etcd-backup.yaml`: nightly, before Velero |
 | Where it runs | Any control-plane node, on the host network: etcd listens on `127.0.0.1` and its client certs are on the node. It mounts the CA certificate and the healthcheck client pair, never the directory, which also holds the CA and server keys |
 | Verification | `etcdutl snapshot status` before upload, so a truncated snapshot fails the job instead of replacing a good backup |
-| Destination | `offsite/backup.etcd/`, separate from Velero's because it is restored by different means; the job keeps the newest snapshots and deletes the rest, the count is in the manifest |
-
-Two settings there are easy to undo by accident: the DNS policy for a
-host-network pod (the node's `resolv.conf` cannot resolve the RGW Service), and
-the AWS CLI config file selecting path-style addressing (no environment
-variable sets it).
+| Destination | [NAS bucket](#nas-buckets) `backup-etcd` |
 
 ```bash
 kubectl -n backup get cronjob etcd-backup
@@ -142,9 +138,7 @@ kubectl -n backup logs job/etcd-defrag-manual
 
 ### Taking one by hand
 
-Run the nightly job now; it uploads to `backup.etcd/` like any other night,
-so nothing is left on a node. Fetch it from there with the reader's keys, per
-[Copying the backups off the cluster](#copying-the-backups-off-the-cluster).
+Run the nightly job now; it uploads like any other night.
 
 ```bash
 kubectl -n backup create job --from=cronjob/etcd-backup etcd-backup-manual
@@ -161,7 +155,7 @@ snapshot nightly, between the etcd snapshot and Velero.
 | --- | --- |
 | Login | Kubernetes auth as the `openbao-snapshot` role, whose policy reads `sys/storage/raft/snapshot` and nothing else; `make bao-policies` writes it — see [Kubernetes auth](../platform/openbao.md#kubernetes-auth). The token is revoked when the snapshot is saved |
 | Verification | The archive must list its `SHA256SUMS`, so a truncated snapshot fails the job instead of replacing a good one |
-| Destination | `offsite/backup.openbao/`; the job keeps the newest snapshots and deletes the rest, the count is in the manifest |
+| Destination | [NAS bucket](#nas-buckets) `backup-openbao` |
 | CLI version | The job's image is grouped with the server's tag in Renovate, so the CLI never lags the server |
 
 ```bash
@@ -183,8 +177,7 @@ hold the unseal keys and is useless without them — see
 
 ## Off-cluster copy
 
-TrueNAS pulls [`offsite`](#backup-chain). The [NAS bucket checks](#nas-buckets)
-use separate credentials.
+TrueNAS pulls [`offsite`](#backup-chain) independently of direct uploads.
 
 | Property | Why |
 | --- | --- |
@@ -225,10 +218,16 @@ kubectl -n backup get cronjob offsite-policy    # LAST SCHEDULE within minutes
 
 ### NAS buckets
 
+Both jobs use `payload/platform/backup/nas-upload.yaml` for path-style S3
+and retention. A failed size check or listing stops pruning. NAS downtime
+fails backups; applications keep running.
+
 1. [Configure TrueNAS S3](https://www.truenas.com/docs/scale/27/shares/s3objectstorage/configurings3objectstorage/)
    with a trusted TLS listener matching `payload/platform/backup/nas-credentials.yaml`.
-   Create `backup-etcd` and `backup-openbao` under an encrypted parent **outside
-   the Cloud Sync destination**. Verify recursive ZFS snapshots cover both.
+   Under **Shares → Object Storage (S3) Buckets → Add**, create `backup-etcd`
+   and `backup-openbao` with **New Dataset** under an encrypted parent
+   **outside the Cloud Sync destination**. Existing datasets are served read-only.
+   Verify both rows are enabled and recursive ZFS snapshots cover their datasets.
 2. Give each bucket a dedicated owner and key without **Manage Buckets**.
    Keep recovery access independent of OpenBao. Run `make bao-policies`, then
    `make bao-secrets` on the deployment host.
@@ -242,6 +241,12 @@ kubectl -n backup get cronjob offsite-policy    # LAST SCHEDULE within minutes
     kubectl -n backup get jobs
     ```
 
+4. Trigger both jobs. Download the objects independently, match their SHA-256
+   against the upload logs and check `etcdutl snapshot status` and the OpenBao
+   archive's `SHA256SUMS`. Verify recovery from ZFS and seven nightly runs
+   before moving another writer. On failure, revert the writer change;
+   retain Ceph users and snapshots.
+
 ### Checking the reader
 
 From any machine on the LAN, with the reader's keys exported as
@@ -252,7 +257,7 @@ listed and holds one prefix per writer:
 export AWS_CONFIG_FILE=$(mktemp)    # path-style addressing, without touching ~/.aws
 printf '[default]\ns3 =\n    addressing_style = path\n' > "$AWS_CONFIG_FILE"
 aws --endpoint-url https://s3.infra.k8s.wlkr.ch --region eu-central-1 s3 ls                # offsite
-aws --endpoint-url https://s3.infra.k8s.wlkr.ch --region eu-central-1 s3 ls s3://offsite/   # backup.etcd/, backup.velero/, <namespace>.db/, ...
+aws --endpoint-url https://s3.infra.k8s.wlkr.ch --region eu-central-1 s3 ls s3://offsite/   # backup.velero/, <namespace>.db/, ...
 ```
 
 ### Copying the backups off the cluster
@@ -273,7 +278,7 @@ Velero and CloudNativePG read only from the cluster's own `offsite`, so a
 rebuilt cluster gets the dataset pushed back first, with the keys of the new
 `offsite-bucket` claim. Each writer reaches the objects under its prefix
 whoever wrote them, since the bucket policy grants the prefix. The etcd and
-OpenBao restores take the file straight from the copy.
+OpenBao restores take the file straight from their NAS bucket.
 
 1. Once Rook has bound `offsite-bucket` again, export its keys and the
    path-style config.
@@ -382,8 +387,7 @@ come back together. Flatcar ships no `etcdutl`, so run it from the etcd image
 the CronJob uses. Upstream:
 [Restoring an etcd cluster](https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#restoring-an-etcd-cluster).
 
-1. Copy the snapshot, from `backup.etcd/` in the off-cluster copy
-   ([Off-cluster copy](#off-cluster-copy)),
+1. Copy the snapshot, from the [NAS bucket](#nas-buckets) `backup-etcd`,
    to every control-plane node as `/var/lib/etcd-restore/snapshot.db`.
 2. On every control-plane node, stop the API server and etcd by moving their
    static pod manifests out, and wait until neither container is listed.
@@ -438,9 +442,9 @@ the CronJob uses. Upstream:
 ### Rebuild from scratch
 
 1. Have the Git repository, the OpenBao unseal keys and operator login, and
-   the [off-cluster copy](#off-cluster-copy) of `backup.openbao/` and
-   `backup.velero/`; an etcd snapshot from it is optional and skips
-   re-issuing certificates.
+   the newest snapshot in `backup-openbao` and the
+   [off-cluster copy](#off-cluster-copy) of `backup.velero/`; an etcd
+   snapshot is optional and skips re-issuing certificates.
 2. Move the old `openbao-init.json` and `openbao-operator.json` out of
    `output/credentials/`: `make bao-init` refuses while either exists, because
    keys from another cluster unseal nothing.
