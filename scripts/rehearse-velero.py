@@ -218,10 +218,13 @@ def rehearse():
 def database_uploads(source, backup):
     obj = get('backup', f'backups.velero.io/{backup}')
     spec, status = obj['spec'], obj['status']
+    if 'backup' not in spec.get('excludedNamespaces', []):
+        raise SystemExit('Select a daily backup with "backup" in excludedNamespaces')
     if (
         obj['metadata']['labels'].get('velero.io/schedule-name') != 'velero-daily'
         or status['phase'] != 'Completed'
         or status.get('errors')
+        or status.get('warnings')
         or status.get('backupItemOperationsFailed')
         or datetime.fromisoformat(status['expiration']) <= datetime.now(UTC)
         or spec.get('storageLocation') != 'nas'

@@ -92,9 +92,11 @@ def daily_backup(failure):
         'spec': {
             'storageLocation': 'default' if failure == 'ceph' else 'nas',
             'snapshotMoveData': True,
+            'excludedNamespaces': [] if failure == 'history' else ['backup'],
         },
         'status': {
             'phase': 'Completed',
+            'warnings': int(failure == 'backup-warning'),
             'expiration': '2000-01-01T00:00:00Z'
             if failure == 'expired'
             else '2099-01-01T00:00:00Z',
@@ -140,6 +142,8 @@ def database_claim(source, name, role, run, failure):
     [
         '',
         'ceph',
+        'history',
+        'backup-warning',
         'expired',
         'missing',
         'mapping',
@@ -224,7 +228,7 @@ def test_database_rehearsal(failure):
                 fn(source, backup)
         else:
             fn(source, backup)
-    if failure in {'ceph', 'expired', 'missing'}:
+    if failure in {'ceph', 'history', 'backup-warning', 'expired', 'missing'}:
         assert not created
         return
     if failure == 'available':

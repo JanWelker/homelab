@@ -114,6 +114,7 @@ jobs:
         run: uv run --locked pytest -q tests/test_conventions.py tests/test_application_inventory.py
         env:
           CHECK_APPLICATIONSET: "1"
+          HOMELAB_APPS: ${{ runner.temp }}/inventory-apps
           RENDERED_DIR: ${{ runner.temp }}/rendered
 
       - name: Prometheus rule tests

@@ -96,9 +96,9 @@ charts. In the [workloads repository](../development/add-workload.md):
    reconnect. The default update method restarts the primary in place on a
    spec change, leaving no writer for the whole shutdown; a switchover
    promotes a replica first.
-6. Back it up with the [stanza below](#backing-up-a-database). Velero's
-   nightly PVC snapshot is crash-consistent and restores only to the night it
-   was taken; the WAL archive restores to any second.
+6. [Archive WAL](#backing-up-a-database) for point-in-time recovery. Keep
+   every instance PVC in Velero's nightly crash-consistent backup, including
+   replicas. Never set `velero.io/exclude-from-backup` on inherited labels.
 7. Scrape it with its own `PodMonitor`, like Authentik's `podmonitor.yaml`;
    upstream deprecated `enablePodMonitor`.
 8. Run the `minimal` image flavour. `standard` adds pgaudit, pgvector,
@@ -254,9 +254,9 @@ archiver. All four are warnings on the daily mail.
 
 ### NAS volume rehearsal
 
-Use the matching PostgreSQL major and a completed NAS daily backup with
-`DataUpload` records still present. Each scratch namespace contains real
-database files. Finish cleanup before the nightly schedules.
+Match the PostgreSQL major. Choose a completed NAS daily backup
+[excluding Velero's namespace](velero.md#pitfalls) with `DataUpload` records
+still present. Delete scratch database files before the nightly schedules.
 
 1. Run separately for `umami` and `advent-wollbi`. The helper selects only
    database PVCs, checks each download against its upload and requires new
