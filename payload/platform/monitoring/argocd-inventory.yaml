@@ -47,10 +47,12 @@ spec:
           args:
             - |
               import json
+              import os
               import re
               import subprocess
               import threading
               import time
+              from contextlib import suppress
               from http.server import BaseHTTPRequestHandler, HTTPServer
               from pathlib import Path
 
@@ -66,7 +68,10 @@ spec:
                       checkout = cache / owner
                       if not (checkout / ".git").is_dir():
                           run("git", "init", "--quiet", checkout)
-                      run("git", "fetch", "--quiet", "--depth=1", source["repo"], "HEAD", cwd=checkout)
+                      run(
+                          "git", "-c", "maintenance.autoDetach=false", "-c", "gc.autoDetach=false",
+                          "fetch", "--quiet", "--depth=1", source["repo"], "HEAD", cwd=checkout,
+                      )
                       run("git", "checkout", "--quiet", "--detach", "FETCH_HEAD", cwd=checkout)
                       for pattern in source["paths"]:
                           paths = list(checkout.glob(pattern))
@@ -98,6 +103,10 @@ spec:
                           metrics = (snapshot + refreshed_at).encode()
                       except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
                           print(f"Inventory refresh failed: {error}", flush=True)
+                      # Only this thread spawns children. PID 1 adopts helpers left by timeouts.
+                      with suppress(ChildProcessError):
+                          while os.waitpid(-1, os.WNOHANG)[0]:
+                              pass
                       time.sleep(300)
 
               class MetricsHandler(BaseHTTPRequestHandler):
