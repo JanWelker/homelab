@@ -107,10 +107,7 @@ etcd.
 | Schedule | `payload/platform/backup/etcd-backup.yaml`: nightly, before Velero |
 | Where it runs | Any control-plane node, on the host network: etcd listens on `127.0.0.1` and its client certs are on the node. It mounts the CA certificate and the healthcheck client pair, never the directory, which also holds the CA and server keys |
 | Verification | `etcdutl snapshot status` before upload, so a truncated snapshot fails the job instead of replacing a good backup |
-| Destination | The NAS bucket `backup-etcd`; the job keeps the newest snapshots and deletes the rest, the count is in the manifest |
-
-One setting there is easy to undo by accident: the AWS CLI config file
-selecting path-style addressing (no environment variable sets it).
+| Destination | [NAS bucket](#nas-buckets) `backup-etcd` |
 
 ```bash
 kubectl -n backup get cronjob etcd-backup
@@ -158,7 +155,7 @@ snapshot nightly, between the etcd snapshot and Velero.
 | --- | --- |
 | Login | Kubernetes auth as the `openbao-snapshot` role, whose policy reads `sys/storage/raft/snapshot` and nothing else; `make bao-policies` writes it — see [Kubernetes auth](../platform/openbao.md#kubernetes-auth). The token is revoked when the snapshot is saved |
 | Verification | The archive must list its `SHA256SUMS`, so a truncated snapshot fails the job instead of replacing a good one |
-| Destination | The NAS bucket `backup-openbao`; the job keeps the newest snapshots and deletes the rest, the count is in the manifest |
+| Destination | [NAS bucket](#nas-buckets) `backup-openbao` |
 | CLI version | The job's image is grouped with the server's tag in Renovate, so the CLI never lags the server |
 
 ```bash
@@ -221,6 +218,10 @@ kubectl -n backup get cronjob offsite-policy    # LAST SCHEDULE within minutes
 
 ### NAS buckets
 
+Both jobs use `payload/platform/backup/nas-upload.yaml` for path-style S3
+and retention. A failed size check or listing stops pruning. NAS downtime
+fails backups; applications keep running.
+
 1. [Configure TrueNAS S3](https://www.truenas.com/docs/scale/27/shares/s3objectstorage/configurings3objectstorage/)
    with a trusted TLS listener matching `payload/platform/backup/nas-credentials.yaml`.
    Create `backup-etcd` and `backup-openbao` under an encrypted parent **outside
@@ -238,9 +239,10 @@ kubectl -n backup get cronjob offsite-policy    # LAST SCHEDULE within minutes
     kubectl -n backup get jobs
     ```
 
-4. After switching, trigger both jobs and retrieve both objects independently.
-   Check `etcdutl snapshot status` and OpenBao's archive. If either fails,
-   revert the writer change; retain the old Ceph users and snapshots.
+4. Trigger both jobs and retrieve both objects independently. Check
+   `etcdutl snapshot status` and `SHA256SUMS` in the OpenBao archive.
+   Verify recovery from ZFS and seven nightly runs before moving another
+   writer. On failure, revert the writer change; retain Ceph users and snapshots.
 
 ### Checking the reader
 

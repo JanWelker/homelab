@@ -66,8 +66,7 @@ workers than chunks.
 ### Off-cluster reader
 
 TrueNAS pulls the [off-cluster copy](../operations/backups.md#off-cluster-copy)
-as one S3 user, `offsite-reader`, which owns the `offsite` bucket every backup
-writes into, so TrueNAS sees that bucket in its list.
+of Velero and database backups as `offsite-reader`, the `offsite` bucket owner.
 
 | Setting | Why |
 | --- | --- |
@@ -78,10 +77,9 @@ writes into, so TrueNAS sees that bucket in its list.
 
 ### Backup writers
 
-Each backup writes into the `offsite` bucket as its own S3 user, declared as a
-`CephObjectStoreUser` next to the job or database it belongs to, under the
-prefix `offsite/<user>/`. Adding a user is all it takes; nothing lists the
-writers by hand.
+Each Ceph writer has a `CephObjectStoreUser` beside its job or database
+and a prefix `offsite/<user>/`. The etcd and OpenBao users remain for
+rollback from the [NAS buckets](../operations/backups.md#nas-buckets).
 
 | Setting | Why |
 | --- | --- |
