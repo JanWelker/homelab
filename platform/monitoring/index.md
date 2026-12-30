@@ -1,6 +1,6 @@
 # Monitoring
 
-[kube-prometheus-stack](<https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack>): Prometheus, Grafana, Alertmanager, node-exporter and kube-state-metrics. Prometheus evaluates the rules, Alertmanager mails what fires to one mailbox, and [Kured](<https://homelab.wlkr.ch/platform/kured/index.md>) reads the same alerts as its reboot gate; what that one mailbox leaves uncovered is in [Known limitations](<https://homelab.wlkr.ch/architecture/limitations/index.md>). The chart's default rules are good; its default routing swallows every alert.
+[kube-prometheus-stack](<https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack>): Prometheus, Grafana, Alertmanager, node-exporter and kube-state-metrics. Prometheus evaluates rules. Alertmanager emails [one mailbox](<https://homelab.wlkr.ch/architecture/limitations/index.md>); [Kured](<https://homelab.wlkr.ch/platform/kured/index.md>) gates reboots on the same alerts. The chart's default routing discards every alert.
 
 ## At a glance
 
@@ -23,7 +23,7 @@
 >
 > **Two versions that have to agree**
 >
-> Match the operator versions. Merge CRD bumps first or together with the stack so the operator has the fields it needs.
+> Match operator versions. Merge CRD bumps before or alongside the stack.
 
 ### Alerting
 
@@ -48,11 +48,13 @@ Rules written here; the thresholds are in each file:
 | `CertificateNotReady`, `CertificateExpiringSoon` | A Certificate is not Ready, or is close to expiry |
 | `ArgoCDApplicationUnhealthy`, `ArgoCDApplicationOutOfSync` | An Application stays Degraded, Missing or OutOfSync longer than the [retries](<https://homelab.wlkr.ch/architecture/gitops/index.md#sync-policy>) run |
 | `ArgoCDApplicationSetReconciliationError` | The ApplicationSet controller reports a reconcile problem |
-| `ArgoCDExpectedApplicationMissing`, `ArgoCDExpectedInventoryStale` | An Application declared in either Git repository is absent, or the independent inventory cannot refresh or be scraped |
+| `ArgoCDExpectedApplicationMissing`, `ArgoCDExpectedInventoryStale` | A declared Application is missing, or inventory is stale or unreachable |
 | `ExternalSecretNotReady`, `PushSecretNotReady` | One is not Ready; after an OpenBao restart every one fires until it is unsealed |
 | `NodeRebootPending`, `NodeOsVersionDrift`, `NodeKubeletVersionDrift`, `ControlPlaneVersionLag` | A staged update waits for its reboot, or nodes or API server disagree on versions — see [OS updates](<https://homelab.wlkr.ch/operations/upgrades/index.md#os-updates>) |
 | `PrometheusScrapeOutage` | Targets in several namespaces are down at once: Prometheus is cut off, or nodes are gone |
 | `KubeClientCertificateExpiringSoon` | The control-plane client certificates come due — see [Control-plane certificates](<https://homelab.wlkr.ch/operations/upgrades/index.md#control-plane-certificates>) |
+
+[`argocd-expected-inventory`](<https://github.com/JanWelker/homelab/blob/main/payload/platform/monitoring/argocd-inventory.yaml>) exports Application names and namespaces from both repositories. Prometheus checks `argocd_app_info` for omissions. Like [Argo CD's repo-server](<https://github.com/argoproj/argo-cd/pull/25127>), the exporter runs Git maintenance in the foreground to prevent zombies. Failed refreshes preserve the snapshot and timestamp.
 
 Set `kv/monitoring/smtp` with `make bao-secrets` or:
 

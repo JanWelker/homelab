@@ -2994,10 +2994,9 @@
 <h1 id="monitoring">Monitoring<a class="headerlink" href="#monitoring" title="Permanent link">&para;</a></h1>
 <p><a href="https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack">kube-prometheus-stack</a>:
 Prometheus, Grafana, Alertmanager, node-exporter and kube-state-metrics.
-Prometheus evaluates the rules, Alertmanager mails what fires to one mailbox,
-and <a href="../kured/">Kured</a> reads the same alerts as its reboot gate; what that one
-mailbox leaves uncovered is in <a href="../../architecture/limitations/">Known limitations</a>.
-The chart's default rules are good; its default routing swallows every alert.</p>
+Prometheus evaluates rules. Alertmanager emails <a href="../../architecture/limitations/">one mailbox</a>;
+<a href="../kured/">Kured</a> gates reboots on the same alerts.
+The chart's default routing discards every alert.</p>
 <h2 id="at-a-glance">At a glance<a class="headerlink" href="#at-a-glance" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -3040,7 +3039,7 @@ The chart's default rules are good; its default routing swallows every alert.</p
 Deleting that Application preserves the CRDs and their objects.</p>
 <div class="admonition warning">
 <p class="admonition-title">Two versions that have to agree</p>
-<p>Match the operator versions. Merge CRD bumps first or together with the stack so the operator has the fields it needs.</p>
+<p>Match operator versions. Merge CRD bumps before or alongside the stack.</p>
 </div>
 <h3 id="alerting">Alerting<a class="headerlink" href="#alerting" title="Permanent link">&para;</a></h3>
 <p>ESO renders Alertmanager's email configuration into its <code>configSecret</code>.
@@ -3114,7 +3113,7 @@ Only the password supports a file; login and recipient also stay outside Git.</p
 </tr>
 <tr>
 <td><code>ArgoCDExpectedApplicationMissing</code>, <code>ArgoCDExpectedInventoryStale</code></td>
-<td>An Application declared in either Git repository is absent, or the independent inventory cannot refresh or be scraped</td>
+<td>A declared Application is missing, or inventory is stale or unreachable</td>
 </tr>
 <tr>
 <td><code>ExternalSecretNotReady</code>, <code>PushSecretNotReady</code></td>
@@ -3134,6 +3133,11 @@ Only the password supports a file; login and recipient also stay outside Git.</p
 </tr>
 </tbody>
 </table>
+<p><a href="https://github.com/JanWelker/homelab/blob/main/payload/platform/monitoring/argocd-inventory.yaml"><code>argocd-expected-inventory</code></a>
+exports Application names and namespaces from both repositories. Prometheus
+checks <code>argocd_app_info</code> for omissions. Like <a href="https://github.com/argoproj/argo-cd/pull/25127">Argo CD's repo-server</a>,
+the exporter runs Git maintenance in the foreground to prevent zombies.
+Failed refreshes preserve the snapshot and timestamp.</p>
 <p>Set <code>kv/monitoring/smtp</code> with <code>make bao-secrets</code> or:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>bao<span class="w"> </span>kv<span class="w"> </span>put<span class="w"> </span>kv/monitoring/smtp<span class="w"> </span><span class="nv">username</span><span class="o">=</span>...<span class="w"> </span><span class="nv">password</span><span class="o">=</span>...<span class="w"> </span><span class="nv">to</span><span class="o">=</span>...
 </span></code></pre></div>
