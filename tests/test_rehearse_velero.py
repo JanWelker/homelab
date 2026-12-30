@@ -65,7 +65,8 @@ def test_scratch_round_trip(failure):
     backup = created['backup', 'Backup']
     assert backup['spec']['storageLocation'] == 'nas' and backup['spec']['snapshotMoveData']
     assert backup['spec']['includedNamespaces'] == [SOURCE]
-    assert {'pods', 'secrets'} <= set(backup['spec']['excludedResources'])
+    excluded = {'pods', 'secrets', 'configauditreports.aquasecurity.github.io'}
+    assert excluded <= set(backup['spec']['excludedResources'])
     for ns in [SOURCE, TARGET]:
         policy = created[ns, 'CiliumNetworkPolicy']['spec']
         assert policy['egressDeny'] == [{'toEntities': ['all']}]

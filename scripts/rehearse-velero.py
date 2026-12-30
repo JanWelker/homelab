@@ -75,6 +75,8 @@ def wait(namespace, resource, phase='Completed'):
             print(f'{resource}: {current}', flush=True)
             last = current
         if current == phase and not status.get('errors'):
+            if status.get('warnings'):
+                print(f'{resource}: review {status["warnings"]} warning(s)', flush=True)
             return
         if current in {'Failed', 'PartiallyFailed', 'FailedValidation', 'Completed'}:
             raise SystemExit(f'{resource} failed; inspect its status before cleanup')
@@ -177,6 +179,7 @@ def rehearse():
             'events',
             'events.events.k8s.io',
             'ciliumnetworkpolicies.cilium.io',
+            'configauditreports.aquasecurity.github.io',
         ],
     }
     create(
