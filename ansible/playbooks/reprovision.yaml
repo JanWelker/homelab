@@ -113,29 +113,40 @@
         fail_msg: "flatcar-reset would delete: {{ lost.stdout_lines | join(', ') }}"
         quiet: true
 
-    # Holds the node's secrets; scp keeps its 0600 and /tmp is a tmpfs.
-    - name: Copy the reprovision config to the node
-      ansible.builtin.command:
-        argv:
-          - scp
-          - -q
-          - -o
-          - StrictHostKeyChecking=yes
-          - -o
-          - UserKnownHostsFile={{ output_dir }}/known_hosts
-          - "{{ ignition_file }}"
-          - "{{ ansible_user }}@{{ ansible_host }}:/tmp/reprovision.ign"
-      delegate_to: localhost
+    - name: Allocate a private directory for the reprovision config
+      ansible.builtin.raw: mktemp -d /tmp/reprovision.XXXXXX
+      register: reprovision_tmp
       changed_when: true
 
-    - name: Stage the reset
-      ansible.builtin.raw: >-
-        sudo flatcar-reset --ignition-file /tmp/reprovision.ign --keep-machine-id
-        --keep-paths {{ keep_args }};
-        rc=$?; rm -f /tmp/reprovision.ign; exit $rc
-      changed_when: true
+    - name: Stage the reset and hand it to Kured
+      vars:
+        directory: "{{ reprovision_tmp.stdout | trim }}"
+      block:
+        # Holds the node's secrets; the temporary directory is private.
+        - name: Copy the reprovision config to the node
+          ansible.builtin.command:
+            argv:
+              - scp
+              - -q
+              - -o
+              - StrictHostKeyChecking=yes
+              - -o
+              - UserKnownHostsFile={{ output_dir }}/known_hosts
+              - "{{ ignition_file }}"
+              - "{{ ansible_user }}@{{ ansible_host }}:{{ directory }}/node.ign"
+          delegate_to: localhost
+          changed_when: true
 
-    # Kured drains and reboots one node at a time; the reset runs in that boot.
-    - name: Ask Kured for the reboot
-      ansible.builtin.raw: sudo touch /run/reboot-required
-      changed_when: true
+        - name: Stage the reset under the lifecycle lock and request a reboot
+          vars:
+            stage: >-
+              touch /run/homelab-reprovision-pending;
+              flatcar-reset --ignition-file {{ (directory ~ '/node.ign') | quote }}
+              --keep-machine-id --keep-paths {{ keep_args }};
+              touch /run/reboot-required
+          ansible.builtin.raw: "sudo flock -n /etc/kubernetes/.node-lifecycle.lock /bin/sh -ec {{ stage | quote }}"
+          changed_when: true
+      always:
+        - name: Remove the temporary reprovision config
+          ansible.builtin.raw: "rm -f {{ (directory ~ '/node.ign') | quote }} && rmdir {{ directory | quote }}"
+          changed_when: true

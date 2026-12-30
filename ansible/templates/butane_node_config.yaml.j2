@@ -92,6 +92,13 @@ storage:
           z /var/lib/kubelet/config.yaml 0600 root root -
           z /etc/kubernetes/pki/ca.crt 0600 root root -
           z /opt/cni/bin 0700 root root -
+
+    - path: /etc/kubelet.conf.d/10-homelab.conf
+      mode: 0600
+      overwrite: true
+      contents:
+        inline: |
+          {{ lookup('template', '../templates/kubelet.yaml.j2') | indent(10) }}
 {% if not reprovision %}
 
     - path: /opt/kubeadm-config.yaml
@@ -125,20 +132,7 @@ storage:
       mode: 0700
       contents:
         inline: |
-          #!/bin/bash
-          set -euo pipefail
-          config=/etc/kubernetes/kubeadm-reconcile.yaml
-          # The version the node runs, not the inventory's: moving it is kubeadm upgrade's job.
-          version=$(sed -n 's#^ *image: .*/kube-apiserver:\(v[^@[:space:]]*\).*#\1#p' /etc/kubernetes/manifests/kube-apiserver.yaml)
-          [ -n "$version" ] || { echo "no kube-apiserver image in the kept manifest" >&2; exit 1; }
-          sed -i "s#^kubernetesVersion: RUNNING\$#kubernetesVersion: $version#" "$config"
-          kubeadm init phase control-plane all --config "$config"
-{% if inventory_hostname == groups['control_plane'][0] %}
-          # kubeadm upgrade and join read the stored copy, not the node's files.
-          for _ in $(seq 60); do curl -fsk https://localhost:6443/readyz >/dev/null && break; sleep 5; done
-          kubeadm init phase upload-config kubeadm --config "$config"
-{% endif %}
-          rm -f "$config"
+          {{ lookup('file', '../files/kubeadm-reconcile.sh') | indent(10) }}
 {% endif %}
 {% if role == 'control-plane' %}
     - path: /etc/kubernetes/enc/encryption-config.yaml
@@ -573,6 +567,7 @@ systemd:
             [Service]
             # Re-apply the CIS file modes kubeadm resets.
             ExecStartPre=-/usr/bin/systemd-tmpfiles --create /etc/tmpfiles.d/kubernetes-cis.conf
+            Environment="KUBELET_CONFIG_ARGS=--config=/var/lib/kubelet/config.yaml --config-dir=/etc/kubelet.conf.d"
             # Never the kube-vip VIP; see docs/operations/control-plane-vip.md#how-it-is-wired
             Environment="KUBELET_EXTRA_ARGS=--node-ip={{ ansible_host }}"
     - name: systemd-sysupdate.timer
@@ -605,7 +600,7 @@ systemd:
 
         [Service]
         Type=oneshot
-        ExecStart=/opt/bin/kubeadm-reconcile
+        ExecStart=/opt/bin/kubeadm-reconcile {{ ansible_host }} {{ (inventory_hostname == groups['control_plane'][0]) | ternary('true', 'false') }}
 
         [Install]
         WantedBy=multi-user.target

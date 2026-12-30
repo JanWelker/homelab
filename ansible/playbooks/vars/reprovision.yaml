@@ -12,6 +12,8 @@ reprovision_keep_paths:
   - /var/lib/rook
   # The kubelet's config, client certificate and pod volumes.
   - /var/lib/kubelet
+  - /etc/kubelet.conf.d
+  - /etc/sysconfig/kubelet
   # Images, so the node does not pull everything again, and the CNI results
   # containerd tears the old sandboxes down with.
   - /var/lib/containerd
