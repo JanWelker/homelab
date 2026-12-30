@@ -65,11 +65,11 @@ List one `hostedzone/<zone-id>` ARN per zone a Certificate names.
 
 ### Issuer scope
 
-`certificate-issuer-scope` lets only `kube-system`, and `claude-<session>` for `<session>.ssh.wlkr.ch`, use a ClusterIssuer, which signs any name in the zones; see [policies](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>).
+The [admission policies](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>) scope ClusterIssuer certificates and intermediates. `approveSignerNames` grants auto-approval for both ACME signers and namespaced issuers, including [self-signed webhooks](<https://homelab.wlkr.ch/platform/security-profiles-operator/index.md>).
 
 ### Pods from the controllers
 
-`controller-pod-limits` refuses pods from the cert-manager controller, which solves DNS-01 only, and host access for CloudNativePG's. Confining those to namespaces holding a `Cluster` is not expressible in a policy.
+`controller-pod-limits` refuses cert-manager pods, which solve DNS-01 only, and CloudNativePG host access. Confining those to namespaces holding a `Cluster` is not expressible in a policy.
 
 ## Usage
 
@@ -85,7 +85,7 @@ ESO creates the `route53-credentials` Secret within its `refreshInterval`, or [i
 
 ## Health check
 
-Work down the chain of custody; the answer is nearly always further back than the `Certificate`:
+For issuer changes, verify staging issuance and renewal through to `Ready=True` and a new certificate revision:
 
 ```bash
 kubectl describe certificate -n kube-system <name>

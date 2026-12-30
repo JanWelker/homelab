@@ -1,6 +1,6 @@
 # Security Profiles Operator
 
-The [Security Profiles Operator](<https://github.com/kubernetes-sigs/security-profiles-operator>) (SPO) turns a `SelinuxProfile` object into a policy module on every node: a `spod` DaemonSet runs `selinuxd` beside the host's policy store, and a pod then uses `<profile>.process` as its `seLinuxOptions.type`. It carries the modules the nodes need to move from permissive to enforcing; their denials are in [Node hardening](<https://homelab.wlkr.ch/architecture/security/index.md#node-hardening>). It also installs a [seccomp profile](<#seccomp>); AppArmor and the log enricher are off.
+The [Security Profiles Operator](<https://github.com/kubernetes-sigs/security-profiles-operator>) installs SELinux modules and [seccomp profiles](<#seccomp>) on each node via `spod`.
 
 ## At a glance
 
@@ -37,10 +37,11 @@ Flatcar's `/var/lib/selinux` is a symlink into the read-only `/usr`, where `seli
 
 ## Usage
 
-A profile is one entry in `profiles.yaml`, written from the denials Loki holds by the `selinux-denials` skill, which also says when `spc_t` or a host-path label needs no profile.
+After reviewing denials and checking every profile is installed, trial one worker with `uv run ansible-playbook -i ansible/inventory.yaml ansible/playbooks/selinux-canary.yaml --limit <worker>`. Watch SSH, Cilium, CSI, pods and AVCs. Confirm automatic rollback after ten minutes with `getenforce`; `sudo setenforce 0` rolls back immediately.
 
-1. Merge the profile and wait for `kubectl get selinuxprofile <name>` to show `Installed`.
-2. Then set `seLinuxOptions.type: <name>.process` on the pod, in a second merge: a pod whose type a node does not know cannot start, and a container with its own type gets its own level and loses the pod's volumes.
+1. Review Loki AVCs with `selinux-denials`. The operator rejects ARC's `mounton`, `relabelfrom` and `relabelto` despite successful dry runs.
+2. Merge `profiles.yaml`; verify `Installed` everywhere. `baseline` and `restricted` block custom types for ARC and Rex. Test kube-vip adoption: search cannot remove manifests.
+3. Merge `seLinuxOptions.type: <name>.process` pod-wide separately. Per-container levels can break shared volumes.
 
 ### Seccomp
 

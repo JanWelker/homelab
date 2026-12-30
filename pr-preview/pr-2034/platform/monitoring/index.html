@@ -32,7 +32,7 @@
       
       
       <link rel="icon" href="../../assets/images/logo.png">
-      <meta name="generator" content="zensical-0.1.6">
+      <meta name="generator" content="zensical-0.1.8">
     
     
       
@@ -43,7 +43,7 @@
       
         
       
-      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.66234c7e.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.537d608f.min.css">
       
         
           
@@ -79,6 +79,11 @@
 
     
     
+  
+  
+    <script src="../../assets/javascripts/federated-search.js" data-url="https://homelab-apps.wlkr.ch/" data-name="Applications docs"></script>
+  
+
   </head>
   
   
@@ -444,6 +449,8 @@
       
         
           
+        
+      
         
       
         
@@ -1595,6 +1602,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Pitfalls">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#prometheus-placement-after-worker-loss" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Prometheus placement after worker loss
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
     </ul>
@@ -2412,6 +2436,8 @@
       
         
       
+        
+      
     
     
     
@@ -2559,6 +2585,33 @@
     
   
   Maintenance
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../development/site-search/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Site Search
 
     
   </span>
@@ -2772,6 +2825,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Pitfalls">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#prometheus-placement-after-worker-loss" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Prometheus placement after worker loss
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
     </ul>
@@ -2947,7 +3017,7 @@ The chart's default rules are good; its default routing swallows every alert.</p
 </tr>
 <tr>
 <td>If it is down</td>
-<td>No alerts and no metrics — and <a href="../kured/">Kured</a> loses the alert gate it checks before rebooting a node</td>
+<td>No metrics or alerts; <a href="../kured/">Kured</a> blocks reboots</td>
 </tr>
 <tr>
 <td>Health check</td>
@@ -2965,23 +3035,16 @@ The chart's default rules are good; its default routing swallows every alert.</p
 </table>
 <h2 id="configuration">Configuration<a class="headerlink" href="#configuration" title="Permanent link">&para;</a></h2>
 <h3 id="crds">CRDs<a class="headerlink" href="#crds" title="Permanent link">&para;</a></h3>
-<p>The <code>monitoring.coreos.com</code> CRDs are a separate <code>prometheus-operator-crds</code>
-Application, from the prometheus-community chart of that name, and this chart
-runs with <code>crds.enabled: false</code>. Other components render ServiceMonitors or
-PrometheusRules, and a missing kind fails their sync until the CRDs exist — see
-<a href="../../architecture/gitops/#bootstrap-convergence">Bootstrap convergence</a>. The
-Application has no resources finalizer, so deleting it leaves the CRDs, and
-every ServiceMonitor, Prometheus and Alertmanager with them, in place.</p>
+<p><code>prometheus-operator-crds</code> owns the CRDs; their absence delays dependent
+<a href="../../architecture/gitops/#bootstrap-convergence">syncs</a>.
+Deleting that Application preserves the CRDs and their objects.</p>
 <div class="admonition warning">
 <p class="admonition-title">Two versions that have to agree</p>
-<p><code>prometheus-operator-crds</code> must carry the same operator version as kube-prometheus-stack; an operator newer than its CRDs can depend on fields they do not define. Renovate bumps them separately: merge the CRD bump first, or both together — see <a href="../../development/maintenance/">Maintenance</a>.</p>
+<p>Match the operator versions. Merge CRD bumps first or together with the stack so the operator has the fields it needs.</p>
 </div>
 <h3 id="alerting">Alerting<a class="headerlink" href="#alerting" title="Permanent link">&para;</a></h3>
-<p>Alertmanager routes to email. The chart's <code>config</code> is off
-(<code>alertmanagerSpec.useExistingSecret</code>) and <code>alertmanager-config.yaml</code> renders
-<code>alertmanager.yaml</code> through ESO into <code>alertmanagerSpec.configSecret</code>:
-only the password has a file form (<code>smtp_auth_password_file</code>), and the
-login and recipient are addresses that do not belong in Git.</p>
+<p>ESO renders Alertmanager's email configuration into its <code>configSecret</code>.
+Only the password supports a file; login and recipient also stay outside Git.</p>
 <table>
 <thead>
 <tr>
@@ -3011,8 +3074,8 @@ login and recipient are addresses that do not belong in Git.</p>
 <td>It fires for every nightly backup as <a href="../kured/#configuration">Kured's gate</a>, not as a problem</td>
 </tr>
 <tr>
-<td><code>KubeJobFailed</code> disabled in the chart (<code>defaultRules.disabled</code>) and redefined in <code>job-rules.yaml</code>, bound to Jobs started in the last day</td>
-<td>The chart's rule fires as long as a failed Job object exists, so one old failure reads as an outage for weeks. Failed Jobs carry no failure time, so the bound counts from the start</td>
+<td><code>KubeJobFailed</code> replaced by <code>job-rules.yaml</code></td>
+<td>Old failures stop alerting; Jobs have a start time and no failure timestamp</td>
 </tr>
 <tr>
 <td>Inhibit rules repeated from the chart defaults, plus <code>PrometheusScrapeOutage</code> over <code>TargetDown</code> and <code>OpenBaoNoActiveNode</code></td>
@@ -3046,6 +3109,14 @@ login and recipient are addresses that do not belong in Git.</p>
 <td>An Application stays Degraded, Missing or OutOfSync longer than the <a href="../../architecture/gitops/#sync-policy">retries</a> run</td>
 </tr>
 <tr>
+<td><code>ArgoCDApplicationSetReconciliationError</code></td>
+<td>The ApplicationSet controller reports a reconcile problem</td>
+</tr>
+<tr>
+<td><code>ArgoCDExpectedApplicationMissing</code>, <code>ArgoCDExpectedInventoryStale</code></td>
+<td>An Application declared in either Git repository is absent, or the independent inventory cannot refresh or be scraped</td>
+</tr>
+<tr>
 <td><code>ExternalSecretNotReady</code>, <code>PushSecretNotReady</code></td>
 <td>One is not Ready; after an OpenBao restart every one fires until it is unsealed</td>
 </tr>
@@ -3063,25 +3134,21 @@ login and recipient are addresses that do not belong in Git.</p>
 </tr>
 </tbody>
 </table>
-<p>The three values come from <code>kv/monitoring/smtp</code> (<code>username</code>, <code>password</code>,
-<code>to</code>); <code>make bao-secrets</code> prompts for them, or by hand:</p>
+<p>Set <code>kv/monitoring/smtp</code> with <code>make bao-secrets</code> or:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>bao<span class="w"> </span>kv<span class="w"> </span>put<span class="w"> </span>kv/monitoring/smtp<span class="w"> </span><span class="nv">username</span><span class="o">=</span>...<span class="w"> </span><span class="nv">password</span><span class="o">=</span>...<span class="w"> </span><span class="nv">to</span><span class="o">=</span>...
 </span></code></pre></div>
-<p>Another provider is <code>smtp_smarthost</code> in the template and the three values.</p>
+<p>For another provider, change <code>smtp_smarthost</code> and those values.</p>
 <h3 id="scrape-targets">Scrape targets<a class="headerlink" href="#scrape-targets" title="Permanent link">&para;</a></h3>
-<p>Every <code>ServiceMonitor</code> and <code>PodMonitor</code> in every namespace, through the five
-<code>*SelectorNilUsesHelmValues: false</code> settings: the chart treats an empty
-selector as unset and renders <code>release: kube-prometheus-stack</code> in its place,
-which limits Prometheus to its own targets. <code>ScrapeConfig</code> and <code>Probe</code> load
-from <code>monitoring</code> only, as a workload could aim them anywhere Prometheus
-reaches. <code>enforcedNamespaceLabel</code> stays off: several monitors rely on
-<code>honorLabels</code>.</p>
-<p><code>PrometheusRule</code>s load only from the namespaces the <code>apps</code> project cannot
-deploy to, matched on the <code>kubernetes.io/metadata.name</code> label the API server
-sets. <a href="../kured/#configuration">Kured</a> gates reboots on alert names, so a
-workload's rule named <code>CephHealthError</code> would otherwise stop OS updates
-cluster-wide. A new platform namespace's rules load only once it is
-listed in <code>ruleNamespaceSelector</code>.</p>
+<p><code>*SelectorNilUsesHelmValues: false</code> discovers monitors across namespaces.
+Workloads target their own namespace without credential-bearing scrape classes
+or filesystem access. Only <code>monitoring</code> supplies <code>ScrapeConfig</code> and <code>Probe</code>.
+Keep <code>honorLabels</code> for the two-namespace Secret collector feeding
+<code>CiliumGatewayCertificatesMissing</code>; the general collector cannot list Secrets.
+CoreDNS and etcd use <code>plain-http</code>.</p>
+<p><code>ruleNamespaceSelector</code> admits <code>PrometheusRule</code>s by <code>kubernetes.io/metadata.name</code>
+only from namespaces outside the <code>apps</code> project's reach. <a href="../kured/#configuration">Kured</a>
+gates reboots on alert names, so a workload's <code>CephHealthError</code> could otherwise
+stop OS updates cluster-wide. List new platform namespaces there.</p>
 <table>
 <thead>
 <tr>
@@ -3110,6 +3177,11 @@ listed in <code>ruleNamespaceSelector</code>.</p>
 <td>Ceph</td>
 <td><code>monitoring.enabled</code> on the <code>CephCluster</code> — see <a href="../rook-ceph/#monitoring">Rook-Ceph</a></td>
 <td></td>
+</tr>
+<tr>
+<td><a href="https://homelab-apps.wlkr.ch/claude-agents/#usage-metrics">OpenCode</a></td>
+<td><code>agent-usage-podmonitor.yaml</code> in <code>monitoring</code></td>
+<td><code>plain-http</code> to the session and running workers</td>
 </tr>
 <tr>
 <td>kube-proxy</td>
@@ -3146,8 +3218,12 @@ listed in <code>ruleNamespaceSelector</code>.</p>
 <td>HTTPS-only: the session cookie never travels in clear; the shipped CSP limits what pages load</td>
 </tr>
 <tr>
-<td><code>analytics.*</code> off and <code>disable_gravatar</code></td>
-<td>Usage reports, update checks and Gravatar are switched off in config, not permitted by network policy, as in every component here</td>
+<td><code>analytics.*</code> and <code>disable_gravatar</code></td>
+<td>Suppress usage reports, update checks and avatar lookups</td>
+</tr>
+<tr>
+<td><code>plugins.disable_plugins</code></td>
+<td>Skip the optional Assistant onboarding download at startup so Grafana needs no access to shared cloud storage</td>
 </tr>
 <tr>
 <td><code>grafana-oidc.yaml</code></td>
@@ -3158,8 +3234,8 @@ listed in <code>ruleNamespaceSelector</code>.</p>
 <td>The chart renders Grafana's <code>HTTPRoute</code>. Prometheus and Alertmanager stay in <code>httproute.yaml</code>: their routes point at Authentik's outpost, which no chart template can express</td>
 </tr>
 <tr>
-<td><code>grafana.admin.existingSecret</code>, from <code>grafana-admin.yaml</code></td>
-<td>Unset, the chart regenerates the password on every render and Grafana restarts on every sync. The admin account is the <a href="../authentik/#when-authentik-is-down">break-glass path</a>; never set <code>grafana.adminPassword</code> in Git</td>
+<td><code>grafana.admin.existingSecret</code></td>
+<td>Prevents password churn on render. Use expiring <a href="https://monitoring.infra.k8s.wlkr.ch/org/serviceaccounts">Viewer tokens</a>; reserve admin for <a href="../authentik/#when-authentik-is-down">break-glass</a>.</td>
 </tr>
 <tr>
 <td><code>grafana.rbac.create: false</code> with <code>grafana-sidecar-rbac.yaml</code>, and <code>sidecar.*.resource: configmap</code></td>
@@ -3167,7 +3243,7 @@ listed in <code>ruleNamespaceSelector</code>.</p>
 </tr>
 <tr>
 <td><code>Recreate</code> strategy</td>
-<td>The dashboard PVC is RWO; under <code>RollingUpdate</code> the new pod waits for a volume the old pod releases only once the new one is Ready</td>
+<td>The old pod must release the RWO dashboard volume before the new pod can start</td>
 </tr>
 <tr>
 <td>Prometheus and Grafana memory limits well above their requests</td>
@@ -3188,9 +3264,8 @@ listed in <code>ruleNamespaceSelector</code>.</p>
 </tbody>
 </table>
 <h3 id="dashboards">Dashboards<a class="headerlink" href="#dashboards" title="Permanent link">&para;</a></h3>
-<p>Where a chart can render a dashboard, it does; only charts without one get a
-vendored copy, which Renovate does not update — the header of each file names
-its upstream tag.</p>
+<p>Prefer chart dashboards. Vendored copies name their upstream tag in the
+header; Renovate skips them.</p>
 <table>
 <thead>
 <tr>
@@ -3255,19 +3330,21 @@ its upstream tag.</p>
 <td>Trivy Operator</td>
 <td>Written for this cluster: <code>trivy-operator/grafana-dashboards.yaml</code></td>
 </tr>
+<tr>
+<td>OpenCode</td>
+<td><a href="https://monitoring.infra.k8s.wlkr.ch/d/ai-subscriptions">AI subscriptions</a></td>
+<td>Local: <code>monitoring/grafana-dashboards.yaml</code>; agent-mooring ships none</td>
+</tr>
 </tbody>
 </table>
 <h2 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">&para;</a></h2>
 <h3 id="adding-a-dashboard">Adding a dashboard<a class="headerlink" href="#adding-a-dashboard" title="Permanent link">&para;</a></h3>
-<p>Add a ConfigMap labelled <code>grafana_dashboard: "1"</code> next to the component it
-describes, in a file named <code>grafana-dashboards.yaml</code> and a ConfigMap named
-<code>&lt;component&gt;-grafana-dashboards</code>; a Secret carrying the label is not read. The
-sidecar watches only the platform namespaces listed in
-<code>sidecar.dashboards.searchNamespace</code>, so a workload cannot replace a
-dashboard; a component in a new namespace adds it there and a RoleBinding in
-<code>grafana-sidecar-rbac.yaml</code>, and the <code>apps</code> project must not be able to deploy
-to it. A dashboard built in the UI lives only on the PVC: not in
-Git, not on a rebuilt cluster.</p>
+<p>In <code>grafana-dashboards.yaml</code> beside the platform component, label ConfigMap
+<code>&lt;component&gt;-grafana-dashboards</code> with <code>grafana_dashboard: "1"</code>. The sidecar
+ignores Secrets. For a new platform namespace, add it to
+<code>sidecar.dashboards.searchNamespace</code> and add a RoleBinding in
+<code>grafana-sidecar-rbac.yaml</code>. Exclude <code>apps</code> destinations so workloads cannot
+replace dashboards. UI-only edits live on the PVC and disappear on rebuild.</p>
 <h3 id="growing-the-prometheus-volume">Growing the Prometheus volume<a class="headerlink" href="#growing-the-prometheus-volume" title="Permanent link">&para;</a></h3>
 <p>Kubernetes cannot expand a StatefulSet's <code>volumeClaimTemplate</code>, so raising the
 request in <code>application.yaml</code> does not resize the existing claim. The
@@ -3328,10 +3405,29 @@ alert; it takes the default <code>email</code> route and arrives after <code>gro
 </span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="w">  </span>-d<span class="w"> </span><span class="s1">'[{"labels":{"alertname":"TestAlert","namespace":"monitoring","severity":"warning"}}]'</span>
 </span></code></pre></div>
 <h2 id="pitfalls">Pitfalls<a class="headerlink" href="#pitfalls" title="Permanent link">&para;</a></h2>
-<div class="admonition warning">
-<p class="admonition-title">Prometheus is a single replica, Alertmanager is not</p>
-<p>Alertmanager runs two replicas spread over the workers with a PDB that lets one go, so a <a href="../kured/">Kured</a> drain keeps alerting up. A second Prometheus would double the memory limit and the volume in <code>application.yaml</code>, which the <a href="../#components">2.5x-peak rule</a> leaves no room for on a worker, so it stays single: its node's drain loses metrics for the restart, and Kured's alert gate fails closed until it is back.</p>
-</div>
+<h3 id="prometheus-placement-after-worker-loss">Prometheus placement after worker loss<a class="headerlink" href="#prometheus-placement-after-worker-loss" title="Permanent link">&para;</a></h3>
+<p>Alertmanager's PDB allows one replica down. The single Prometheus needs
+another eligible worker for its pod and RWO volume.</p>
+<ol>
+<li>
+<p>Run the read-only placement diagnostic. <code>baldur</code> was absent in
+   <a href="https://github.com/JanWelker/homelab/issues/2121">#2121</a>; confirm with
+   the owner before restoring it or removing it from inventory.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>uv<span class="w"> </span>run<span class="w"> </span>scripts/prometheus-placement.py<span class="w"> </span>--context<span class="w"> </span>&lt;read-only&gt;<span class="w"> </span>--save-snapshot<span class="w"> </span>placement.json
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>uv<span class="w"> </span>run<span class="w"> </span>scripts/prometheus-placement.py<span class="w"> </span>--snapshot<span class="w"> </span>placement.json<span class="w">  </span><span class="c1"># offline</span>
+</span></code></pre></div>
+</li>
+<li>
+<p>For each loss, check CPU/memory and flags on surviving workers. Current
+   margins reserve resident requests and count Prometheus once. Immovable-only
+   margins are ceilings; plan displaced placements and verify reclaimable
+   capacity, affinities, priorities and RWO attachment with the scheduler.</p>
+</li>
+<li>If any row has no fit, restore/add capacity or move workloads. Reduce requests
+   only with peak-use evidence. In a controlled worker-loss exercise, verify
+   rescheduling, RWO reattachment, fresh scrapes, rule evaluation and
+   blocked-then-resumed <a href="../kured/">Kured</a> checks.</li>
+</ol>
 
 
 
@@ -3448,7 +3544,7 @@ alert; it takes the default <code>email</code> route and arrives after <code>gro
       <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["content.action.copy","content.action.edit","content.action.view","content.code.copy","navigation.footer","navigation.indexes","navigation.instant","navigation.instant.prefetch","navigation.instant.progress","navigation.path","navigation.tabs","navigation.tabs.sticky","navigation.top","navigation.tracking","search.highlight","toc.follow"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.6e080b7b.min.js"></script>
+      <script src="../../assets/javascripts/bundle.3509a7a6.min.js"></script>
       
       
         <script src="../../assets/javascripts/mermaid.min.js"></script>

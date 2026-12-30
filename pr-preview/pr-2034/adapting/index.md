@@ -98,7 +98,7 @@ The SSH key in [Quickstart → Other requirements](<https://homelab.wlkr.ch/quic
 
 ## 7\. The documentation site
 
-To publish your own copy, set `site_url`, `repo_url`, `repo_name` and `copyright` in `zensical.toml` and your domain in `docs/CNAME` (delete it for none); `docs.yaml` then publishes to your GitHub Pages. Otherwise delete `.github/workflows/docs.yaml`.
+To publish your own copy, set `site_url`, `repo_url`, `repo_name`, `copyright` and [`federated_search`](<https://homelab.wlkr.ch/development/site-search/index.md#configuration>) in `zensical.toml` and your domain in `docs/CNAME` (or delete it); `docs.yaml` then publishes to GitHub Pages. Otherwise delete `.github/workflows/docs.yaml`.
 
 ## Parts tied to the author's accounts
 

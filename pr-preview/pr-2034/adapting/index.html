@@ -32,7 +32,7 @@
       
       
       <link rel="icon" href="../assets/images/logo.png">
-      <meta name="generator" content="zensical-0.1.6">
+      <meta name="generator" content="zensical-0.1.8">
     
     
       
@@ -43,7 +43,7 @@
       
         
       
-      <link rel="stylesheet" href="../assets/stylesheets/modern/main.66234c7e.min.css">
+      <link rel="stylesheet" href="../assets/stylesheets/modern/main.537d608f.min.css">
       
         
           
@@ -79,6 +79,11 @@
 
     
     
+  
+  
+    <script src="../assets/javascripts/federated-search.js" data-url="https://homelab-apps.wlkr.ch/" data-name="Applications docs"></script>
+  
+
   </head>
   
   
@@ -444,6 +449,8 @@
       
         
           
+        
+      
         
       
         
@@ -2345,6 +2352,8 @@
       
         
       
+        
+      
     
     
     
@@ -2492,6 +2501,33 @@
     
   
   Maintenance
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../development/site-search/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Site Search
 
     
   </span>
@@ -2942,10 +2978,10 @@ static pods and advertises somewhere else.</p>
 is the only way into the nodes: there is no password, no console login and no
 rescue path short of reprovisioning.</p>
 <h2 id="7-the-documentation-site">7. The documentation site<a class="headerlink" href="#7-the-documentation-site" title="Permanent link">&para;</a></h2>
-<p>To publish your own copy, set <code>site_url</code>, <code>repo_url</code>, <code>repo_name</code> and
-<code>copyright</code> in <code>zensical.toml</code> and your domain in <code>docs/CNAME</code> (delete it for
-none); <code>docs.yaml</code> then publishes to your GitHub Pages. Otherwise delete
-<code>.github/workflows/docs.yaml</code>.</p>
+<p>To publish your own copy, set <code>site_url</code>, <code>repo_url</code>, <code>repo_name</code>, <code>copyright</code>
+and <a href="../development/site-search/#configuration"><code>federated_search</code></a> in
+<code>zensical.toml</code> and your domain in <code>docs/CNAME</code> (or delete it); <code>docs.yaml</code>
+then publishes to GitHub Pages. Otherwise delete <code>.github/workflows/docs.yaml</code>.</p>
 <h2 id="parts-tied-to-the-authors-accounts">Parts tied to the author's accounts<a class="headerlink" href="#parts-tied-to-the-authors-accounts" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -3098,7 +3134,7 @@ and its path in <code>scripts/bao-secrets.sh</code> as in
       <script id="__config" type="application/json">{"annotate":null,"base":"..","features":["content.action.copy","content.action.edit","content.action.view","content.code.copy","navigation.footer","navigation.indexes","navigation.instant","navigation.instant.prefetch","navigation.instant.progress","navigation.path","navigation.tabs","navigation.tabs.sticky","navigation.top","navigation.tracking","search.highlight","toc.follow"],"redirect":null,"search":"../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
     
     
-      <script src="../assets/javascripts/bundle.6e080b7b.min.js"></script>
+      <script src="../assets/javascripts/bundle.3509a7a6.min.js"></script>
       
       
         <script src="../assets/javascripts/mermaid.min.js"></script>

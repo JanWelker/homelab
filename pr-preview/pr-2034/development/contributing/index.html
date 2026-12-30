@@ -32,7 +32,7 @@
       
       
       <link rel="icon" href="../../assets/images/logo.png">
-      <meta name="generator" content="zensical-0.1.6">
+      <meta name="generator" content="zensical-0.1.8">
     
     
       
@@ -43,7 +43,7 @@
       
         
       
-      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.66234c7e.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.537d608f.min.css">
       
         
           
@@ -79,6 +79,11 @@
 
     
     
+  
+  
+    <script src="../../assets/javascripts/federated-search.js" data-url="https://homelab-apps.wlkr.ch/" data-name="Applications docs"></script>
+  
+
   </head>
   
   
@@ -444,6 +449,8 @@
       
         
           
+        
+      
         
       
         
@@ -2207,6 +2214,8 @@
       
         
       
+        
+      
     
     
     
@@ -2510,6 +2519,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../site-search/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Site Search
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -2708,6 +2744,8 @@
       
         
       
+        
+      
     
     
     
@@ -2774,22 +2812,22 @@ routine.</p>
 <h2 id="checks">Checks<a class="headerlink" href="#checks" title="Permanent link">&para;</a></h2>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>uv<span class="w"> </span>run<span class="w"> </span>pre-commit<span class="w"> </span>run<span class="w"> </span>--all-files<span class="w">       </span><span class="c1"># the fast offline checks below, plus gitleaks</span>
 </span></code></pre></div>
-<p>The same checks, one at a time:</p>
+<p>Individual checks:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>uv<span class="w"> </span>run<span class="w"> </span>yamllint<span class="w"> </span>--strict<span class="w"> </span>-f<span class="w"> </span>github<span class="w"> </span>.
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>uv<span class="w"> </span>run<span class="w"> </span>zensical<span class="w"> </span>build<span class="w"> </span>--clean<span class="w"> </span>--strict<span class="w">        </span><span class="c1"># docs site</span>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>markdownlint-cli2<span class="w"> </span><span class="s1">'**/*.md'</span><span class="w"> </span><span class="s1">'!**/.venv'</span><span class="w"> </span><span class="s1">'!.agent'</span>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>uv<span class="w"> </span>run<span class="w"> </span>ruff<span class="w"> </span>check<span class="w"> </span>.<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>uv<span class="w"> </span>run<span class="w"> </span>ruff<span class="w"> </span>format<span class="w"> </span>--check<span class="w"> </span>.<span class="w">   </span><span class="c1"># python only</span>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>uv<span class="w"> </span>run<span class="w"> </span>scripts/render-charts.py<span class="w"> </span>--out<span class="w"> </span>output/rendered<span class="w">   </span><span class="c1"># payload only</span>
-</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>uv<span class="w"> </span>run<span class="w"> </span>pytest<span class="w"> </span>-q<span class="w">                              </span><span class="c1"># python, payload conventions</span>
-</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="nb">cd</span><span class="w"> </span>ansible<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>uv<span class="w"> </span>run<span class="w"> </span>ansible-lint<span class="w">             </span><span class="c1"># ansible only</span>
-</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>uv<span class="w"> </span>run<span class="w"> </span>scripts/server-dry-run.py<span class="w"> </span>output/rendered<span class="w">        </span><span class="c1"># payload only, kind</span>
-</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>make<span class="w"> </span>ignition-check<span class="w">                           </span><span class="c1"># ansible only, not in pre-commit</span>
-</span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>shellcheck<span class="w"> </span>-x<span class="w"> </span>--severity<span class="o">=</span>warning<span class="w"> </span>scripts/*.sh<span class="w"> </span>scripts/lib/*.sh<span class="w">   </span><span class="c1"># shell only</span>
-</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>actionlint<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>uvx<span class="w"> </span>zizmor<span class="w"> </span>.github/workflows<span class="w">   </span><span class="c1"># workflows only</span>
-</span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>uv<span class="w"> </span>run<span class="w"> </span>scripts/docs-length.py<span class="w"> </span>origin/main<span class="w">   </span><span class="c1"># docs only: no page grows</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>npm<span class="w"> </span>ci<span class="w"> </span>--ignore-scripts<span class="w"> </span>--prefix<span class="w"> </span>.github/tools
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>.github/tools/node_modules/.bin/markdownlint-cli2<span class="w"> </span><span class="s1">'**/*.md'</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>uv<span class="w"> </span>run<span class="w"> </span>ruff<span class="w"> </span>check<span class="w"> </span>.<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>uv<span class="w"> </span>run<span class="w"> </span>ruff<span class="w"> </span>format<span class="w"> </span>--check<span class="w"> </span>.<span class="w">   </span><span class="c1"># python only</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>uv<span class="w"> </span>run<span class="w"> </span>scripts/render-charts.py<span class="w"> </span>--out<span class="w"> </span>output/rendered<span class="w">   </span><span class="c1"># payload only</span>
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>uv<span class="w"> </span>run<span class="w"> </span>pytest<span class="w"> </span>-q<span class="w">                              </span><span class="c1"># python, payload conventions</span>
+</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="o">(</span><span class="nb">cd</span><span class="w"> </span>ansible<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>uv<span class="w"> </span>run<span class="w"> </span>ansible-lint<span class="o">)</span><span class="w">           </span><span class="c1"># ansible only</span>
+</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>uv<span class="w"> </span>run<span class="w"> </span>scripts/server-dry-run.py<span class="w"> </span>--check-contracts<span class="w"> </span>output/rendered<span class="w">  </span><span class="c1"># payload, kind</span>
+</span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>make<span class="w"> </span>ignition-check<span class="w">                           </span><span class="c1"># ansible only, not in pre-commit</span>
+</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>shellcheck<span class="w"> </span>-x<span class="w"> </span>--severity<span class="o">=</span>warning<span class="w"> </span>scripts/*.sh<span class="w"> </span>scripts/lib/*.sh<span class="w">   </span><span class="c1"># shell only</span>
+</span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>actionlint<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>uvx<span class="w"> </span>zizmor<span class="w"> </span>.github/workflows<span class="w">   </span><span class="c1"># workflows only</span>
+</span><span id="__span-2-13"><a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a>uv<span class="w"> </span>run<span class="w"> </span>scripts/docs-length.py<span class="w"> </span>origin/main<span class="w">   </span><span class="c1"># docs only: no page grows</span>
 </span></code></pre></div>
-<p>The dry run writes CRDs and policies to its context, so it refuses any but
-<code>kind-*</code>.</p>
+<p>Admission conformance installs prerequisites and fixtures in disposable <code>kind-*</code>.</p>
 <p><code>--strict</code> is what CI uses. A page not registered in <code>nav</code> in <code>zensical.toml</code>
 fails the build, deliberately. On a pull request, the <code>argo-diff-preview</code>
 workflow comments the rendered manifest diff; read it, since a three-line
@@ -2947,9 +2985,8 @@ messages follow <a href="https://www.conventionalcommits.org/">Conventional Comm
 that review; it is not required, because an author cannot approve their own
 pull request. <code>main</code> requires every CI job by name;
 which Renovate PRs merge on them alone is in <a href="../maintenance/#automerge-policy">Automerge policy</a>.</p>
-<p><code>.agent/rules/general-rules.md</code> holds the standing rules for AI coding agents
-working here: GitOps only, docs in <code>docs/</code>, no hand-edited versions. Keep it in
-sync when those conventions change.</p>
+<p><code>AGENTS.md</code> holds repository instructions. Edit runbooks and helpers in
+<code>.agents/skills/</code>; <code>.claude/skills</code> is a compatibility link.</p>
 <h2 id="documentation">Documentation<a class="headerlink" href="#documentation" title="Permanent link">&para;</a></h2>
 <p>The site is built with <a href="https://zensical.org/">Zensical</a> from <code>docs/</code>,
 configured in <code>zensical.toml</code>, and published to GitHub Pages by
@@ -2998,9 +3035,9 @@ section in <code>nav</code> needs an entry there too.</p>
 <li>Inline HTML is limited to <code>&lt;div&gt;</code> (<code>MD033</code> in <code>.markdownlint-cli2.yaml</code>),
     which the card grids on hub pages need.</li>
 <li>Theme templates are overridden by a same-named file under <code>overrides/</code>
-    (<code>theme.custom_dir</code>). Currently only <code>partials/source.html</code>, which drops the
-    repository-facts call that 404s because this repository publishes no
-    releases.</li>
+    (<code>theme.custom_dir</code>): <code>partials/source.html</code> drops the repository-facts
+    call that 404s without releases, and <code>main.html</code> loads the
+    <a href="../site-search/">site search</a> script.</li>
 </ul>
 <h3 id="vendored-assets">Vendored assets<a class="headerlink" href="#vendored-assets" title="Permanent link">&para;</a></h3>
 <p>The site serves fonts and Mermaid itself, making no third-party requests:</p>
@@ -3146,7 +3183,7 @@ section in <code>nav</code> needs an entry there too.</p>
       <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["content.action.copy","content.action.edit","content.action.view","content.code.copy","navigation.footer","navigation.indexes","navigation.instant","navigation.instant.prefetch","navigation.instant.progress","navigation.path","navigation.tabs","navigation.tabs.sticky","navigation.top","navigation.tracking","search.highlight","toc.follow"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.6e080b7b.min.js"></script>
+      <script src="../../assets/javascripts/bundle.3509a7a6.min.js"></script>
       
       
         <script src="../../assets/javascripts/mermaid.min.js"></script>

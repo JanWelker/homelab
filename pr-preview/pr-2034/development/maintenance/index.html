@@ -25,12 +25,14 @@
         <link rel="prev" href="../add-platform-component/">
       
       
+        <link rel="next" href="../site-search/">
+      
       
         
       
       
       <link rel="icon" href="../../assets/images/logo.png">
-      <meta name="generator" content="zensical-0.1.6">
+      <meta name="generator" content="zensical-0.1.8">
     
     
       
@@ -41,7 +43,7 @@
       
         
       
-      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.66234c7e.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.537d608f.min.css">
       
         
           
@@ -77,6 +79,11 @@
 
     
     
+  
+  
+    <script src="../../assets/javascripts/federated-search.js" data-url="https://homelab-apps.wlkr.ch/" data-name="Applications docs"></script>
+  
+
   </head>
   
   
@@ -442,6 +449,8 @@
       
         
           
+        
+      
         
       
         
@@ -2205,6 +2214,8 @@
       
         
       
+        
+      
     
     
     
@@ -2486,6 +2497,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../site-search/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Site Search
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -2652,6 +2690,8 @@
       
         
           
+        
+      
         
       
         
@@ -2895,9 +2935,8 @@ checked. <code>renovate-coverage.yaml</code> catches that; locally, after
     unwritable pin fails the whole shared pin branch (<code>Error updating branch:
     update failure</code> on the Dependency Dashboard, the only symptom, since
     version bumps keep working).</li>
-<li><strong>A bare Helm <code>tag:</code> value goes in the <code>pinDigests: false</code> rule.</strong> A tag like
-    <code>3.4.4-alpine</code> has no position for a digest; leave one out and the same
-    banner comes back.</li>
+<li><strong>Bare Helm <code>tag:</code> values require <code>pinDigests: false</code>.</strong> Where the chart
+    accepts <code>tag@digest</code>, use the HAProxy <code># renovate-digest:</code> manager instead.</li>
 <li><strong>A two-part version needs a <code>versioningTemplate</code>.</strong> The default
     <code>semver-coerced</code> rejects <code>6.03</code>, so the dependency is extracted and then
     dropped before lookup; <code>syslinux</code> and the Inter font pin carry a <code>regex:</code>
@@ -2978,6 +3017,22 @@ vendored dashboard added later needs its own line there.</p>
           </a>
         
         
+          
+          <a href="../site-search/" class="md-footer__link md-footer__link--next" aria-label="Next: Site Search">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Site Search
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </div>
+          </a>
+        
       </nav>
     
   
@@ -3020,7 +3075,7 @@ vendored dashboard added later needs its own line there.</p>
       <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["content.action.copy","content.action.edit","content.action.view","content.code.copy","navigation.footer","navigation.indexes","navigation.instant","navigation.instant.prefetch","navigation.instant.progress","navigation.path","navigation.tabs","navigation.tabs.sticky","navigation.top","navigation.tracking","search.highlight","toc.follow"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.6e080b7b.min.js"></script>
+      <script src="../../assets/javascripts/bundle.3509a7a6.min.js"></script>
       
       
         <script src="../../assets/javascripts/mermaid.min.js"></script>

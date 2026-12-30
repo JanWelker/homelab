@@ -32,7 +32,7 @@
       
       
       <link rel="icon" href="../../assets/images/logo.png">
-      <meta name="generator" content="zensical-0.1.6">
+      <meta name="generator" content="zensical-0.1.8">
     
     
       
@@ -43,7 +43,7 @@
       
         
       
-      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.66234c7e.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.537d608f.min.css">
       
         
           
@@ -79,6 +79,11 @@
 
     
     
+  
+  
+    <script src="../../assets/javascripts/federated-search.js" data-url="https://homelab-apps.wlkr.ch/" data-name="Applications docs"></script>
+  
+
   </head>
   
   
@@ -444,6 +449,8 @@
       
         
           
+        
+      
         
       
         
@@ -2357,6 +2364,8 @@
       
         
       
+        
+      
     
     
     
@@ -2504,6 +2513,33 @@
     
   
   Maintenance
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../development/site-search/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Site Search
 
     
   </span>
@@ -2813,12 +2849,7 @@
 
 <h1 id="security-profiles-operator">Security Profiles Operator<a class="headerlink" href="#security-profiles-operator" title="Permanent link">&para;</a></h1>
 <p>The <a href="https://github.com/kubernetes-sigs/security-profiles-operator">Security Profiles Operator</a>
-(SPO) turns a <code>SelinuxProfile</code> object into a policy module on every node: a
-<code>spod</code> DaemonSet runs <code>selinuxd</code> beside the host's policy store, and a pod then
-uses <code>&lt;profile&gt;.process</code> as its <code>seLinuxOptions.type</code>. It carries the modules
-the nodes need to move from permissive to enforcing; their denials are in
-<a href="../../architecture/security/#node-hardening">Node hardening</a>. It also
-installs a <a href="#seccomp">seccomp profile</a>; AppArmor and the log enricher are off.</p>
+installs SELinux modules and <a href="#seccomp">seccomp profiles</a> on each node via <code>spod</code>.</p>
 <h2 id="at-a-glance">At a glance<a class="headerlink" href="#at-a-glance" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -2922,12 +2953,14 @@ the files once, so a change takes a new ConfigMap name. To test one, run the
 <code>el10</code> image's <code>semodule -n -i</code> against a copy of a node's <code>/var/lib/selinux</code>
 and <code>/etc/selinux</code>: <code>-n</code> builds without loading.</p>
 <h2 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">&para;</a></h2>
-<p>A profile is one entry in <code>profiles.yaml</code>, written from the denials Loki holds
-by the <code>selinux-denials</code> skill, which also says when <code>spc_t</code> or a host-path
-label needs no profile.</p>
+<p>After reviewing denials and checking every profile is installed, trial one
+worker with <code>uv run ansible-playbook -i ansible/inventory.yaml ansible/playbooks/selinux-canary.yaml --limit &lt;worker&gt;</code>.
+Watch SSH, Cilium, CSI, pods and AVCs. Confirm automatic rollback after ten
+minutes with <code>getenforce</code>; <code>sudo setenforce 0</code> rolls back immediately.</p>
 <ol>
-<li>Merge the profile and wait for <code>kubectl get selinuxprofile &lt;name&gt;</code> to show <code>Installed</code>.</li>
-<li>Then set <code>seLinuxOptions.type: &lt;name&gt;.process</code> on the pod, in a second merge: a pod whose type a node does not know cannot start, and a container with its own type gets its own level and loses the pod's volumes.</li>
+<li>Review Loki AVCs with <code>selinux-denials</code>. The operator rejects ARC's <code>mounton</code>, <code>relabelfrom</code> and <code>relabelto</code> despite successful dry runs.</li>
+<li>Merge <code>profiles.yaml</code>; verify <code>Installed</code> everywhere. <code>baseline</code> and <code>restricted</code> block custom types for ARC and Rex. Test kube-vip adoption: search cannot remove manifests.</li>
+<li>Merge <code>seLinuxOptions.type: &lt;name&gt;.process</code> pod-wide separately. Per-container levels can break shared volumes.</li>
 </ol>
 <h3 id="seccomp">Seccomp<a class="headerlink" href="#seccomp" title="Permanent link">&para;</a></h3>
 <p><code>runtime-default-log</code> in <code>seccomp-profiles.yaml</code> is the runtime's default
@@ -3102,7 +3135,7 @@ Authentik's server and worker and <a href="../logging/">Alloy</a> do.</p>
       <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["content.action.copy","content.action.edit","content.action.view","content.code.copy","navigation.footer","navigation.indexes","navigation.instant","navigation.instant.prefetch","navigation.instant.progress","navigation.path","navigation.tabs","navigation.tabs.sticky","navigation.top","navigation.tracking","search.highlight","toc.follow"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.6e080b7b.min.js"></script>
+      <script src="../../assets/javascripts/bundle.3509a7a6.min.js"></script>
       
       
         <script src="../../assets/javascripts/mermaid.min.js"></script>

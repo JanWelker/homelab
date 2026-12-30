@@ -32,7 +32,7 @@
       
       
       <link rel="icon" href="../../assets/images/logo.png">
-      <meta name="generator" content="zensical-0.1.6">
+      <meta name="generator" content="zensical-0.1.8">
     
     
       
@@ -43,7 +43,7 @@
       
         
       
-      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.66234c7e.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.537d608f.min.css">
       
         
           
@@ -79,6 +79,11 @@
 
     
     
+  
+  
+    <script src="../../assets/javascripts/federated-search.js" data-url="https://homelab-apps.wlkr.ch/" data-name="Applications docs"></script>
+  
+
   </head>
   
   
@@ -444,6 +449,8 @@
       
         
           
+        
+      
         
       
         
@@ -2379,6 +2386,8 @@
       
         
       
+        
+      
     
     
     
@@ -2526,6 +2535,33 @@
     
   
   Maintenance
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../development/site-search/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Site Search
 
     
   </span>
@@ -2904,7 +2940,7 @@ the chart values and the supporting resources around ArgoCD itself.</p>
 <tbody>
 <tr>
 <td><code>redis-ha.image.tag</code>, <code>redis-ha.haproxy.image.tag</code></td>
-<td>Both run ahead of the chart, whose exact patch tags stop being rebuilt once the next one lands and so miss base-image security fixes. Renovate carries them forward; each bare <code>tag:</code> must be listed under the <code>pinDigests: false</code> rule in <code>renovate.json</code></td>
+<td>Ahead of the chart for base fixes. Pin HAProxy by digest so every replica and scanner uses the same reference; see <a href="../../development/maintenance/#manager-rules">manager rules</a></td>
 </tr>
 <tr>
 <td>Memory limits, no CPU limits</td>
@@ -2979,19 +3015,16 @@ needs it listed first.
 The undeletable <code>default</code> project is empty: an Application naming no project
 can do nothing.</p>
 <h3 id="agent-account">Agent account<a class="headerlink" href="#agent-account" title="Permanent link">&para;</a></h3>
-<p>The <code>claude</code> account is the in-cluster Claude Code agents' API identity. It
-may read everything <code>role:readonly</code> reads, <code>argocd app get --refresh</code>
-included, and nothing else: the sessions investigate and open pull requests,
-and every Application syncs itself. It has <code>apiKey</code> only, so it cannot log
-in. A session with <code>argocd.enabled</code> reads its own copy at
-<code>kv/claude-&lt;session&gt;/argocd</code>; only <code>homelab</code> has one.</p>
-<p>The token has no expiry, so nothing breaks unattended and a leak lasts
-until rotation. To rotate:</p>
+<p>The <code>claude</code> account grants <code>role:readonly</code>, including <code>argocd app get
+--refresh</code>, and has <code>apiKey</code> only. Give each client a distinct token ID.
+For a local MCP client, generate an expiring token in the web UI and store
+it in the local credential manager. Never reuse a cluster session's token.</p>
+<p>The <code>homelab</code> session's unattended token has no expiry. To rotate:</p>
 <ol>
 <li>
-<p>Generate the token, logged in through Authentik:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>argocd<span class="w"> </span>account<span class="w"> </span>generate-token<span class="w"> </span>--account<span class="w"> </span>claude
-</span></code></pre></div>
+<p>Sign in through Authentik as an Argo CD administrator. In
+   <a href="https://argo.infra.k8s.wlkr.ch/settings/accounts/claude">Settings → Accounts → claude</a>,
+   enter a new ID and select <strong>Generate New</strong>.</p>
 </li>
 <li>
 <p>Store it with <code>make bao-secrets</code>, at <code>kv/claude-homelab/argocd</code>
@@ -3003,10 +3036,8 @@ until rotation. To rotate:</p>
    every call, so no pod restarts.</p>
 </li>
 <li>
-<p>Revoke the previous token; <code>argocd account get --account claude</code> lists the
-   IDs with their expiry (a token showing none predates this policy):</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>argocd<span class="w"> </span>account<span class="w"> </span>delete-token<span class="w"> </span>--account<span class="w"> </span>claude<span class="w"> </span>&lt;id&gt;
-</span></code></pre></div>
+<p>Verify the session can read Applications, then revoke only its previous
+   token ID on the same account page.</p>
 </li>
 </ol>
 <p>The agents reach Argo CD on 443 through the CLI host from
@@ -3041,13 +3072,15 @@ Gateway translates gRPC-web into native gRPC, and native gRPC needs an HTTP/2
 backend, which the plain <code>http</code> port is not. The chart therefore adds an <code>h2c</code>
 port (<code>http2</code>, 81) and a <code>GRPCRoute</code> on <code>argo-grpc.infra.k8s.wlkr.ch</code>, a
 hostname of its own so the browser route stays as it is.</p>
-<p>The Gateway offers no ALPN, and gRPC clients refuse TLS without it, so the CLI
-needs ALPN enforcement off:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">GRPC_ENFORCE_ALPN_ENABLED</span><span class="o">=</span><span class="nb">false</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>argocd<span class="w"> </span>login<span class="w"> </span>argo-grpc.infra.k8s.wlkr.ch<span class="w"> </span>--sso<span class="w"> </span>--grpc-web
+<p>Authentik registers the web callback only. <code>argocd login --sso</code> requests a
+localhost callback and fails with <strong>Redirect URI Error</strong>. For CLI reads use
+an <a href="#agent-account">agent token</a> supplied as <code>ARGOCD_AUTH_TOKEN</code> by a credential
+manager. The Gateway offers no ALPN:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">GRPC_ENFORCE_ALPN_ENABLED</span><span class="o">=</span><span class="nb">false</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>argocd<span class="w"> </span>app<span class="w"> </span>list<span class="w"> </span>--server<span class="w"> </span>argo-grpc.infra.k8s.wlkr.ch<span class="w"> </span>--grpc-web
 </span></code></pre></div>
 <h2 id="health-check">Health check<a class="headerlink" href="#health-check" title="Permanent link">&para;</a></h2>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>argocd<span class="w"> </span>get<span class="w"> </span>applications
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>argocd<span class="w"> </span>get<span class="w"> </span>applications
 </span></code></pre></div>
 <p>An Application stuck <code>OutOfSync</code> has exhausted its
 <a href="../../architecture/gitops/#sync-policy">retries</a> and waits for a hand sync;
@@ -3065,17 +3098,17 @@ from the deployment host:</p>
 <ol>
 <li>
 <p>Reinstall the chart.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>make<span class="w"> </span>install-argo
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>make<span class="w"> </span>install-argo
 </span></code></pre></div>
 </li>
 <li>
 <p>Re-apply the ApplicationSet.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>kubectl<span class="w"> </span>apply<span class="w"> </span>-f<span class="w"> </span>payload/argocd/applicationset-platform.yaml
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>kubectl<span class="w"> </span>apply<span class="w"> </span>-f<span class="w"> </span>payload/argocd/applicationset-platform.yaml
 </span></code></pre></div>
 </li>
 <li>
 <p>Check that the Applications come back.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>argocd<span class="w"> </span>get<span class="w"> </span>applications
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>argocd<span class="w"> </span>get<span class="w"> </span>applications
 </span></code></pre></div>
 </li>
 </ol>
@@ -3195,7 +3228,7 @@ from the deployment host:</p>
       <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["content.action.copy","content.action.edit","content.action.view","content.code.copy","navigation.footer","navigation.indexes","navigation.instant","navigation.instant.prefetch","navigation.instant.progress","navigation.path","navigation.tabs","navigation.tabs.sticky","navigation.top","navigation.tracking","search.highlight","toc.follow"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.6e080b7b.min.js"></script>
+      <script src="../../assets/javascripts/bundle.3509a7a6.min.js"></script>
       
       
         <script src="../../assets/javascripts/mermaid.min.js"></script>
