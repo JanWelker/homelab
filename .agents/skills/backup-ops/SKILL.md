@@ -1,6 +1,6 @@
 ---
 name: backup-ops
-description: Check, run or repair Velero, CloudNativePG, etcd and OpenBao backups. Use for backup alerts, migrations, NAS outage tests, TrueNAS Cloud Sync shutdown or rollback, restore rehearsals and workload cleanup.
+description: Check, run or repair Velero, CloudNativePG, etcd and OpenBao backups. Use for backup alerts, migrations, archive exclusions, NAS outage tests, TrueNAS Cloud Sync shutdown, credential retirement or rollback, restore rehearsals and workload cleanup.
 ---
 
 # Backup operations
@@ -30,15 +30,19 @@ kubectl -n backup get cronjobs,jobs
 
 1. Check the source's result, timestamp and volume coverage. Qualify the API
    group: `kubectl get backup` may return only CloudNativePG objects.
-2. For etcd, OpenBao and Velero have the operator check the new objects in the
-   [NAS buckets](../../../docs/operations/backups.md#nas-buckets), including
-   sizes and a ZFS snapshot of each bucket dataset after upload. Verify both
-   Velero schedules use `nas`, daily excludes `backup` and every database PVC transferred.
-   If DataUploads are unreadable, match controller submissions to node-agent
-   completions by backup, transfer and `namespace/PVC`. Never request keys.
-3. Check PostgreSQL archives in Ceph. Confirm Cloud Sync's actual state
-   before claiming a current copy. Follow `docs/operations/backups.md#cloud-sync-shutdown`
-   and its rollback steps. Disabling the task leaves keys valid.
+2. Verify both Velero schedules use `nas`, daily excludes `backup` and every
+   database PVC transferred. If DataUploads are unreadable, match controller
+   submissions to node-agent completions by backup, transfer and `namespace/PVC`.
+3. Check daily Secret names using the `velero` container's `Backing up item`
+   records for that backup and `resource=secrets`. `Processing item` includes
+   skipped objects. Use Loki for rotated logs. Have the operator verify
+   [archive member names](../../../docs/operations/backups.md#velero) independently.
+   Never request keys or extract Secret data.
+4. Check object sizes and a common recursive snapshot of all three
+   [NAS buckets](../../../docs/operations/backups.md#nas-buckets) after upload.
+   Distinguish live restores from restores using only the snapshot.
+5. Check PostgreSQL archives in Ceph. For [Cloud Sync shutdown or rollback](../../../docs/operations/backups.md#cloud-sync-shutdown),
+   verify task state, credential references and Ceph access separately.
 
 ## Recovery boundaries
 

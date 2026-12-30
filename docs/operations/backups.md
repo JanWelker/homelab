@@ -71,21 +71,20 @@ Check `BackupCronJobStale`, `CNPGBackupStale` and [Velero alerts](../platform/ve
 
 ## Velero
 
-[Velero](https://velero.io/) backs up Kubernetes objects and volume data
-[nightly](../platform/velero.md#configuration).
-
 | Property | Value |
 | --- | --- |
-| Schedule | `schedules` in `payload/platform/velero/application.yaml` sets nightly backups and their `ttl` |
-| Scope | Excludes [Velero's namespace](../platform/velero.md#pitfalls), `kube-system`, `trivy-system`, events, session Secrets and objects labelled `velero.io/exclude-from-backup=true`, including [Ceph backup keys](../platform/rook-ceph.md#backup-writers) |
+| Schedule | `payload/platform/velero/application.yaml` sets both schedules and their `ttl` |
+| Scope | Excludes [Velero's namespace](../platform/velero.md#pitfalls), `kube-system`, `trivy-system`, events, session Secrets and objects labelled `velero.io/exclude-from-backup=true` |
 | Destination | [Storage locations](../platform/velero.md#configuration): `nas` for new backups, `default` for earlier Ceph backups |
 | Volume data | Kopia streams CSI snapshots to S3, then Velero deletes the snapshots |
 | Encryption | Volume data only, with a password from OpenBao a restore needs; Secrets in the resource backups are plain JSON — see [Repository password](../platform/velero.md#repository-password) |
 
-Match both schedules' completed uploads to eligible PVCs by namespace and
-name, including replicas. In the next [ZFS snapshot](#nas-buckets), check
-`velero/kopia/` and compare each `velero/backups/<backup>/` archive and
-`velero-backup.json` with the live bucket. Test gzip integrity without extracting Secrets.
+Match completed uploads to eligible PVCs by namespace and name, including
+replicas. In the next [ZFS snapshot](#nas-buckets), check `velero/kopia/`
+and compare both `velero/backups/<backup>/` archives and `velero-backup.json`
+files with the live bucket. Run `gzip -t`. Check daily archive names with
+`tar -tzf` without extracting Secrets: expect each database's `<cluster>-app`
+and no [Ceph backup keys](../platform/rook-ceph.md#backup-writers).
 
 ```bash
 kubectl -n backup get schedules.velero.io,backups.velero.io
@@ -174,25 +173,26 @@ hold the unseal keys and is useless without them — see
 
 ## Off-cluster copy
 
-Direct uploads are independent of TrueNAS Cloud Sync. Its legacy `PULL`,
-`SYNC` task mirrors `offsite`, including deletions. Treat the encrypted
-destination as history through the last verified pull.
+The legacy `PULL` / `SYNC` mirrors `offsite`, including deletions.
+Its encrypted history ends at the last verified pull.
 
 ### Cloud Sync shutdown
 
-1. Verify [NAS restores](#nas-buckets), both [database rehearsals](../platform/cloudnative-pg.md#nas-volume-rehearsal)
-   and [Velero snapshot files](#velero). Check the last successful pull and
-   a subsequent snapshot of its destination. Confirm all direct backups survived the pull.
-2. In **Data Protection → Cloud Sync Tasks**, confirm the `offsite` pull
-   is idle and turn off **Enable**. Preserve its dataset, snapshots and
-   task configuration. Leave both periodic snapshot tasks enabled.
-3. Verify [archiving](../platform/cloudnative-pg.md#health-check) and the
-   next direct uploads. Keep [Ceph writers and the owner](../platform/rook-ceph.md#backup-writers)
-   for rollback. Keep `default` writable through [Velero garbage collection](../platform/velero.md#configuration).
+1. Verify [NAS restores](#nas-buckets) and both [database rehearsals](../platform/cloudnative-pg.md#nas-volume-rehearsal).
+   Snapshot the destination before and after the final successful pull.
+   Compare prefixes and recheck direct uploads, including [Velero files](#velero).
+2. Under **Data Protection → Cloud Sync Tasks**, disable the idle `offsite`
+   task. Preserve its configuration, credential, dataset and snapshots.
+   Leave both periodic snapshot tasks enabled.
+3. Verify [archiving](../platform/cloudnative-pg.md#health-check) and subsequent uploads.
+   Retain [Ceph writers and owner](../platform/rook-ceph.md#backup-writers) for
+   rollback and keep `default` writable through [garbage collection](../platform/velero.md#configuration).
 
-Disabling the task leaves credentials valid. Protect existing Velero
-archives containing Rook Secrets. Rotate the owner separately after testing
-[claim reconciliation](../platform/rook-ceph.md#off-cluster-reader).
+TrueNAS blocks deletion of credentials referenced by Cloud Sync or Cloud
+Backup tasks, including disabled ones. Disabling tasks leaves Ceph keys
+valid. Protect older Velero archives containing Rook Secrets. Test
+[claim reconciliation](../platform/rook-ceph.md#off-cluster-reader) before
+rotating the owner.
 
 ### Cloud Sync rollback
 
