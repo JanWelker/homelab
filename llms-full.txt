@@ -4336,7 +4336,7 @@ kubectl -n kube-system exec ds/tetragon -c tetragon -- tetra tracingpolicy list 
 
 # Trivy Operator
 
-Aqua Security's [Trivy Operator](<https://aquasecurity.github.io/trivy-operator/latest/>) scans everything the cluster runs and writes every result back as a Kubernetes object. Reading those objects is [Vulnerability Triage](<https://homelab.wlkr.ch/operations/vulnerabilities/index.md>); this page is the operator itself, chosen over Kubescape for the reasons in [Design Decisions](<https://homelab.wlkr.ch/architecture/decisions/index.md#trivy-operator-not-kubescape>).
+[Trivy Operator](<https://aquasecurity.github.io/trivy-operator/latest/>) writes Kubernetes reports for [Vulnerability Triage](<https://homelab.wlkr.ch/operations/vulnerabilities/index.md>). See [why Trivy](<https://homelab.wlkr.ch/architecture/decisions/index.md#trivy-operator-not-kubescape>).
 
 ## At a glance
 
@@ -4344,10 +4344,10 @@ Aqua Security's [Trivy Operator](<https://aquasecurity.github.io/trivy-operator/
 | --- | --- |
 | Namespace | `trivy-system` |
 | Depends on | [Monitoring](<https://homelab.wlkr.ch/platform/monitoring/index.md>) for the `ServiceMonitor` and the dashboard, [Rook-Ceph](<https://homelab.wlkr.ch/platform/rook-ceph/index.md>) for the vulnerability database volume |
-| If it is down | Reports expire after `scannerReportTTL` and are not rebuilt; `TargetDown` fires, not `TrivyContainerNotScanned` |
+| If it is down | Expiring reports disappear; `TargetDown` fires |
 | Health check | `kubectl -n trivy-system get pods,jobs`, then the reconciliation below |
 | Dashboard | [Trivy Operator](<https://monitoring.infra.k8s.wlkr.ch/d/trivy-operator-overview>) |
-| Files | [`payload/platform/trivy-operator/`](<https://github.com/JanWelker/homelab/tree/main/payload/platform/trivy-operator>): the chart, `prometheusrule.yaml`, the `findings-history` and `report-prune` CronJobs, the `sbom-readers.yaml` grant and a dashboard written for this cluster. The namespace labels and the default-deny policy are in [Security Policies](<https://homelab.wlkr.ch/platform/security-policies/index.md>) |
+| Files | [`payload/platform/trivy-operator/`](<https://github.com/JanWelker/homelab/tree/main/payload/platform/trivy-operator>), [Security Policies](<https://homelab.wlkr.ch/platform/security-policies/index.md>) |
 
 | Scanner | Produces | Answers |
 | --- | --- | --- |
@@ -4355,7 +4355,7 @@ Aqua Security's [Trivy Operator](<https://aquasecurity.github.io/trivy-operator/
 | Exposed secret | `ExposedSecretReport` | Which images have credentials baked in |
 | Config audit | `ConfigAuditReport` | Which workloads are misconfigured |
 | RBAC assessment | `RbacAssessmentReport` | Which roles grant too much |
-| Infra assessment | `InfraAssessmentReport` | Whether the nodes pass CIS |
+| Infra assessment | `ClusterInfraAssessmentReport`, `InfraAssessmentReport` | Node and control-plane CIS checks |
 | Compliance | `ClusterComplianceReport` | CIS 1.23, NSA/CISA 1.0, PSS baseline and restricted |
 
 The `eks-` and `rke2-` compliance specs are for other distributions and are left out rather than reported as failing.
@@ -4407,11 +4407,11 @@ The two "new" rules also require the operator to have been reporting at that off
 - **Restricted to `Running` pods**, or every completed Job counts as unscanned.
 - **A `for` of several sweeps**, so TTL churn does not page.
 
-The dashboard's stat and by-severity panels take `max by (image_digest)` before summing, and workload panels join ReplicaSets against `kube_replicaset_spec_replicas > 0`, so a finding counts once per image and a superseded revision drops out. The "Worst workloads" table stays per container on purpose: it answers where a finding runs.
+Dashboard totals count each image digest once. Workload panels exclude scaled-down ReplicaSets; "Worst workloads" shows each affected container.
 
 ### History
 
-Reports live for `scannerReportTTL` and Prometheus for its `retention`, so neither can answer whether a count went up over a quarter. The `findings-history` CronJob in `findings-history.yaml` lists every report kind on its schedule and prints one JSON line per namespace, and per compliance framework, to stdout; Alloy ships it like any container log and Loki keeps that one stream far longer than the rest (`retention_stream` in `loki/application.yaml`). The dashboard's last row reads it. Images are counted once per digest per namespace, the same rule the dashboard applies.
+`findings-history.yaml` logs summaries per namespace and compliance framework, counting each digest once per namespace. Loki's `retention_stream` keeps them beyond Prometheus retention for the dashboard's last row.
 
 ```text
 {namespace="trivy-system", container="findings-history"} | json | kind="vulnerabilities" | namespace="argocd"
@@ -4453,15 +4453,18 @@ kubectl get clustercompliancereports k8s-cis-1.23 -o json \
 
 ## Health check
 
-Use `TrivyContainerNotScanned` for image coverage. After maintenance, compare node inventory with report names and scanner versions:
+Use `TrivyContainerNotScanned` for images. Existing node assessments bypass collection and lack automatic expiry. [`node-assessment-refresh.yaml`](<https://github.com/JanWelker/homelab/blob/main/payload/platform/trivy-operator/node-assessment-refresh.yaml>) schedules renewal of the oldest eligible report past `MAX_AGE` or predating the node's last Ready transition. Each run logs the old findings by ID, deletes that report conditionally and waits for a new UID under the same node.
+
+After maintenance, compare creation times, scanner versions and the Job's `before` and `renewed` summaries:
 
 ```bash
 kubectl get nodes
 kubectl get clusterinfraassessmentreports \
   -o 'custom-columns=NODE:.metadata.labels.trivy-operator\.resource\.name,REPORT:.metadata.name,SCANNER:.report.scanner.version,CREATED:.metadata.creationTimestamp'
+kubectl -n trivy-system logs -l app.kubernetes.io/name=node-assessment-refresh --prefix
 ```
 
-In Loki, look for a successful report write per node's report in that window:
+Confirm the operator wrote each replacement in the same window in Loki:
 
 ```text
 {job="kubernetes-audit", verb=~"create|update"}
@@ -4476,7 +4479,9 @@ In Loki, look for a successful report write per node's report in that window:
   | line_format "{{.objectRef_name}}"
 ```
 
-Existing node reports bypass collection and the cluster report builder omits TTL. Creation age stays fixed across updates; within audit retention, a successful operator write is the refresh evidence.
+The collector can skip kubelet settings silently if `nodes/proxy/configz` fails. For the first worker, confirm `node-collector` reached the API in [Hubble](<https://homelab.wlkr.ch/platform/cilium/index.md#health-check>), check for a successful `nodes/proxy` request in `apiserver_request_total` and compare kubelet findings with the worker's settings. Only failures appear in the report.
+
+Require this evidence before adding untainted workers to the CronJob arguments and both `resourceNames` lists in Git. A missing report blocks further deletions. On `KubeJobFailed`, check Job events and operator logs; restore collection and verify the replacement before continuing.
 
 ## Pitfalls
 

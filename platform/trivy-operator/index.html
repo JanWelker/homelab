@@ -2858,11 +2858,9 @@
 
 
 <h1 id="trivy-operator">Trivy Operator<a class="headerlink" href="#trivy-operator" title="Permanent link">&para;</a></h1>
-<p>Aqua Security's <a href="https://aquasecurity.github.io/trivy-operator/latest/">Trivy Operator</a>
-scans everything the cluster runs and writes every result back as a Kubernetes
-object. Reading those objects is <a href="../../operations/vulnerabilities/">Vulnerability Triage</a>;
-this page is the operator itself, chosen over Kubescape for the reasons in
-<a href="../../architecture/decisions/#trivy-operator-not-kubescape">Design Decisions</a>.</p>
+<p><a href="https://aquasecurity.github.io/trivy-operator/latest/">Trivy Operator</a> writes
+Kubernetes reports for <a href="../../operations/vulnerabilities/">Vulnerability Triage</a>.
+See <a href="../../architecture/decisions/#trivy-operator-not-kubescape">why Trivy</a>.</p>
 <h2 id="at-a-glance">At a glance<a class="headerlink" href="#at-a-glance" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -2882,7 +2880,7 @@ this page is the operator itself, chosen over Kubescape for the reasons in
 </tr>
 <tr>
 <td>If it is down</td>
-<td>Reports expire after <code>scannerReportTTL</code> and are not rebuilt; <code>TargetDown</code> fires, not <code>TrivyContainerNotScanned</code></td>
+<td>Expiring reports disappear; <code>TargetDown</code> fires</td>
 </tr>
 <tr>
 <td>Health check</td>
@@ -2894,7 +2892,7 @@ this page is the operator itself, chosen over Kubescape for the reasons in
 </tr>
 <tr>
 <td>Files</td>
-<td><a href="https://github.com/JanWelker/homelab/tree/main/payload/platform/trivy-operator"><code>payload/platform/trivy-operator/</code></a>: the chart, <code>prometheusrule.yaml</code>, the <code>findings-history</code> and <code>report-prune</code> CronJobs, the <code>sbom-readers.yaml</code> grant and a dashboard written for this cluster. The namespace labels and the default-deny policy are in <a href="../security-policies/">Security Policies</a></td>
+<td><a href="https://github.com/JanWelker/homelab/tree/main/payload/platform/trivy-operator"><code>payload/platform/trivy-operator/</code></a>, <a href="../security-policies/">Security Policies</a></td>
 </tr>
 </tbody>
 </table>
@@ -2929,8 +2927,8 @@ this page is the operator itself, chosen over Kubescape for the reasons in
 </tr>
 <tr>
 <td>Infra assessment</td>
-<td><code>InfraAssessmentReport</code></td>
-<td>Whether the nodes pass CIS</td>
+<td><code>ClusterInfraAssessmentReport</code>, <code>InfraAssessmentReport</code></td>
+<td>Node and control-plane CIS checks</td>
 </tr>
 <tr>
 <td>Compliance</td>
@@ -3075,21 +3073,12 @@ node. <code>TrivyNodeAssessmentObjectOld</code> reports that age;
 <li><strong>Restricted to <code>Running</code> pods</strong>, or every completed Job counts as unscanned.</li>
 <li><strong>A <code>for</code> of several sweeps</strong>, so TTL churn does not page.</li>
 </ul>
-<p>The dashboard's stat and by-severity panels take <code>max by (image_digest)</code>
-before summing, and workload panels join ReplicaSets against
-<code>kube_replicaset_spec_replicas &gt; 0</code>, so a finding counts once per image and a
-superseded revision drops out. The "Worst workloads" table stays per container
-on purpose: it answers where a finding runs.</p>
+<p>Dashboard totals count each image digest once. Workload panels exclude
+scaled-down ReplicaSets; "Worst workloads" shows each affected container.</p>
 <h3 id="history">History<a class="headerlink" href="#history" title="Permanent link">&para;</a></h3>
-<p>Reports live for <code>scannerReportTTL</code> and Prometheus for its <code>retention</code>, so
-neither can answer whether a count went up over a quarter. The
-<code>findings-history</code> CronJob in <code>findings-history.yaml</code> lists every report kind
-on its schedule and prints one JSON line per namespace, and per compliance
-framework, to stdout; Alloy ships it like any container log and Loki keeps
-that one stream far longer than the rest (<code>retention_stream</code> in
-<code>loki/application.yaml</code>). The dashboard's last row
-reads it. Images are counted once per digest per namespace, the same rule the
-dashboard applies.</p>
+<p><code>findings-history.yaml</code> logs summaries per namespace and compliance framework,
+counting each digest once per namespace. Loki's <code>retention_stream</code> keeps them
+beyond Prometheus retention for the dashboard's last row.</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>{namespace="trivy-system", container="findings-history"} | json | kind="vulnerabilities" | namespace="argocd"
 </span></code></pre></div>
 <h3 id="sbom-export">SBOM export<a class="headerlink" href="#sbom-export" title="Permanent link">&para;</a></h3>
@@ -3139,13 +3128,20 @@ Job daily and the workload sharing its image is scanned. CronJobs stay.</p>
 </span><span id="__span-1-19"><a id="__codelineno-1-19" name="__codelineno-1-19" href="#__codelineno-1-19"></a><span class="s1">        | select(.totalFail &gt; 0))'</span>
 </span></code></pre></div>
 <h2 id="health-check">Health check<a class="headerlink" href="#health-check" title="Permanent link">&para;</a></h2>
-<p>Use <code>TrivyContainerNotScanned</code> for image coverage. After maintenance, compare
-node inventory with report names and scanner versions:</p>
+<p>Use <code>TrivyContainerNotScanned</code> for images. Existing node assessments bypass
+collection and lack automatic expiry.
+<a href="https://github.com/JanWelker/homelab/blob/main/payload/platform/trivy-operator/node-assessment-refresh.yaml"><code>node-assessment-refresh.yaml</code></a>
+schedules renewal of the oldest eligible report past <code>MAX_AGE</code> or predating
+the node's last Ready transition. Each run logs the old findings by ID,
+deletes that report conditionally and waits for a new UID under the same node.</p>
+<p>After maintenance, compare creation times, scanner versions and the Job's
+<code>before</code> and <code>renewed</code> summaries:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>kubectl<span class="w"> </span>get<span class="w"> </span>nodes
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>kubectl<span class="w"> </span>get<span class="w"> </span>clusterinfraassessmentreports<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">  </span>-o<span class="w"> </span><span class="s1">'custom-columns=NODE:.metadata.labels.trivy-operator\.resource\.name,REPORT:.metadata.name,SCANNER:.report.scanner.version,CREATED:.metadata.creationTimestamp'</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>trivy-system<span class="w"> </span>logs<span class="w"> </span>-l<span class="w"> </span>app.kubernetes.io/name<span class="o">=</span>node-assessment-refresh<span class="w"> </span>--prefix
 </span></code></pre></div>
-<p>In Loki, look for a successful report write per node's report in that window:</p>
+<p>Confirm the operator wrote each replacement in the same window in Loki:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>{job="kubernetes-audit", verb=~"create|update"}
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>  | json
 </span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>  | stage="ResponseComplete"
@@ -3157,9 +3153,15 @@ node inventory with report names and scanner versions:</p>
 </span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>  | responseStatus_code &lt; 300
 </span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a>  | line_format "{{.objectRef_name}}"
 </span></code></pre></div>
-<p>Existing node reports bypass collection and the cluster report builder omits
-TTL. Creation age stays fixed across updates; within audit retention, a
-successful operator write is the refresh evidence.</p>
+<p>The collector can skip kubelet settings silently if <code>nodes/proxy/configz</code>
+fails. For the first worker, confirm <code>node-collector</code> reached the API in
+<a href="../cilium/#health-check">Hubble</a>, check for a successful <code>nodes/proxy</code>
+request in <code>apiserver_request_total</code> and compare kubelet findings with the
+worker's settings. Only failures appear in the report.</p>
+<p>Require this evidence before adding untainted workers to the CronJob arguments
+and both <code>resourceNames</code> lists in Git. A missing report blocks further deletions.
+On <code>KubeJobFailed</code>, check Job events and operator logs; restore collection
+and verify the replacement before continuing.</p>
 <h2 id="pitfalls">Pitfalls<a class="headerlink" href="#pitfalls" title="Permanent link">&para;</a></h2>
 <p>Four ways a workload ends up with no <code>VulnerabilityReport</code>, all silent from
 the outside:</p>
