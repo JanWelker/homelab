@@ -312,6 +312,29 @@ def test_velero_skips_generated_ceph_keys(rendered):
         assert exclude not in user['metadata'].get('labels', {}), ref(app, user)
 
 
+def test_database_claim_reserves_its_secret_and_configmap(rendered):
+    """Rook replaces both on reconciliation. See rook-ceph.md#requesting-a-bucket."""
+    reserved = set()
+    for app, claim in objects(rendered, 'ObjectBucketClaim'):
+        metadata = claim['metadata']
+        if metadata['name'] != 'db-archive':
+            continue
+        namespace = metadata['namespace']
+        assert claim['spec']['bucketName'] == f'{namespace}-db', ref(app, claim)
+        assert 'velero.io/exclude-from-backup' not in metadata.get('labels', {}), ref(app, claim)
+        reserved.add((namespace, metadata['name']))
+    assert ('authentik', 'db-archive') in reserved
+
+    for app, obj in objects(rendered, 'ConfigMap', 'Secret', 'ExternalSecret', 'Certificate'):
+        metadata = obj['metadata']
+        name = metadata['name']
+        if obj['kind'] == 'ExternalSecret':
+            name = obj['spec'].get('target', {}).get('name') or name
+        elif obj['kind'] == 'Certificate':
+            name = obj['spec']['secretName']
+        assert (metadata.get('namespace'), name) not in reserved, ref(app, obj)
+
+
 def test_velero_covers_database_volumes(rendered):
     """The NAS recovery path needs every instance PVC, including replicas."""
     daily = next(
