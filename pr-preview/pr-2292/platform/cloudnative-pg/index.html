@@ -3078,9 +3078,9 @@ charts. In the <a href="../../development/add-workload/">workloads repository</a
    reconnect. The default update method restarts the primary in place on a
    spec change, leaving no writer for the whole shutdown; a switchover
    promotes a replica first.</li>
-<li>Back it up with the <a href="#backing-up-a-database">stanza below</a>. Velero's
-   nightly PVC snapshot is crash-consistent and restores only to the night it
-   was taken; the WAL archive restores to any second.</li>
+<li><a href="#backing-up-a-database">Archive WAL</a> for point-in-time recovery. Keep
+   every instance PVC in Velero's nightly crash-consistent backup, including
+   replicas. Never set <code>velero.io/exclude-from-backup</code> on inherited labels.</li>
 <li>Scrape it with its own <code>PodMonitor</code>, like Authentik's <code>podmonitor.yaml</code>;
    upstream deprecated <code>enablePodMonitor</code>.</li>
 <li>Run the <code>minimal</code> image flavour. <code>standard</code> adds pgaudit, pgvector,
@@ -3219,9 +3219,9 @@ archiver. All four are warnings on the daily mail.</p>
 </ul>
 <h2 id="recovery">Recovery<a class="headerlink" href="#recovery" title="Permanent link">&para;</a></h2>
 <h3 id="nas-volume-rehearsal">NAS volume rehearsal<a class="headerlink" href="#nas-volume-rehearsal" title="Permanent link">&para;</a></h3>
-<p>Use the matching PostgreSQL major and a completed NAS daily backup with
-<code>DataUpload</code> records still present. Each scratch namespace contains real
-database files. Finish cleanup before the nightly schedules.</p>
+<p>Match the PostgreSQL major. Choose a completed NAS daily backup
+<a href="../velero/#pitfalls">excluding Velero's namespace</a> with <code>DataUpload</code> records
+still present. Delete scratch database files before the nightly schedules.</p>
 <ol>
 <li>
 <p>Run separately for <code>umami</code> and <code>advent-wollbi</code>. The helper selects only

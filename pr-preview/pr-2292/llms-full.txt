@@ -2065,7 +2065,7 @@ The [Barman Cloud plugin](<https://cloudnative-pg.io/plugin-barman-cloud/>) inje
 3. Put the `Cluster` in the workload's namespace, not `cnpg-system`, so the namespace's `CiliumNetworkPolicy` governs port 5432 and deleting the namespace takes the database with it.
 4. Set `enablePDB: false` on a single-instance `Cluster` only. Its `<cluster>-primary` PodDisruptionBudget refuses the eviction, so a node drain hangs on it until [Kured](<https://homelab.wlkr.ch/platform/kured/index.md>) gives up. A `Cluster` with replicas keeps the budgets: the operator sees the drain and switches the primary over to a replica in seconds.
 5. Set `smartShutdownTimeout: 15`, and on a `Cluster` with replicas `primaryUpdateMethod: switchover`. Every application here holds a pool, so a smart shutdown's wait for open connections only lengthens every restart; after 15 seconds the instance manager shuts down fast and the clients reconnect. The default update method restarts the primary in place on a spec change, leaving no writer for the whole shutdown; a switchover promotes a replica first.
-6. Back it up with the [stanza below](<#backing-up-a-database>). Velero's nightly PVC snapshot is crash-consistent and restores only to the night it was taken; the WAL archive restores to any second.
+6. [Archive WAL](<#backing-up-a-database>) for point-in-time recovery. Keep every instance PVC in Velero's nightly crash-consistent backup, including replicas. Never set `velero.io/exclude-from-backup` on inherited labels.
 7. Scrape it with its own `PodMonitor`, like Authentik's `podmonitor.yaml`; upstream deprecated `enablePodMonitor`.
 8. Run the `minimal` image flavour. `standard` adds pgaudit, pgvector, pg\_failover\_slots and every locale, which nothing here uses and which only add CVEs; contrib extensions such as pg\_trgm ship in both, and any other extension mounts as an [image volume](<https://cloudnative-pg.io/documentation/current/imagevolume_extensions/>).
 
@@ -2169,7 +2169,7 @@ kubectl get objectstores.barmancloud.cnpg.io -A -o yaml | grep -A3 serverRecover
 
 ### NAS volume rehearsal
 
-Use the matching PostgreSQL major and a completed NAS daily backup with `DataUpload` records still present. Each scratch namespace contains real database files. Finish cleanup before the nightly schedules.
+Match the PostgreSQL major. Choose a completed NAS daily backup [excluding Velero's namespace](<https://homelab.wlkr.ch/platform/velero/index.md#pitfalls>) with `DataUpload` records still present. Delete scratch database files before the nightly schedules.
 
 1. Run separately for `umami` and `advent-wollbi`. The helper selects only database PVCs, checks each download against its upload and requires new volumes. Stop on warnings or ambiguous roles.
 
