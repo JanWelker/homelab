@@ -22,8 +22,8 @@ description: "What is backed up, what is not, how to take a backup by hand, and 
 ## Backup chain
 
 Each backup writes straight into its own prefix of one bucket, `offsite`, and
-TrueNAS pulls that bucket and snapshots it. Each step runs after the one
-before has finished, so nothing is pulled while it is being written.
+TrueNAS pulls that bucket and snapshots it. Schedules can overlap;
+[verify the generation](backup-verification.md) before accepting the copy.
 
 ```mermaid
 flowchart LR
@@ -43,8 +43,8 @@ flowchart LR
 
 | Step | Scheduled in | When |
 | --- | --- | --- |
-| etcd, OpenBao, Velero, databases | Their CronJobs, `payload/platform/velero/application.yaml` and each `ScheduledBackup`, in UTC | Through the night, never overlapping |
-| TrueNAS Cloud Sync task | The NAS | 07:00 local time, after the last of the above |
+| etcd, OpenBao, Velero, databases | Their CronJobs, `payload/platform/velero/application.yaml` and each `ScheduledBackup`, in UTC | Through the night |
+| TrueNAS Cloud Sync task | The NAS | 07:00 local time |
 | TrueNAS periodic snapshot task | The NAS | 09:00 local time, after the pull |
 
 The TrueNAS times are not in Git, so this table is their only record: change
