@@ -475,6 +475,95 @@ spec:
   policyName: obc-bucket-owner
   validationActions: ["Deny"]
 ---
+# Both the bucket name and the generated Secret name need reserving.
+# See docs/platform/rook-ceph.md#requesting-a-bucket
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: obc-bucket-scope
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["objectbucket.io"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["objectbucketclaims"]
+  matchConditions:
+    - name: not-deleting
+      expression: "!has(object.metadata.deletionTimestamp)"
+  variables:
+    - name: database
+      expression: object.metadata.name == 'db-archive'
+  validations:
+    - expression: >-
+        object.spec.storageClassName == 'ceph-bucket' &&
+        !has(object.spec.generateBucketName) && has(object.spec.bucketName) &&
+        size(object.spec.bucketName) <= 63 &&
+        ((variables.database && object.spec.bucketName == request.namespace + '-db') ||
+         (request.namespace == 'backup' && object.metadata.name == 'offsite-bucket' &&
+          object.spec.bucketName == 'offsite') ||
+         (request.namespace == 'logging' && object.metadata.name == 'loki-bucket' &&
+          object.spec.bucketName == 'loki'))
+      message: >-
+        Only db-archive may claim <namespace>-db on ceph-bucket.
+        The two platform exceptions are backup/offsite-bucket and logging/loki-bucket.
+      reason: Forbidden
+    - expression: >-
+        !variables.database || !has(object.spec.additionalConfig) ||
+        object.spec.additionalConfig.all(k, k in ['maxSize', 'maxObjects'])
+      message: A database claim accepts quota settings only.
+      reason: Forbidden
+    # Restoring a bound claim includes the provisioner's binding on CREATE.
+    - expression: >-
+        !variables.database || !has(object.spec.objectBucketName) ||
+        object.spec.objectBucketName == 'obc-' + request.namespace + '-' + object.metadata.name
+      message: A database claim binds only to its own provisioned ObjectBucket.
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: obc-bucket-scope
+spec:
+  policyName: obc-bucket-scope
+  validationActions: ["Deny"]
+---
+# The provisioner replaces Secret metadata on reconciliation.
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: db-archive-secret
+spec:
+  failurePolicy: Fail
+  reinvocationPolicy: Never
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["secrets"]
+        resourceNames: ["db-archive"]
+  matchConditions:
+    - name: owned-by-database-claim
+      expression: >-
+        has(object.metadata.ownerReferences) &&
+        object.metadata.ownerReferences.exists(o,
+          o.apiVersion == 'objectbucket.io/v1alpha1' &&
+          o.kind == 'ObjectBucketClaim' && o.name == object.metadata.name)
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{metadata: Object.metadata{labels: {'velero.io/exclude-from-backup': 'true'}}}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: db-archive-secret
+spec:
+  policyName: db-archive-secret
+---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -604,11 +693,13 @@ spec:
         resources: ["objectbucketclaims"]
   validations:
     - expression: >-
-        has(object.metadata.annotations) &&
-        'homelab.wlkr.ch/backup-exempt' in object.metadata.annotations &&
-        object.metadata.annotations['homelab.wlkr.ch/backup-exempt'] != ''
+        (object.metadata.name == 'db-archive' && has(object.spec.bucketName) &&
+         object.spec.bucketName == request.namespace + '-db') ||
+        (has(object.metadata.annotations) &&
+         'homelab.wlkr.ch/backup-exempt' in object.metadata.annotations &&
+         object.metadata.annotations['homelab.wlkr.ch/backup-exempt'] != '')
       message: >-
-        A claim carries homelab.wlkr.ch/backup-exempt with the reason.
+        A non-database claim carries homelab.wlkr.ch/backup-exempt with the reason.
         Arrange an independent backup for any irreplaceable bucket data.
       reason: Forbidden
 ---
