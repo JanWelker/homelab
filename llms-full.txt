@@ -1181,7 +1181,7 @@ Secrets live in [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md>) a
 - No root token is kept: `make bao-init` revokes it once it has created the [operator login](<https://homelab.wlkr.ch/platform/openbao/index.md#operator-credential>), and one is generated from the shares when needed. The operator login reads and writes every KV path, so `output/credentials/` is as sensitive as before, but it cannot change policies or auth methods.
 - A workload's namespace reaches only `kv/<namespace>/` in OpenBao; the platform's store refuses every other namespace — see [Kubernetes auth](<https://homelab.wlkr.ch/platform/openbao/index.md#kubernetes-auth>).
 - A Kubernetes `Secret` is base64, not encryption. Anyone with `get secrets` in a namespace can read what ESO materialised there. Encryption at rest protects the bytes in etcd, not the API.
-- Velero's resource backups hold every `Secret` as plain JSON under the `offsite` bucket's `backup.velero/` prefix, so its keys and RGW bypass encryption at rest; only the volume data is encrypted — see [Velero](<https://homelab.wlkr.ch/platform/velero/index.md#repository-password>).
+- Velero archives included `Secret` objects as plain JSON. Protect both storage locations and their keys like etcd; [Kopia](<https://homelab.wlkr.ch/platform/velero/index.md#repository-password>) encrypts only volume data.
 
 ### Encryption at rest
 
@@ -3347,12 +3347,12 @@ One KV v2 engine at `kv/`; every leaf is `<workload>/<purpose>`, where a workloa
 | `shot-bridge/accounts` | `lm-username`, `lm-password`, `apns-key-id`, `apns-key-p8` | The Shot Timer bridge's La Marzocco login and APNs key — [Shot Timer bridge](<https://homelab-apps.wlkr.ch/shot-bridge/#secrets>); the APNs keys are empty until the key is created |
 | `arc-runners/github-app` | `app-id`, `installation-id`, `private-key` | The GitHub App the Actions runners register with — [GitHub runners](<https://homelab.wlkr.ch/platform/github-runners/index.md#github-app>); empty until the app is created |
 | `claude-<session>/github` | `token` | One agent session's GitHub PAT, for any session name: `make claude-session-pat SESSION=<session>` stores it, adding `DELETE=1` removes the path. Not part of `make bao-secrets`; write it before the session's first sync. Empty until typed in |
-| `backup/nas-etcd`, `backup/nas-openbao` | `access-key-id`, `secret-access-key` | [NAS buckets](<https://homelab.wlkr.ch/operations/backups/index.md#nas-buckets>) |
+| `backup/nas-etcd`, `backup/nas-openbao`, `backup/nas-velero` | `access-key-id`, `secret-access-key` | [NAS buckets](<https://homelab.wlkr.ch/operations/backups/index.md#nas-buckets>) |
 | `velero/repository` (generated) | `password` | Velero, as the kopia password of every backup repository — [Repository password](<https://homelab.wlkr.ch/platform/velero/index.md#repository-password>); changing it orphans every volume backup |
 | `<app>/oidc` | Only the client ID or secret shared with Authentik | Publish before granting read access in `scripts/lib/bao-platform.hcl` |
 | `dependency-track/sbom-upload` | `api-key` | The SBOM upload job, [Dependency-Track](<https://homelab-apps.wlkr.ch/dependency-track/#secrets>); written even when empty, so the job fails on its own rather than stalling the sync |
 
-The two `route53` leaves are separate IAM users on purpose: cert-manager's [policy](<https://homelab.wlkr.ch/platform/cert-manager/index.md#configuration>) allows only `_acme-challenge` TXT records, while a stolen external-dns key can repoint hostnames.
+The `route53` leaves use separate IAM users: cert-manager's [policy](<https://homelab.wlkr.ch/platform/cert-manager/index.md#configuration>) allows only `_acme-challenge` TXT records, while a stolen external-dns key can repoint hostnames.
 
 ### Generated secrets
 
@@ -4474,7 +4474,7 @@ A completed scan job counts against `concurrentScanJobsLimit` until `scanJobTTL`
 
 # Velero
 
-[Velero](<https://velero.io/>) backs up Kubernetes objects and, through CSI snapshots and its data mover, every PVC, nightly into its prefix of the `offsite` bucket. Coverage and restore runbooks are in [Backups & Recovery](<https://homelab.wlkr.ch/operations/backups/index.md>); this page is the chart tuning.
+[Velero](<https://velero.io/>) backs up objects and PVCs nightly to Ceph. The `nas` location supports independent [TrueNAS](<https://homelab.wlkr.ch/operations/backups/index.md#nas-buckets>) backups. See [coverage and restores](<https://homelab.wlkr.ch/operations/backups/index.md>).
 
 ## At a glance
 
@@ -4492,11 +4492,11 @@ In `application.yaml`'s `valuesObject` unless a file is named:
 
 | Setting | Why |
 | --- | --- |
-| `checksumAlgorithm: ""` on the `BackupStorageLocation` | The AWS plugin's SDK sends a trailing checksum Ceph RGW rejects (`XAmzContentSHA256Mismatch`) |
-| `s3Url: https://s3.infra.k8s.wlkr.ch`, not the RGW Service | kopia signs plain-HTTP uploads with streaming SigV4, which Ceph RGW rejects since [CVE-2026-54330](<https://docs.ceph.com/en/latest/security/CVE-2026-54330/>); over TLS it sends `UNSIGNED-PAYLOAD` and RGW accepts it. The infra Gateway's Let's Encrypt wildcard means no CA has to reach Velero or the movers |
-| `velero-plugin-for-aws` init container | The plugin minor must match the chart's Velero appVersion |
-| `credentials.useSecret: false` with `extraEnvVars` | Keys come from the environment, fed by the `Secret` Rook writes for the `backup.velero` [backup writer](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#backup-writers>); nothing is rendered into a file or Git |
-| `bucket: offsite`, `prefix: backup.velero` | The only place the writer's keys may write |
+| Ceph `checksumAlgorithm` and HTTPS Gateway | RGW rejects trailing checksums and, since [CVE-2026-54330](<https://docs.ceph.com/en/latest/security/CVE-2026-54330/>), Kopia's plain-HTTP streaming signatures |
+| `velero-plugin-for-aws` | Check [compatibility](<https://github.com/velero-io/velero-plugin-for-aws#compatibility>) with the chart's appVersion |
+| `default` location | The [Ceph writer](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#backup-writers>) supplies environment credentials. Keep this location writable until expired backups are collected |
+| `nas` location | ESO renders `nas-velero` as an AWS credentials file. An explicit `profile` makes both the plugin and Kopia prefer it over the Ceph environment |
+| `velero-server` ServiceAccount | Restricts NAS egress to the server, agents, movers and maintenance Jobs |
 | `defaultSnapshotMoveData`, `deployNodeAgent`, `uploaderType: kopia` | A CSI snapshot lives in the same cluster; the data mover streams it into the bucket and deletes it |
 | `volumeSnapshotLocation: []` | The chart's placeholder renders a `VolumeSnapshotLocation` the CRD rejects, failing every sync; Helm replaces lists, so the empty list removes it |
 | `VolumeSnapshotClass` in `payload/platform/backup/volumesnapshotclass.yaml` | The `velero.io/csi-volumesnapshot-class` label is how Velero finds the class; without it volumes are skipped silently. `deletionPolicy: Delete`, because the durable copy is the data mover's. A `PartiallyFailed` backup with no volume data means the label is missing |
@@ -4506,7 +4506,7 @@ In `application.yaml`'s `valuesObject` unless a file is named:
 | `schedules.sessions` | `claude-*`, which `daily` excludes, without Secrets: their `ExternalSecret`s and `Certificate` recreate them. Velero cannot exclude a kind per namespace |
 | Node agent `containerSecurityContext` | Root and capabilities stay because kopia reads every pod volume; escalation is off and seccomp is on |
 | `configMaps.node-agent-config`, `--node-agent-configmap` | Data mover pods ignore `nodeAgent.priorityClassName`; this puts them in the backup [tier](<https://homelab.wlkr.ch/platform/index.md#priority-classes>) |
-| `prometheusRule` | `VeleroBackupFailures` and `VeleroBackupPartialFailures` per schedule; `VeleroBackupTooOld`, which alone catches a backup hanging `InProgress`; `VeleroBackupInProgress`, [Kured](<https://homelab.wlkr.ch/platform/kured/index.md#configuration>)'s reboot gate rather than a problem to mail |
+| `prometheusRule` | `VeleroBackupStorageLocationUnavailable` detects sustained validation failures per location. Schedule alerts cover failures, partial and overdue runs; `VeleroBackupInProgress` gates [Kured](<https://homelab.wlkr.ch/platform/kured/index.md#configuration>) |
 
 ### Repository password
 
@@ -4523,8 +4523,12 @@ A repository keeps the password it was initialised with, and all repositories sh
 
 ## Usage
 
+Test the new location with a disposable PVC. Require a completed `DataUpload`, then [restore](<https://homelab.wlkr.ch/operations/backups/index.md#velero-restore>) into an empty scratch namespace and verify its contents. `Available` verifies listing only.
+
 ```bash
-velero -n backup backup create manual-$(date +%s) --include-namespaces my-app
+velero -n backup backup create manual-$(date +%s) --storage-location nas \
+  --include-namespaces scratch --snapshot-move-data --wait
+kubectl -n backup get datauploads.velero.io
 ```
 
 ## Health check
@@ -4555,7 +4559,7 @@ kubectl -n backup get externalsecret velero-repo-credentials   # SecretSynced
 >
 > **`repository not initialized in the provided storage` after a bucket or prefix change**
 >
-> Velero re-establishes only some `BackupRepository` objects when the backup location moves; the rest stay `Ready` against a prefix that holds no repository, and their volumes fail. Delete them all with `kubectl -n backup delete backuprepositories.velero.io --all`; the next backup re-creates each under the new prefix.
+> Changing an existing location can leave repositories `Ready` against an empty prefix. Add a distinct location instead. `<namespace>-nas-kopia` is created independently of `<namespace>-default-kopia`. Preserve both and their shared password.
 
 > [!WARNING]
 >
@@ -4567,19 +4571,20 @@ kubectl -n backup get externalsecret velero-repo-credentials   # SecretSynced
 
 ### Re-initialising the repositories
 
-Discards every Velero backup, resource backups included: a `Backup` with unreachable snapshots never finishes deleting, so the prefix is emptied whole.
+Last resort after permanent password loss. This discards **all Ceph Velero backups**. Never run during a migration or with recoverable backups.
 
 1. Confirm the Secret carries the value from OpenBao, not Velero's default.
 
    ```bash
    kubectl -n backup get externalsecret velero-repo-credentials   # SecretSynced
    ```
-2. Delete the repository objects.
+2. Review locations. Repeat the deletion for each confirmed Ceph repository.
 
    ```bash
-   kubectl -n backup delete backuprepositories.velero.io --all
+   kubectl -n backup get backuprepositories.velero.io
+   kubectl -n backup delete backuprepositories.velero.io <namespace>-default-kopia
    ```
-3. Empty Velero's prefix with its own keys, from a machine that reaches the infra Gateway.
+3. Empty the Ceph prefix with its own keys through the infra Gateway.
 
    ```bash
    export AWS_ACCESS_KEY_ID=$(kubectl -n backup get secret rook-ceph-object-user-object-store-backup.velero -o jsonpath='{.data.AccessKey}' | base64 -d)
@@ -4593,10 +4598,10 @@ Discards every Velero backup, resource backups included: a `Backup` with unreach
    ```bash
    kubectl -n backup rollout restart deployment/velero daemonset/node-agent
    ```
-5. Take a backup now and confirm it.
+5. Verify a new Ceph backup.
 
    ```bash
-   velero -n backup backup create --from-schedule velero-daily
+   velero -n backup backup create --storage-location default --snapshot-move-data --include-namespaces my-app
    kubectl -n backup get backups.velero.io               # Completed
    kubectl -n backup get backuprepositories.velero.io    # Ready
    ```
@@ -4865,23 +4870,23 @@ kubectl -n backup get cronjob offsite-policy    # LAST SCHEDULE within minutes
 
 ### NAS buckets
 
-Both jobs use `payload/platform/backup/nas-upload.yaml` for path-style S3 and retention. A failed size check or listing stops pruning. NAS downtime fails backups; applications keep running.
+The snapshot Jobs use `payload/platform/backup/nas-upload.yaml` for retention. Failed size checks or listings stop pruning. [Velero](<https://homelab.wlkr.ch/platform/velero/index.md>) manages its own repositories.
 
-1. [Configure TrueNAS S3](<https://www.truenas.com/docs/scale/27/shares/s3objectstorage/configurings3objectstorage/>) with a trusted TLS listener matching `payload/platform/backup/nas-credentials.yaml`. Under **Shares → Object Storage (S3) Buckets → Add**, create `backup-etcd` and `backup-openbao` with **New Dataset** under an encrypted parent **outside the Cloud Sync destination**. Existing datasets are served read-only. Verify both rows are enabled and both datasets share a recursive snapshot.
+1. [Configure TrueNAS S3](<https://www.truenas.com/docs/scale/27/shares/s3objectstorage/configurings3objectstorage/>) with a trusted TLS listener matching `payload/platform/backup/nas-credentials.yaml`. Under **Shares → Object Storage (S3) Buckets → Add**, create `backup-etcd`, `backup-openbao` and `backup-velero` with **New Dataset** under an encrypted parent **outside the Cloud Sync destination**. Existing datasets are served read-only. Verify all buckets are enabled and share a recursive snapshot.
 2. Give each bucket a dedicated owner and key without **Manage Buckets**. Keep recovery access independent of OpenBao. Run `make bao-policies`, then `make bao-secrets` on the deployment host.
-3. Before switching writers, require both Jobs to pass isolation, multipart upload, readback and deletion.
+3. Before switching writers, require all probes to pass isolation, multipart upload, readback and deletion.
 
    ```bash
-   kubectl -n backup wait --for=condition=Ready externalsecret/nas-etcd externalsecret/nas-openbao
+   kubectl -n backup wait --for=condition=Ready externalsecret/{nas-etcd,nas-openbao,nas-velero}
    uv run scripts/nas-s3-check.py | kubectl -n backup create -f -
    kubectl -n backup get jobs
    ```
 
    For `SignatureDoesNotMatch`, [rewrite the matching pair](<https://homelab.wlkr.ch/platform/openbao/index.md#rotating-a-credential>) before refreshing. `SecretSynced` confirms a successful read; rerun the Jobs to verify S3 access.
-4. Trigger both Jobs. Match independent downloads and each bucket's `.zfs/snapshot/<snapshot>/s3data/<key>` against the upload logs' SHA-256. Check `etcdutl snapshot status` and OpenBao's `SHA256SUMS`.
-5. Rehearse both restores and verify seven nightly runs before switching another writer. On failure, revert the change; retain Ceph users and snapshots.
+4. Trigger both snapshot Jobs. Match independent downloads and each bucket's `.zfs/snapshot/<snapshot>/s3data/<key>` against the upload logs' SHA-256. Check `etcdutl snapshot status` and OpenBao's `SHA256SUMS`.
+5. Rehearse both restores and monitor seven nightly runs. On failure, revert the writer change; retain Ceph users and snapshots.
 
-   For Shamir, use `aws` and Apple `container` on an encrypted Mac. Enter the bucket credentials, then the original shares at the isolated server's hidden prompts. The helper restarts it to reload the restored threshold.
+   For Shamir, use `aws` and Apple `container` on an encrypted Mac. Enter S3 credentials, then original shares at the isolated server's hidden prompts. Restarting reloads the restored threshold.
 
    ```bash
    uv run scripts/rehearse-openbao.py <object-name> <upload-sha256>

@@ -188,23 +188,23 @@ kubectl -n backup get cronjob offsite-policy    # LAST SCHEDULE within minutes
 
 ### NAS buckets
 
-Both jobs use `payload/platform/backup/nas-upload.yaml` for path-style S3 and retention. A failed size check or listing stops pruning. NAS downtime fails backups; applications keep running.
+The snapshot Jobs use `payload/platform/backup/nas-upload.yaml` for retention. Failed size checks or listings stop pruning. [Velero](<https://homelab.wlkr.ch/platform/velero/index.md>) manages its own repositories.
 
-1. [Configure TrueNAS S3](<https://www.truenas.com/docs/scale/27/shares/s3objectstorage/configurings3objectstorage/>) with a trusted TLS listener matching `payload/platform/backup/nas-credentials.yaml`. Under **Shares → Object Storage (S3) Buckets → Add**, create `backup-etcd` and `backup-openbao` with **New Dataset** under an encrypted parent **outside the Cloud Sync destination**. Existing datasets are served read-only. Verify both rows are enabled and both datasets share a recursive snapshot.
+1. [Configure TrueNAS S3](<https://www.truenas.com/docs/scale/27/shares/s3objectstorage/configurings3objectstorage/>) with a trusted TLS listener matching `payload/platform/backup/nas-credentials.yaml`. Under **Shares → Object Storage (S3) Buckets → Add**, create `backup-etcd`, `backup-openbao` and `backup-velero` with **New Dataset** under an encrypted parent **outside the Cloud Sync destination**. Existing datasets are served read-only. Verify all buckets are enabled and share a recursive snapshot.
 2. Give each bucket a dedicated owner and key without **Manage Buckets**. Keep recovery access independent of OpenBao. Run `make bao-policies`, then `make bao-secrets` on the deployment host.
-3. Before switching writers, require both Jobs to pass isolation, multipart upload, readback and deletion.
+3. Before switching writers, require all probes to pass isolation, multipart upload, readback and deletion.
 
    ```bash
-   kubectl -n backup wait --for=condition=Ready externalsecret/nas-etcd externalsecret/nas-openbao
+   kubectl -n backup wait --for=condition=Ready externalsecret/{nas-etcd,nas-openbao,nas-velero}
    uv run scripts/nas-s3-check.py | kubectl -n backup create -f -
    kubectl -n backup get jobs
    ```
 
    For `SignatureDoesNotMatch`, [rewrite the matching pair](<https://homelab.wlkr.ch/platform/openbao/index.md#rotating-a-credential>) before refreshing. `SecretSynced` confirms a successful read; rerun the Jobs to verify S3 access.
-4. Trigger both Jobs. Match independent downloads and each bucket's `.zfs/snapshot/<snapshot>/s3data/<key>` against the upload logs' SHA-256. Check `etcdutl snapshot status` and OpenBao's `SHA256SUMS`.
-5. Rehearse both restores and verify seven nightly runs before switching another writer. On failure, revert the change; retain Ceph users and snapshots.
+4. Trigger both snapshot Jobs. Match independent downloads and each bucket's `.zfs/snapshot/<snapshot>/s3data/<key>` against the upload logs' SHA-256. Check `etcdutl snapshot status` and OpenBao's `SHA256SUMS`.
+5. Rehearse both restores and monitor seven nightly runs. On failure, revert the writer change; retain Ceph users and snapshots.
 
-   For Shamir, use `aws` and Apple `container` on an encrypted Mac. Enter the bucket credentials, then the original shares at the isolated server's hidden prompts. The helper restarts it to reload the restored threshold.
+   For Shamir, use `aws` and Apple `container` on an encrypted Mac. Enter S3 credentials, then original shares at the isolated server's hidden prompts. Restarting reloads the restored threshold.
 
    ```bash
    uv run scripts/rehearse-openbao.py <object-name> <upload-sha256>

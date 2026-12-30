@@ -3512,23 +3512,23 @@ Which users the bucket policy grants:</p>
 <li>Run the pull manually and confirm <code>SUCCESS</code> before snapshotting.</li>
 </ol>
 <h3 id="nas-buckets">NAS buckets<a class="headerlink" href="#nas-buckets" title="Permanent link">&para;</a></h3>
-<p>Both jobs use <code>payload/platform/backup/nas-upload.yaml</code> for path-style S3
-and retention. A failed size check or listing stops pruning. NAS downtime
-fails backups; applications keep running.</p>
+<p>The snapshot Jobs use <code>payload/platform/backup/nas-upload.yaml</code> for retention.
+Failed size checks or listings stop pruning. <a href="../../platform/velero/">Velero</a>
+manages its own repositories.</p>
 <ol>
 <li><a href="https://www.truenas.com/docs/scale/27/shares/s3objectstorage/configurings3objectstorage/">Configure TrueNAS S3</a>
    with a trusted TLS listener matching <code>payload/platform/backup/nas-credentials.yaml</code>.
-   Under <strong>Shares → Object Storage (S3) Buckets → Add</strong>, create <code>backup-etcd</code>
-   and <code>backup-openbao</code> with <strong>New Dataset</strong> under an encrypted parent
+   Under <strong>Shares → Object Storage (S3) Buckets → Add</strong>, create <code>backup-etcd</code>,
+   <code>backup-openbao</code> and <code>backup-velero</code> with <strong>New Dataset</strong> under an encrypted parent
    <strong>outside the Cloud Sync destination</strong>. Existing datasets are served read-only.
-   Verify both rows are enabled and both datasets share a recursive snapshot.</li>
+   Verify all buckets are enabled and share a recursive snapshot.</li>
 <li>Give each bucket a dedicated owner and key without <strong>Manage Buckets</strong>.
    Keep recovery access independent of OpenBao. Run <code>make bao-policies</code>, then
    <code>make bao-secrets</code> on the deployment host.</li>
 <li>
-<p>Before switching writers, require both Jobs to pass isolation, multipart
+<p>Before switching writers, require all probes to pass isolation, multipart
    upload, readback and deletion.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span><span class="nb">wait</span><span class="w"> </span>--for<span class="o">=</span><span class="nv">condition</span><span class="o">=</span>Ready<span class="w"> </span>externalsecret/nas-etcd<span class="w"> </span>externalsecret/nas-openbao
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span><span class="nb">wait</span><span class="w"> </span>--for<span class="o">=</span><span class="nv">condition</span><span class="o">=</span>Ready<span class="w"> </span>externalsecret/<span class="o">{</span>nas-etcd,nas-openbao,nas-velero<span class="o">}</span>
 </span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>uv<span class="w"> </span>run<span class="w"> </span>scripts/nas-s3-check.py<span class="w"> </span><span class="p">|</span><span class="w"> </span>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>create<span class="w"> </span>-f<span class="w"> </span>-
 </span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span><span class="nb">jobs</span>
 </span></code></pre></div>
@@ -3537,16 +3537,16 @@ before refreshing. <code>SecretSynced</code> confirms a successful read; rerun t
 to verify S3 access.</p>
 </li>
 <li>
-<p>Trigger both Jobs. Match independent downloads and each bucket's
+<p>Trigger both snapshot Jobs. Match independent downloads and each bucket's
    <code>.zfs/snapshot/&lt;snapshot&gt;/s3data/&lt;key&gt;</code> against the upload logs' SHA-256.
    Check <code>etcdutl snapshot status</code> and OpenBao's <code>SHA256SUMS</code>.</p>
 </li>
 <li>
-<p>Rehearse both restores and verify seven nightly runs before switching another
-   writer. On failure, revert the change; retain Ceph users and snapshots.</p>
-<p>For Shamir, use <code>aws</code> and Apple <code>container</code> on an encrypted Mac. Enter
-the bucket credentials, then the original shares at the isolated server's
-hidden prompts. The helper restarts it to reload the restored threshold.</p>
+<p>Rehearse both restores and monitor seven nightly runs. On failure,
+   revert the writer change; retain Ceph users and snapshots.</p>
+<p>For Shamir, use <code>aws</code> and Apple <code>container</code> on an encrypted Mac. Enter S3
+credentials, then original shares at the isolated server's hidden prompts.
+Restarting reloads the restored threshold.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>uv<span class="w"> </span>run<span class="w"> </span>scripts/rehearse-openbao.py<span class="w"> </span>&lt;object-name&gt;<span class="w"> </span>&lt;upload-sha256&gt;
 </span></code></pre></div>
 </li>

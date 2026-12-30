@@ -3300,7 +3300,7 @@ a <code>bao kv put</code> replaces the whole path.</p>
 <td>One agent session's GitHub PAT, for any session name: <code>make claude-session-pat SESSION=&lt;session&gt;</code> stores it, adding <code>DELETE=1</code> removes the path. Not part of <code>make bao-secrets</code>; write it before the session's first sync. Empty until typed in</td>
 </tr>
 <tr>
-<td><code>backup/nas-etcd</code>, <code>backup/nas-openbao</code></td>
+<td><code>backup/nas-etcd</code>, <code>backup/nas-openbao</code>, <code>backup/nas-velero</code></td>
 <td><code>access-key-id</code>, <code>secret-access-key</code></td>
 <td><a href="../../operations/backups/#nas-buckets">NAS buckets</a></td>
 </tr>
@@ -3321,7 +3321,7 @@ a <code>bao kv put</code> replaces the whole path.</p>
 </tr>
 </tbody>
 </table>
-<p>The two <code>route53</code> leaves are separate IAM users on purpose: cert-manager's
+<p>The <code>route53</code> leaves use separate IAM users: cert-manager's
 <a href="../cert-manager/#configuration">policy</a> allows only <code>_acme-challenge</code> TXT
 records, while a stolen external-dns key can repoint hostnames.</p>
 <h3 id="generated-secrets">Generated secrets<a class="headerlink" href="#generated-secrets" title="Permanent link">&para;</a></h3>

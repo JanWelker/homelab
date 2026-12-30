@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Velero backs up Kubernetes objects and PVC data nightly into the Ceph object store; the chart values that make it work against RGW.">
+        <meta name="description" content="Velero backups, CSI volume transfers, TrueNAS and Ceph storage locations.">
       
       
       
@@ -2870,10 +2870,9 @@
 
 
 <h1 id="velero">Velero<a class="headerlink" href="#velero" title="Permanent link">&para;</a></h1>
-<p><a href="https://velero.io/">Velero</a> backs up Kubernetes objects and, through CSI
-snapshots and its data mover, every PVC, nightly into its prefix of the
-<code>offsite</code> bucket. Coverage and restore runbooks are in
-<a href="../../operations/backups/">Backups &amp; Recovery</a>; this page is the chart tuning.</p>
+<p><a href="https://velero.io/">Velero</a> backs up objects and PVCs nightly to Ceph.
+The <code>nas</code> location supports independent <a href="../../operations/backups/#nas-buckets">TrueNAS</a>
+backups. See <a href="../../operations/backups/">coverage and restores</a>.</p>
 <h2 id="at-a-glance">At a glance<a class="headerlink" href="#at-a-glance" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -2916,24 +2915,24 @@ snapshots and its data mover, every PVC, nightly into its prefix of the
 </thead>
 <tbody>
 <tr>
-<td><code>checksumAlgorithm: ""</code> on the <code>BackupStorageLocation</code></td>
-<td>The AWS plugin's SDK sends a trailing checksum Ceph RGW rejects (<code>XAmzContentSHA256Mismatch</code>)</td>
+<td>Ceph <code>checksumAlgorithm</code> and HTTPS Gateway</td>
+<td>RGW rejects trailing checksums and, since <a href="https://docs.ceph.com/en/latest/security/CVE-2026-54330/">CVE-2026-54330</a>, Kopia's plain-HTTP streaming signatures</td>
 </tr>
 <tr>
-<td><code>s3Url: https://s3.infra.k8s.wlkr.ch</code>, not the RGW Service</td>
-<td>kopia signs plain-HTTP uploads with streaming SigV4, which Ceph RGW rejects since <a href="https://docs.ceph.com/en/latest/security/CVE-2026-54330/">CVE-2026-54330</a>; over TLS it sends <code>UNSIGNED-PAYLOAD</code> and RGW accepts it. The infra Gateway's Let's Encrypt wildcard means no CA has to reach Velero or the movers</td>
+<td><code>velero-plugin-for-aws</code></td>
+<td>Check <a href="https://github.com/velero-io/velero-plugin-for-aws#compatibility">compatibility</a> with the chart's appVersion</td>
 </tr>
 <tr>
-<td><code>velero-plugin-for-aws</code> init container</td>
-<td>The plugin minor must match the chart's Velero appVersion</td>
+<td><code>default</code> location</td>
+<td>The <a href="../rook-ceph/#backup-writers">Ceph writer</a> supplies environment credentials. Keep this location writable until expired backups are collected</td>
 </tr>
 <tr>
-<td><code>credentials.useSecret: false</code> with <code>extraEnvVars</code></td>
-<td>Keys come from the environment, fed by the <code>Secret</code> Rook writes for the <code>backup.velero</code> <a href="../rook-ceph/#backup-writers">backup writer</a>; nothing is rendered into a file or Git</td>
+<td><code>nas</code> location</td>
+<td>ESO renders <code>nas-velero</code> as an AWS credentials file. An explicit <code>profile</code> makes both the plugin and Kopia prefer it over the Ceph environment</td>
 </tr>
 <tr>
-<td><code>bucket: offsite</code>, <code>prefix: backup.velero</code></td>
-<td>The only place the writer's keys may write</td>
+<td><code>velero-server</code> ServiceAccount</td>
+<td>Restricts NAS egress to the server, agents, movers and maintenance Jobs</td>
 </tr>
 <tr>
 <td><code>defaultSnapshotMoveData</code>, <code>deployNodeAgent</code>, <code>uploaderType: kopia</code></td>
@@ -2973,7 +2972,7 @@ snapshots and its data mover, every PVC, nightly into its prefix of the
 </tr>
 <tr>
 <td><code>prometheusRule</code></td>
-<td><code>VeleroBackupFailures</code> and <code>VeleroBackupPartialFailures</code> per schedule; <code>VeleroBackupTooOld</code>, which alone catches a backup hanging <code>InProgress</code>; <code>VeleroBackupInProgress</code>, <a href="../kured/#configuration">Kured</a>'s reboot gate rather than a problem to mail</td>
+<td><code>VeleroBackupStorageLocationUnavailable</code> detects sustained validation failures per location. Schedule alerts cover failures, partial and overdue runs; <code>VeleroBackupInProgress</code> gates <a href="../kured/#configuration">Kured</a></td>
 </tr>
 </tbody>
 </table>
@@ -3013,7 +3012,12 @@ compiled-in default, which protects nothing, so
 repositories share one, so a changed value makes every existing repository
 unreachable; see <a href="#re-initialising-the-repositories">Re-initialising the repositories</a>.</p>
 <h2 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">&para;</a></h2>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>velero<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>backup<span class="w"> </span>create<span class="w"> </span>manual-<span class="k">$(</span>date<span class="w"> </span>+%s<span class="k">)</span><span class="w"> </span>--include-namespaces<span class="w"> </span>my-app
+<p>Test the new location with a disposable PVC. Require a completed <code>DataUpload</code>,
+then <a href="../../operations/backups/#velero-restore">restore</a> into an empty scratch
+namespace and verify its contents. <code>Available</code> verifies listing only.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>velero<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>backup<span class="w"> </span>create<span class="w"> </span>manual-<span class="k">$(</span>date<span class="w"> </span>+%s<span class="k">)</span><span class="w"> </span>--storage-location<span class="w"> </span>nas<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">  </span>--include-namespaces<span class="w"> </span>scratch<span class="w"> </span>--snapshot-move-data<span class="w"> </span>--wait
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>datauploads.velero.io
 </span></code></pre></div>
 <h2 id="health-check">Health check<a class="headerlink" href="#health-check" title="Permanent link">&para;</a></h2>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>backupstoragelocation<span class="w">       </span><span class="c1"># Available</span>
@@ -3033,7 +3037,7 @@ unreachable; see <a href="#re-initialising-the-repositories">Re-initialising the
 </div>
 <div class="admonition warning">
 <p class="admonition-title"><code>repository not initialized in the provided storage</code> after a bucket or prefix change</p>
-<p>Velero re-establishes only some <code>BackupRepository</code> objects when the backup location moves; the rest stay <code>Ready</code> against a prefix that holds no repository, and their volumes fail. Delete them all with <code>kubectl -n backup delete backuprepositories.velero.io --all</code>; the next backup re-creates each under the new prefix.</p>
+<p>Changing an existing location can leave repositories <code>Ready</code> against an empty prefix. Add a distinct location instead. <code>&lt;namespace&gt;-nas-kopia</code> is created independently of <code>&lt;namespace&gt;-default-kopia</code>. Preserve both and their shared password.</p>
 </div>
 <div class="admonition warning">
 <p class="admonition-title">Every <code>BackupRepository</code> without a phase, <code>failed to wait BackupRepository</code></p>
@@ -3041,8 +3045,8 @@ unreachable; see <a href="#re-initialising-the-repositories">Re-initialising the
 </div>
 <h2 id="recovery">Recovery<a class="headerlink" href="#recovery" title="Permanent link">&para;</a></h2>
 <h3 id="re-initialising-the-repositories">Re-initialising the repositories<a class="headerlink" href="#re-initialising-the-repositories" title="Permanent link">&para;</a></h3>
-<p>Discards every Velero backup, resource backups included: a <code>Backup</code> with
-unreachable snapshots never finishes deleting, so the prefix is emptied whole.</p>
+<p>Last resort after permanent password loss. This discards <strong>all Ceph Velero
+backups</strong>. Never run during a migration or with recoverable backups.</p>
 <ol>
 <li>
 <p>Confirm the Secret carries the value from OpenBao, not Velero's default.</p>
@@ -3050,12 +3054,13 @@ unreachable snapshots never finishes deleting, so the prefix is emptied whole.</
 </span></code></pre></div>
 </li>
 <li>
-<p>Delete the repository objects.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>delete<span class="w"> </span>backuprepositories.velero.io<span class="w"> </span>--all
+<p>Review locations. Repeat the deletion for each confirmed Ceph repository.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>backuprepositories.velero.io
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>delete<span class="w"> </span>backuprepositories.velero.io<span class="w"> </span>&lt;namespace&gt;-default-kopia
 </span></code></pre></div>
 </li>
 <li>
-<p>Empty Velero's prefix with its own keys, from a machine that reaches the infra Gateway.</p>
+<p>Empty the Ceph prefix with its own keys through the infra Gateway.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">AWS_ACCESS_KEY_ID</span><span class="o">=</span><span class="k">$(</span>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>secret<span class="w"> </span>rook-ceph-object-user-object-store-backup.velero<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.data.AccessKey}'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>base64<span class="w"> </span>-d<span class="k">)</span>
 </span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">AWS_SECRET_ACCESS_KEY</span><span class="o">=</span><span class="k">$(</span>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>secret<span class="w"> </span>rook-ceph-object-user-object-store-backup.velero<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.data.SecretKey}'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>base64<span class="w"> </span>-d<span class="k">)</span>
 </span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="nb">export</span><span class="w"> </span><span class="nv">AWS_CONFIG_FILE</span><span class="o">=</span><span class="k">$(</span>mktemp<span class="k">)</span><span class="w">    </span><span class="c1"># path-style addressing, without touching ~/.aws</span>
@@ -3069,8 +3074,8 @@ unreachable snapshots never finishes deleting, so the prefix is emptied whole.</
 </span></code></pre></div>
 </li>
 <li>
-<p>Take a backup now and confirm it.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>velero<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>backup<span class="w"> </span>create<span class="w"> </span>--from-schedule<span class="w"> </span>velero-daily
+<p>Verify a new Ceph backup.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>velero<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>backup<span class="w"> </span>create<span class="w"> </span>--storage-location<span class="w"> </span>default<span class="w"> </span>--snapshot-move-data<span class="w"> </span>--include-namespaces<span class="w"> </span>my-app
 </span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>backups.velero.io<span class="w">               </span><span class="c1"># Completed</span>
 </span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>backuprepositories.velero.io<span class="w">    </span><span class="c1"># Ready</span>
 </span></code></pre></div>
