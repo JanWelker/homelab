@@ -1,0 +1,92 @@
+---
+- name: Upgrade one node with staged kubeadm while leaving the active sysext alone
+  hosts: k8s_nodes
+  gather_facts: false
+  vars:
+    first: "{{ groups['control_plane'][0] }}"
+    is_control_plane: "{{ inventory_hostname in groups['control_plane'] }}"
+    target_minor: "{{ kubernetes_version.split('.')[:2] | join('.') }}"
+    previous_minor: "{{ kubernetes_version.split('.')[0] ~ '.' ~ (kubernetes_version.split('.')[1] | int - 1) }}"
+    previous_release: "{{ '^' ~ (previous_minor | regex_escape) ~ '\\.[0-9]+$' }}"
+  tasks:
+    - name: Require one node per minor upgrade invocation
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+          - kubernetes_version is match('^v[1-9][0-9]*\.[1-9][0-9]*\.(0|[1-9][0-9]*)$')
+        fail_msg: "A minor upgrade requires LIMIT=<one node> and a pinned Kubernetes release."
+
+    - name: Check whether reprovision has completed
+      ansible.builtin.import_tasks: tasks/check_node_reconciliation.yaml
+      vars:
+        check_minor_upgrade_pending: false
+
+    - name: Check the current API servers
+      ansible.builtin.import_tasks: tasks/check_api_servers.yaml
+
+    - name: Check for unfinished kubeadm upgrades on peers
+      ansible.builtin.raw: |
+        sudo /bin/sh -ec 'for pending in /opt/homelab-kubernetes/*/upgrade-pending; do
+          if test -e "$pending"; then echo "Finish the interrupted kubeadm upgrade: $pending" >&2; exit 1; fi;
+        done'
+      delegate_to: "{{ item }}"
+      loop: "{{ groups['control_plane'] | reject('equalto', inventory_hostname) | list }}"
+      changed_when: false
+
+    - name: Read the kubeadm configuration version stored by upgrade apply
+      ansible.builtin.raw: >-
+        sudo kubectl --kubeconfig /etc/kubernetes/admin.conf --server {{ ('https://' ~ hostvars[first].ansible_host ~ ':6443') | quote }}
+        --request-timeout=10s -n kube-system get configmap kubeadm-config
+        -o 'jsonpath={.data.ClusterConfiguration}' | sed -n 's/^kubernetesVersion: //p'
+      delegate_to: "{{ first }}"
+      register: stored
+      changed_when: false
+
+    - name: Check the active kubelet version
+      ansible.builtin.raw: /usr/bin/kubelet --version
+      register: active_kubelet
+      changed_when: false
+
+    - name: Require one minor step and first control plane before peers and workers
+      vars:
+        predecessors: "{{ groups['control_plane'].index(inventory_hostname) if is_control_plane else groups['control_plane'] | length }}"
+        kubelet_minor: "{{ (active_kubelet.stdout | trim).split(' ')[-1].split('.')[:2] | join('.') }}"
+      ansible.builtin.assert:
+        that:
+          - kubelet_minor in [previous_minor, target_minor]
+          - kubelet_minor != target_minor or api_versions | unique == [kubernetes_version]
+          - api_versions | reject('equalto', kubernetes_version) | reject('match', previous_release) | list | length == 0
+          - api_versions[:predecessors] | reject('equalto', kubernetes_version) | list | length == 0
+          - >-
+            stored.stdout | trim == kubernetes_version
+            or (inventory_hostname == first and stored.stdout | trim is match(previous_release))
+        fail_msg: >-
+          Cannot advance {{ inventory_hostname }} to {{ kubernetes_version }}:
+          stored={{ stored.stdout | trim }}, API servers={{ api_versions }},
+          {{ active_kubelet.stdout | trim }}. Complete the previous step before continuing.
+
+    - name: Run staged kubeadm and record completion for activation
+      vars:
+        options: >-
+          {% if inventory_hostname == first %}
+          apply {{ kubernetes_version | quote }} --yes --ignore-preflight-errors CoreDNSUnsupportedPlugins,CoreDNSMigration
+          {% else %}
+          node
+          {% endif %}
+          {% if is_control_plane %}
+          --skip-phases addon/kube-proxy,addon/coredns --patches /etc/kubernetes/patches
+          {% endif %}
+      ansible.builtin.raw: |
+        sudo /bin/bash -s -- upgrade {{ kubernetes_version | quote }} {{ kubernetes_sha256 | quote }} {{ options | trim }} <<'KUBERNETES_UPGRADE'
+        {{ lookup('file', '../files/kubernetes-minor.sh') }}
+        KUBERNETES_UPGRADE
+      register: upgraded
+      changed_when: "'already upgraded:' not in upgraded.stdout"
+
+    - name: Verify all API servers are healthy after kubeadm
+      ansible.builtin.import_tasks: tasks/check_api_servers.yaml
+
+    - name: Require the upgraded control plane to serve the pinned version
+      ansible.builtin.assert:
+        that: api_versions[groups['control_plane'].index(inventory_hostname)] == kubernetes_version
+      when: is_control_plane

@@ -1,0 +1,36 @@
+---
+- name: Check the Kubernetes control-plane membership against inventory
+  vars:
+    first: "{{ groups['control_plane'][0] }}"
+  ansible.builtin.raw: >-
+    sudo kubectl --kubeconfig /etc/kubernetes/admin.conf --server {{ ('https://' ~ hostvars[first].ansible_host ~ ':6443') | quote }}
+    --request-timeout=10s get nodes -l node-role.kubernetes.io/control-plane
+    -o 'jsonpath={range .items[*]}{.metadata.name}{"\n"}{end}'
+  delegate_to: "{{ first }}"
+  register: registered_control_planes
+  changed_when: false
+  run_once: true # noqa: run-once
+
+- name: Refuse unaccounted control-plane endpoints
+  ansible.builtin.assert:
+    that: registered_control_planes.stdout_lines | sort == groups['control_plane'] | sort
+    fail_msg: "Control-plane Node labels and inventory differ; cannot account for every API server."
+    quiet: true
+  run_once: true # noqa: run-once
+
+- name: Check every API server directly, including its etcd readiness
+  vars:
+    server: "{{ 'https://' ~ hostvars[item].ansible_host ~ ':6443' }}"
+    kubectl: "sudo kubectl --kubeconfig /etc/kubernetes/admin.conf --server {{ server | quote }} --request-timeout=10s"
+  ansible.builtin.raw: >-
+    {{ kubectl }} get --raw /readyz >/dev/null && {{ kubectl }} get --raw /version
+  delegate_to: "{{ item }}"
+  loop: "{{ groups['control_plane'] }}"
+  register: api_status
+  changed_when: false
+  run_once: true # noqa: run-once
+
+- name: Record direct API server versions in inventory order
+  ansible.builtin.set_fact:
+    api_versions: "{{ api_status.results | map(attribute='stdout') | map('from_json') | map(attribute='gitVersion') | list }}"
+  run_once: true # noqa: run-once

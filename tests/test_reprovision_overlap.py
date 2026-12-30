@@ -38,6 +38,7 @@ PATTERNS = overlap.keep_patterns(yaml.safe_load(KEEP.read_text())['reprovision_k
         ('/etc/ssh/ssh_host_ed25519_key', False),
         ('/etc/sysupdate.kubernetes.d/kubernetes.conf', False),
         ('/opt/extensions/kubernetes/kubernetes-v1.37.2-x86-64.raw', True),
+        ('/opt/homelab-kubernetes/v1.38.0/ready-to-activate', True),
         ('/etc/extensions/kubernetes.raw', True),
         ('/etc/extensions/docker-flatcar.raw', False),
         ('/opt/bootstrap-k8s.env', False),
@@ -92,17 +93,18 @@ def test_main_reports_a_collision(tmp_path, monkeypatch, capsys):
     assert '/var/log/x' in capsys.readouterr().out
 
 
-def test_minor_config_is_checked_without_the_sysext_entries(tmp_path, monkeypatch):
-    """The -minor config writes the sysext the normal keep list keeps."""
+def test_minor_activation_overwrites_only_the_symlink(tmp_path, monkeypatch):
     config = {
         'storage': {
-            'files': [{'path': '/opt/extensions/kubernetes/kubernetes-v1.38.0-x86-64.raw'}],
-            'links': [{'path': '/etc/extensions/kubernetes.raw'}],
+            'links': [{'path': '/etc/extensions/kubernetes.raw', 'overwrite': True}],
         }
     }
-    keep = yaml.safe_load(KEEP.read_text())
-    assert set(keep['reprovision_minor_drop']) <= set(keep['reprovision_keep_paths'])
-    for name, failed in (('odin-reprovision.json', 1), ('odin-reprovision-minor.json', 0)):
-        (tmp_path / name).write_text(json.dumps(config))
-        monkeypatch.setattr('sys.argv', ['reprovision-overlap.py', str(KEEP), str(tmp_path / name)])
-        assert overlap.main() == failed
+    ignition = tmp_path / 'odin-reprovision-minor.json'
+    ignition.write_text(json.dumps(config))
+    monkeypatch.setattr('sys.argv', ['reprovision-overlap.py', str(KEEP), str(ignition)])
+    assert overlap.main() == 0
+    config['storage']['files'] = [
+        {'path': '/opt/extensions/kubernetes/kubernetes-v1.38.0-x86-64.raw'}
+    ]
+    ignition.write_text(json.dumps(config))
+    assert overlap.main() == 1

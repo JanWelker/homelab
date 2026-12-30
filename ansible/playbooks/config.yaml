@@ -19,13 +19,13 @@
         suffix: "-reprovision"
         dir: reprovision
         reprovision: true
-      # Brings the next minor's sysext; see
+      # Activates an already staged sysext; see
       # docs/operations/upgrades.md#upgrading-a-minor-version-deliberately
       - template: butane_node_config
         suffix: "-reprovision-minor"
         dir: reprovision
         reprovision: true
-        minor: true
+        activate_minor: true
   tasks:
     - name: Select the discovery flag before rendering any join credentials
       ansible.builtin.command:
