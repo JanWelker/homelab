@@ -45,7 +45,9 @@ if "does not match loaded type" in text:
     print("waiting standby")
     sys.exit()
 try:
-    status = json.loads(text[text.index("{"):])
+    # `bao status` exits 2 when sealed, and kubectl then adds a line after the
+    # JSON, so decode the first document and ignore what follows.
+    status, _ = json.JSONDecoder().raw_decode(text[text.index("{"):])
 except ValueError:
     print("down -")
     sys.exit()
