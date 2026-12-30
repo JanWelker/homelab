@@ -343,16 +343,19 @@ class NarratingContext(TftpContextServer):
 
     def start(self, buffer):
         """Handle the request as tftpy would, then say which node asked for what."""
-        started = False
-        try:
-            with ending_session_on_socket_error(self.host):
-                super().start(buffer)
-                started = True
-        finally:
-            # A missing file raises, and that request is the one worth naming.
-            if self.file_to_transfer:
-                requested = self.fileobj.name if started else self.file_to_transfer
-                announce_tftp(self.host, requested, started=started)
+        # tftpy can send the whole menu before start() returns. Keep the first
+        # reply and its registration atomic with respect to the image request.
+        with menu_lock:
+            started = False
+            try:
+                with ending_session_on_socket_error(self.host):
+                    super().start(buffer)
+                    started = True
+            finally:
+                # A missing file raises, and that request is the one worth naming.
+                if self.file_to_transfer:
+                    requested = self.fileobj.name if started else self.file_to_transfer
+                    announce_tftp(self.host, requested, started=started)
 
     def cycle(self):
         """Answer the next packet of the transfer, as tftpy would."""
@@ -375,7 +378,7 @@ def ending_session_on_socket_error(ip):
 
 
 def announce_tftp(ip, requested, *, started=True):
-    """Narrate TFTP and record the exact MAC menu used by this client."""
+    """Narrate TFTP and record the client's exact MAC menu under the caller's menu_lock."""
     name = os.path.basename(requested)
     directory = os.path.dirname(requested)
     if os.path.basename(directory) != MENU_SUBDIR:
@@ -383,39 +386,35 @@ def announce_tftp(ip, requested, *, started=True):
         return
     if not MENU_NAME.fullmatch(name):
         return
-    with menu_lock:
-        menus_by_ip.pop(ip, None)
-        menus = (
-            pxe_menus()
-            if started and os.path.abspath(directory) == os.path.abspath(PXE_DIR)
-            else {}
+    menus_by_ip.pop(ip, None)
+    menus = (
+        pxe_menus() if started and os.path.abspath(directory) == os.path.abspath(PXE_DIR) else {}
+    )
+    menu = menus.get(name)
+    if menu is None:
+        # A case-insensitive filesystem can serve an RRQ whose spelling differs.
+        matches = [key for key in menus if key.lower() == name.lower()]
+        if len(matches) == 1:
+            name = matches[0]
+            menu = menus[name]
+    if menu is None:
+        say(
+            ip,
+            'asked for %s -- no generated menu has that MAC, check mac_address in inventory.yaml',
+            name,
+            level=logging.WARNING,
         )
-        menu = menus.get(name)
-        if menu is None:
-            # A case-insensitive filesystem can serve an RRQ whose spelling differs.
-            matches = [key for key in menus if key.lower() == name.lower()]
-            if len(matches) == 1:
-                name = matches[0]
-                menu = menus[name]
-        if menu is None:
-            say(
-                ip,
-                'asked for %s -- no generated menu has that MAC, '
-                'check mac_address in inventory.yaml',
-                name,
-                level=logging.WARNING,
-            )
-            return
-        host, path = menu
-        hosts_by_ip[ip] = host
-        if [node for node, address in NODE_ADDRESSES.items() if address == ip] == [host.lower()]:
-            menus_by_ip[ip] = (name, host)
-        else:
-            say(ip, 'cannot match %s to a unique inventory address', name, level=logging.WARNING)
-        if pxe_default(path) == 'install':
-            say(ip, 'collecting its boot menu -- armed, so it will install', tint='warn')
-        else:
-            say(ip, 'collecting its boot menu -- booting from its local disk')
+        return
+    host, path = menu
+    hosts_by_ip[ip] = host
+    if [node for node, address in NODE_ADDRESSES.items() if address == ip] == [host.lower()]:
+        menus_by_ip[ip] = (name, host)
+    else:
+        say(ip, 'cannot match %s to a unique inventory address', name, level=logging.WARNING)
+    if pxe_default(path) == 'install':
+        say(ip, 'collecting its boot menu -- armed, so it will install', tint='warn')
+    else:
+        say(ip, 'collecting its boot menu -- booting from its local disk')
 
 
 def describe(name, path):
@@ -491,7 +490,10 @@ class BootHandler(SimpleHTTPRequestHandler):
         served = self.translate_path(self.path)
         name = '/' if os.path.isdir(served) else os.path.basename(served)
         ip = self.client_address[0]
-        menu = menus_by_ip.get(ip) if name == OS_IMAGE else None
+        menu = None
+        if name == OS_IMAGE:
+            with menu_lock:
+                menu = menus_by_ip.get(ip)
         named = IGNITION_NAME.match(name)
         allowed = may_fetch(name, ip)
         if named and allowed:

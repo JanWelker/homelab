@@ -646,6 +646,65 @@ def test_replacement_reboots_from_its_own_menu(checkout, tftp, web, monkeypatch,
     assert serve.pxe_default(pxe / THOR_MENU) == 'install'
 
 
+def test_image_request_during_first_tftp_reply(checkout, tftp, web, monkeypatch):
+    """A one-packet menu can reach the client before tftpy returns to our server."""
+    pxe = checkout / 'output' / 'tftp' / 'pxelinux.cfg'
+    (pxe / ODIN_MENU).write_bytes(
+        b'DEFAULT install\nAPPEND ignition.config.url=http://10.0.0.5:8000/ignition-odin-install.json\n'
+    )
+    (checkout / 'output' / 'http' / serve.OS_IMAGE).write_bytes(b'test image')
+    start = serve.TftpContextServer.start
+    image_waiting = threading.Event()
+
+    def pause_after_reply(context, buffer):
+        start(context, buffer)
+        assert image_waiting.wait(5)
+
+    monkeypatch.setattr(serve.TftpContextServer, 'start', pause_after_reply)
+    client = tftpy.TftpClient('127.0.0.1', tftp.listenport)
+    client.download(f'pxelinux.cfg/{ODIN_MENU}', str(checkout / 'fetched'), timeout=2, retries=0)
+
+    # Let TFTP finish as soon as HTTP tries to take the menu lock. Without
+    # a locked lookup, this happens only after HTTP has already missed the menu.
+    lock = serve.menu_lock
+
+    class ImageLock:
+        def __enter__(self):
+            image_waiting.set()
+            lock.acquire()
+
+        def __exit__(self, *_):
+            lock.release()
+
+    monkeypatch.setattr(serve, 'menu_lock', ImageLock())
+    assert fetch(web, f'/{serve.OS_IMAGE}') == (200, b'test image')
+    assert serve.pxe_default(pxe / ODIN_MENU) == 'localboot'
+
+
+def test_menu_change_during_transfer_leaves_both_armed(checkout, tftp, web, monkeypatch, caplog):
+    """The same IP can fetch another menu while the image is in flight."""
+    pxe = checkout / 'output' / 'tftp' / 'pxelinux.cfg'
+    (pxe / OLD_ODIN_MENU).write_text(MENU.format(default='install', host='odin'))
+    serve.announce_tftp('127.0.0.1', str(pxe / OLD_ODIN_MENU))
+    assert serve.menus_by_ip['127.0.0.1'] == (OLD_ODIN_MENU, 'odin')
+    (checkout / 'output' / 'http' / serve.OS_IMAGE).write_bytes(b'test image')
+    copy = serve.BootHandler.copyfile
+
+    def copy_after_new_request(handler, source, destination):
+        client = tftpy.TftpClient('127.0.0.1', tftp.listenport)
+        client.download(
+            f'pxelinux.cfg/{ODIN_MENU}', str(checkout / 'fetched'), timeout=2, retries=0
+        )
+        copy(handler, source, destination)
+
+    monkeypatch.setattr(serve.BootHandler, 'copyfile', copy_after_new_request)
+    assert fetch(web, f'/{serve.OS_IMAGE}') == (200, b'test image')
+    assert serve.menus_by_ip['127.0.0.1'] == (ODIN_MENU, 'odin')
+    assert 'without an unambiguous PXE menu' in caplog.text
+    assert serve.pxe_default(pxe / OLD_ODIN_MENU) == 'install'
+    assert serve.pxe_default(pxe / ODIN_MENU) == 'install'
+
+
 @pytest.mark.parametrize('ambiguous', [False, True])
 def test_image_without_a_matching_menu_leaves_armed_nodes_alone(checkout, web, caplog, ambiguous):
     pxe = checkout / 'output' / 'tftp' / 'pxelinux.cfg'
