@@ -66,11 +66,12 @@ workers than chunks.
 ### Off-cluster reader
 
 `offsite-reader` owns `offsite` even with [Cloud Sync](../operations/backups.md#off-cluster-copy)
-disabled. Revoking its sole key jeopardises policy updates.
+disabled. Keep its generated key. Rook can publish empty credentials with
+`spec.keys`; changing the user alone leaves the claim's Secret stale.
 
 | Setting | Why |
 | --- | --- |
-| `CephObjectStoreUser` in `rook-ceph/offsite-reader.yaml` | After rotation verify `rook-ceph-object-user-object-store-offsite-reader` and the claim's Secret agree, the old key fails, and a policy update succeeds |
+| `CephObjectStoreUser` in `rook-ceph/offsite-reader.yaml` | Rehearse rotation in isolation. Require matching nonempty user and claim Secrets, old-key rejection and a successful policy change. An unchanged `offsite-policy` run skips S3 |
 | `bucketOwner: offsite-reader` on `backup/offsite-bucket` | TrueNAS lists buckets owned by its S3 user. Keep the owner and claim together |
 | Full `opMask` | Rook creates an owned bucket and sets its policy with the owner's own keys |
 | `obcAllowAdditionalConfigFields` in `rook-ceph-operator/kustomization.yaml` | Rook ignores `bucketPolicy` and `bucketOwner` unless listed. `bucketOwner` hands a claim the keys of the user it names, so the `obc-bucket-owner` [admission policy](security-policies.md#admission-policies) allows it on that one claim only |
