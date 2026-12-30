@@ -2936,15 +2936,15 @@ See <a href="../../operations/backups/">coverage and restores</a>.</p>
 </tr>
 <tr>
 <td><code>defaultSnapshotMoveData</code>, <code>deployNodeAgent</code>, <code>uploaderType: kopia</code></td>
-<td>A CSI snapshot lives in the same cluster; the data mover streams it into the bucket and deletes it</td>
+<td>The mover streams each local CSI snapshot to S3, then deletes it</td>
 </tr>
 <tr>
 <td><code>volumeSnapshotLocation: []</code></td>
-<td>The chart's placeholder renders a <code>VolumeSnapshotLocation</code> the CRD rejects, failing every sync; Helm replaces lists, so the empty list removes it</td>
+<td>Replaces the chart's invalid placeholder, which otherwise fails every sync</td>
 </tr>
 <tr>
 <td><code>VolumeSnapshotClass</code> in <code>payload/platform/backup/volumesnapshotclass.yaml</code></td>
-<td>The <code>velero.io/csi-volumesnapshot-class</code> label is how Velero finds the class; without it volumes are skipped silently. <code>deletionPolicy: Delete</code>, because the durable copy is the data mover's. A <code>PartiallyFailed</code> backup with no volume data means the label is missing</td>
+<td>Check <code>velero.io/csi-volumesnapshot-class</code> for skipped volumes. <code>deletionPolicy: Delete</code> discards temporary snapshots after transfer</td>
 </tr>
 <tr>
 <td><code>snapshot-controller</code> Application</td>
@@ -3037,6 +3037,10 @@ unreachable; see <a href="#re-initialising-the-repositories">Re-initialising the
 </span></code></pre></div>
 <h2 id="pitfalls">Pitfalls<a class="headerlink" href="#pitfalls" title="Permanent link">&para;</a></h2>
 <div class="admonition warning">
+<p class="admonition-title">Failed Kopia maintenance Jobs during a NAS outage</p>
+<p>Maintenance retries between backups. Once <code>nas</code> is <code>Available</code>, require a successful Job after each repository's last failure. Compare <code>velero_repo_maintenance_failure_total</code> and <code>velero_repo_maintenance_success_total</code> by <code>repository_name</code>. Preserve repositories and credentials.</p>
+</div>
+<div class="admonition warning">
 <p class="admonition-title"><code>multiple DataUpload result cms found</code></p>
 <p>Exclude <code>backup</code>: Velero adds current transfers automatically, but collecting older ones makes restores ambiguous even with a PVC selector. Use a clean backup. Preserve affected archives and repositories.</p>
 </div>
@@ -3054,7 +3058,7 @@ unreachable; see <a href="#re-initialising-the-repositories">Re-initialising the
 </div>
 <div class="admonition warning">
 <p class="admonition-title">Every <code>BackupRepository</code> without a phase, <code>failed to wait BackupRepository</code></p>
-<p>The repository controller waits for each maintenance job to finish, one at a time. A job whose pod cannot start, typically <code>CreateContainerConfigError</code> after the credentials Secret was renamed, blocks every other repository behind it; <code>KubeContainerWaiting</code> fires on the job's pod. Delete it, then restart <code>deploy/velero</code>.</p>
+<p>Maintenance runs serially. A pod stuck in <code>CreateContainerConfigError</code> after a Secret rename blocks later Jobs and triggers <code>KubeContainerWaiting</code>. Fix the reference, delete the stuck Job, then restart <code>deploy/velero</code>.</p>
 </div>
 <h2 id="recovery">Recovery<a class="headerlink" href="#recovery" title="Permanent link">&para;</a></h2>
 <h3 id="re-initialising-the-repositories">Re-initialising the repositories<a class="headerlink" href="#re-initialising-the-repositories" title="Permanent link">&para;</a></h3>

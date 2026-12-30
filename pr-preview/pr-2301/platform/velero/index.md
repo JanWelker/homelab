@@ -23,9 +23,9 @@ In `application.yaml`'s `valuesObject` unless a file is named:
 | `default` location | [Ceph](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#backup-writers>) supplies environment credentials. Keep it writable for restores, expiry and rollback |
 | `nas` location | Both schedules and the server default target it. An explicit `profile` makes the plugin and Kopia prefer ESO's `nas-velero` file over the Ceph environment |
 | `velero-server` ServiceAccount | Restricts NAS egress to the server, agents, movers and maintenance Jobs |
-| `defaultSnapshotMoveData`, `deployNodeAgent`, `uploaderType: kopia` | A CSI snapshot lives in the same cluster; the data mover streams it into the bucket and deletes it |
-| `volumeSnapshotLocation: []` | The chart's placeholder renders a `VolumeSnapshotLocation` the CRD rejects, failing every sync; Helm replaces lists, so the empty list removes it |
-| `VolumeSnapshotClass` in `payload/platform/backup/volumesnapshotclass.yaml` | The `velero.io/csi-volumesnapshot-class` label is how Velero finds the class; without it volumes are skipped silently. `deletionPolicy: Delete`, because the durable copy is the data mover's. A `PartiallyFailed` backup with no volume data means the label is missing |
+| `defaultSnapshotMoveData`, `deployNodeAgent`, `uploaderType: kopia` | The mover streams each local CSI snapshot to S3, then deletes it |
+| `volumeSnapshotLocation: []` | Replaces the chart's invalid placeholder, which otherwise fails every sync |
+| `VolumeSnapshotClass` in `payload/platform/backup/volumesnapshotclass.yaml` | Check `velero.io/csi-volumesnapshot-class` for skipped volumes. `deletionPolicy: Delete` discards temporary snapshots after transfer |
 | `snapshot-controller` Application | Installs [external-snapshotter](<https://github.com/kubernetes-csi/external-snapshotter>) and its CRDs. Patches harden it, match the image to the tag and restart a leader unable to renew its lease. [Renovate](<https://homelab.wlkr.ch/development/maintenance/index.md#automerge-policy>) moves both pins together; `pdb.yaml` protects drains |
 | `rbac.clusterAdministrator` at the chart default | A restore re-creates arbitrary kinds, RBAC included, and the API server refuses a binding granting rights the caller lacks |
 | `schedules.daily` | [Scope](<https://homelab.wlkr.ch/operations/backups/index.md#velero>). Match `ttl` to [CloudNativePG](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#backups>)'s retention |
@@ -77,6 +77,12 @@ kubectl -n backup get externalsecret velero-repo-credentials nas-velero   # Secr
 
 > [!WARNING]
 >
+> **Failed Kopia maintenance Jobs during a NAS outage**
+>
+> Maintenance retries between backups. Once `nas` is `Available`, require a successful Job after each repository's last failure. Compare `velero_repo_maintenance_failure_total` and `velero_repo_maintenance_success_total` by `repository_name`. Preserve repositories and credentials.
+
+> [!WARNING]
+>
 > **`multiple DataUpload result cms found`**
 >
 > Exclude `backup`: Velero adds current transfers automatically, but collecting older ones makes restores ambiguous even with a PVC selector. Use a clean backup. Preserve affected archives and repositories.
@@ -103,7 +109,7 @@ kubectl -n backup get externalsecret velero-repo-credentials nas-velero   # Secr
 >
 > **Every `BackupRepository` without a phase, `failed to wait BackupRepository`**
 >
-> The repository controller waits for each maintenance job to finish, one at a time. A job whose pod cannot start, typically `CreateContainerConfigError` after the credentials Secret was renamed, blocks every other repository behind it; `KubeContainerWaiting` fires on the job's pod. Delete it, then restart `deploy/velero`.
+> Maintenance runs serially. A pod stuck in `CreateContainerConfigError` after a Secret rename blocks later Jobs and triggers `KubeContainerWaiting`. Fix the reference, delete the stuck Job, then restart `deploy/velero`.
 
 ## Recovery
 
