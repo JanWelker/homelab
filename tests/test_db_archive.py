@@ -19,7 +19,7 @@ OWNER = f'{NAME}-fixture'
 
 
 def test_database_job_has_only_the_claim_keys_and_a_separate_network_identity():
-    job = CHECK['probe']('authentik', 'eu-central-1', ['loki', 'offsite'])
+    job = CHECK['probe']('authentik', 'eu-central-1', OWNER, ['loki', 'offsite'])
     assert job['metadata']['namespace'] == 'authentik'
     assert job['metadata']['labels'] == {EXCLUDE: 'true'}
     spec = job['spec']
@@ -49,6 +49,7 @@ def test_database_job_has_only_the_claim_keys_and_a_separate_network_identity():
     ]
     assert env['BUCKET'] == 'authentik-db' and env['OTHERS'] == 'loki offsite'
     assert env['REQUIRE_EMPTY'] == 'true'
+    assert env['EXPECTED_OWNER'] == OWNER
     assert env['S3_ENDPOINT'] == 'https://s3.infra.k8s.wlkr.ch'
     assert env['AWS_EC2_METADATA_DISABLED'] == 'true'
     assert env['AWS_REQUEST_CHECKSUM_CALCULATION'] == 'when_required'
@@ -57,13 +58,21 @@ def test_database_job_has_only_the_claim_keys_and_a_separate_network_identity():
 
 @pytest.fixture
 def resources():
-    claim, _, store, _ = yaml.safe_load_all(
-        (ROOT / 'payload/platform/authentik/backup.yaml').read_text()
-    )
+    path = ROOT / 'payload/platform/authentik'
+    docs = list(yaml.safe_load_all((path / 'backup.yaml').read_text()))
+    claim = next(d for d in docs if d['kind'] == 'ObjectBucketClaim')
+    store = next(d for d in docs if d['kind'] == 'ObjectStore')
     claim['metadata']['uid'] = 'fixture'
     claim['spec']['objectBucketName'] = NAME
     claim['status'] = {'phase': 'Bound'}
-    store['spec']['configuration']['destinationPath'] = 's3://offsite/authentik.db/'
+    legacy = 'rook-ceph-object-user-object-store-authentik.db'
+    store['spec']['configuration'].update(
+        destinationPath='s3://offsite/authentik.db/',
+        s3Credentials={
+            'accessKeyId': {'name': legacy, 'key': 'AccessKey'},
+            'secretAccessKey': {'name': legacy, 'key': 'SecretKey'},
+        },
+    )
     return {
         'objectbucketclaims.objectbucket.io': claim,
         'objectbuckets.objectbucket.io': {
@@ -80,6 +89,7 @@ def resources():
             'data': {'BUCKET_NAME': 'authentik-db'},
         },
         'objectstores.barmancloud.cnpg.io': store,
+        'clusters.postgresql.cnpg.io': yaml.safe_load((path / 'database.yaml').read_text()),
         'storageclass': {'parameters': {'region': 'eu-central-1'}},
     }
 
@@ -110,6 +120,17 @@ def inventory_response(cmd, failure):
     return json.dumps({'bucket': 'authentik-db', 'owner': 'wrong' if failure == 'rgw' else OWNER})
 
 
+def job_response(failure):
+    uid = 'different' if failure == 'replacement' else 'job-uid'
+    outcome = 'Failed' if failure == 'job' else 'Complete'
+    return json.dumps(
+        {
+            'metadata': {'uid': uid},
+            'status': {'succeeded': 1, 'conditions': [{'type': outcome, 'status': 'True'}]},
+        }
+    )
+
+
 @pytest.mark.parametrize(
     'failure',
     [
@@ -126,8 +147,11 @@ def inventory_response(cmd, failure):
         'rgw',
         'endpoint',
         'active',
+        'writer',
+        'selector',
         'cluster',
         'job',
+        'replacement',
         'changed',
     ],
 )
@@ -150,6 +174,10 @@ def test_operator_checks(resources, failure, capsys):
             config['endpointURL'] = 'https://other.example'
         case 'active':
             config['destinationPath'] = 's3://authentik-db/'
+        case 'selector':
+            config['s3Credentials']['accessKeyId']['name'] = 'db-archive'
+        case 'writer':
+            resources['clusters.postgresql.cnpg.io']['spec']['plugins'] = []
     jobs = []
 
     def kubectl(*cmd, body=None):
@@ -161,14 +189,14 @@ def test_operator_checks(resources, failure, capsys):
         if cmd[0] == 'exec':
             return inventory_response(cmd, failure)
         if cmd[0] == 'create':
-            assert cmd[1:] == ('-f', '-', '-o', 'name')
+            assert cmd[1:] == ('-f', '-', '-o', 'jsonpath={.metadata.name}{" "}{.metadata.uid}')
             jobs.append(body)
-            return 'job.batch/db-archive-check-test'
+            return 'db-archive-check-test job-uid'
         assert cmd[0] == 'get'
-        if cmd[1] == 'clusters.postgresql.cnpg.io':
+        if cmd[1:3] == ('clusters.postgresql.cnpg.io', 'db-archive-check'):
             return 'db-archive-check' if failure == 'cluster' else ''
-        if cmd[1] == 'job.batch/db-archive-check-test':
-            return json.dumps({'status': {'failed' if failure == 'job' else 'succeeded': 1}})
+        if cmd[1:3] == ('job.batch', 'db-archive-check-test'):
+            return job_response(failure)
         return json.dumps(resources[cmd[1]])
 
     if failure in {'', 'read-only'}:
@@ -176,12 +204,27 @@ def test_operator_checks(resources, failure, capsys):
     else:
         with pytest.raises(SystemExit, match='STOP'):
             CHECK['check'](kubectl, 'authentik', True)
-    assert len(jobs) == int(failure in {'', 'job', 'changed'})
+    assert len(jobs) == int(failure in {'', 'job', 'changed', 'replacement'})
     if jobs:
-        assert jobs[0] == CHECK['probe']('authentik', 'eu-central-1', ['loki', 'offsite', 'x-db'])
+        others = ['loki', 'offsite', 'x-db']
+        assert jobs[0] == CHECK['probe']('authentik', 'eu-central-1', OWNER, others)
     output = capsys.readouterr().out
     assert ('cleanup OK' in output) == (not failure)
     assert 'fixture' not in output
+
+
+def test_wait_for_terminal_job_condition(monkeypatch):
+    responses = iter(
+        [
+            '',
+            'db-archive-check-test job-uid',
+            '{"metadata":{"uid":"job-uid"},"status":{"succeeded":1}}',
+            job_response(''),
+        ]
+    )
+    monkeypatch.setattr('time.sleep', lambda _: None)
+    CHECK['run_probe'](lambda *a, **kw: next(responses), 'authentik', 'eu-central-1', OWNER, [])
+    assert next(responses, None) is None
 
 
 def test_wrong_context_stops_before_lookup(monkeypatch):

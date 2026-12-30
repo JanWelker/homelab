@@ -31,7 +31,7 @@ def endpoint():
     return f'https://{host}'
 
 
-def probe(namespace, region, others):
+def probe(namespace, region, owner, others):
     template = uploader_template('openbao-snapshot')
     job = probe_job(template, namespace, CHECK, f'{namespace}-db', others)
     job['metadata']['labels'] = {EXCLUDE: 'true'}
@@ -47,6 +47,7 @@ def probe(namespace, region, others):
             # RGW rejects the SDK's optional streaming checksum. The probe compares SHA-256.
             {'name': 'AWS_REQUEST_CHECKSUM_CALCULATION', 'value': 'when_required'},
             {'name': 'REQUIRE_EMPTY', 'value': 'true'},
+            {'name': 'EXPECTED_OWNER', 'value': owner},
         ]
     )
     for key in ('AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'):
@@ -91,10 +92,24 @@ def binding(get, namespace):
     )
     store = get('objectstores.barmancloud.cnpg.io', bucket, namespace=namespace)
     config = store['spec']['configuration']
+    legacy = f'rook-ceph-object-user-object-store-{namespace}.db'
+    creds = config.get('s3Credentials', {})
     require(
         config['destinationPath'] == f's3://offsite/{namespace}.db/'
-        and config['endpointURL'] == endpoint(),
-        'expected Barman to still use the original Ceph prefix and HTTPS gateway',
+        and config['endpointURL'] == endpoint()
+        and not creds.get('inheritFromIAMRole')
+        and creds.get('accessKeyId') == {'name': legacy, 'key': 'AccessKey'}
+        and creds.get('secretAccessKey') == {'name': legacy, 'key': 'SecretKey'},
+        'expected the original Ceph prefix, HTTPS gateway and legacy writer',
+    )
+    cluster = get('clusters.postgresql.cnpg.io', bucket, namespace=namespace)
+    writers = [p for p in cluster['spec'].get('plugins', []) if p.get('isWALArchiver')]
+    require(
+        len(writers) == 1
+        and writers[0]['name'] == 'barman-cloud.cloudnative-pg.io'
+        and writers[0].get('enabled', True)
+        and writers[0].get('parameters', {}).get('barmanObjectName') == bucket,
+        'check the active WAL archiver',
     )
     return uid, owner
 
@@ -133,7 +148,7 @@ def inventory(k, bucket, owner):
     )
 
 
-def run_probe(k, namespace, region, others):
+def run_probe(k, namespace, region, owner, others):
     require(
         not k(
             '-n',
@@ -147,18 +162,25 @@ def run_probe(k, namespace, region, others):
         ),
         'probe label overlaps a database',
     )
-    job = probe(namespace, region, others)
-    name = k('-n', namespace, 'create', '-f', '-', '-o', 'name', body=job)
+    job = probe(namespace, region, owner, others)
+    identity = 'jsonpath={.metadata.name}{" "}{.metadata.uid}'
+    name, uid = k('-n', namespace, 'create', '-f', '-', '-o', identity, body=job).split()
     print(
         f'{namespace}/{name}: testing empty bucket and {len(others)} cross-bucket denials',
         flush=True,
     )
     deadline = time.monotonic() + job['spec']['activeDeadlineSeconds'] + 30
     while time.monotonic() < deadline:
-        status = json.loads(k('-n', namespace, 'get', name, '-o', 'json')).get('status', {})
-        if status.get('succeeded') == 1:
+        current = json.loads(k('-n', namespace, 'get', 'job.batch', name, '-o', 'json'))
+        require(current['metadata']['uid'] == uid, 'probe Job was replaced')
+        status = current.get('status', {})
+        conditions = {c['type'] for c in status.get('conditions', []) if c['status'] == 'True'}
+        require(
+            not status.get('failed') and not conditions & {'Failed', 'FailureTarget'},
+            f'{name} failed; inspect the Job before retrying',
+        )
+        if 'Complete' in conditions and status.get('succeeded') == 1:
             return
-        require(not status.get('failed'), f'{name} failed; inspect the Job before retrying')
         time.sleep(3)
     raise SystemExit(f'STOP: {name} timed out')
 
@@ -174,10 +196,11 @@ def check(k, namespace, transfer):
     print(f'{namespace}: binding, RGW owner and Velero exclusion on read and dry-run update OK')
     if transfer:
         region = get('storageclass', 'ceph-bucket')['parameters']['region']
-        run_probe(k, namespace, region, others)
+        run_probe(k, namespace, region, owner, others)
         require(binding(get, namespace) == (uid, owner), 'binding changed during the test')
         require(check_secret(k, namespace, uid) == secret, 'Secret changed during the test')
-        print(f'{namespace}: empty bucket, isolation, multipart SHA-256 round trip and cleanup OK')
+        print(f'{namespace}: RGW identity, empty bucket and cross-bucket list denials OK')
+        print(f'{namespace}: multipart SHA-256 round trip and cleanup OK')
 
 
 def main():

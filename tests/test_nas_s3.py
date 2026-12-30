@@ -105,7 +105,21 @@ def test_nas_checks_use_only_the_expected_key_and_network(source):
 
 @pytest.mark.parametrize('empty', [False, True])
 @pytest.mark.parametrize(
-    'failure', ['', 'shared', 'network', 'corrupt', 'delete', 'in-use', 'multipart', 'list-error']
+    'failure',
+    [
+        '',
+        'shared',
+        'network',
+        'corrupt',
+        'delete',
+        'in-use',
+        'multipart',
+        'list-error',
+        'signer',
+        'versioning',
+        'generic-403',
+        'lost-response',
+    ],
 )
 def test_s3_check_fails_closed(tmp_path, failure, empty):
     # Stub only the AWS CLI. The probe still compares bytes and checks list results.
@@ -114,15 +128,23 @@ def test_s3_check_fails_closed(tmp_path, failure, empty):
         shift 2
         case "$1 $2" in
             "s3api head-bucket") return 0 ;;
+            "s3api list-buckets")
+                if [ "$failure" = signer ]; then echo other; else echo owner; fi ;;
+            "s3api get-bucket-versioning")
+                if [ "$failure" = versioning ]; then echo false; else echo true; fi ;;
             "s3api list-multipart-uploads")
                 if [ "$failure" = multipart ]; then echo 1; else echo 0; fi ;;
             "s3api list-objects-v2")
-                if [ "$4" = backup-openbao ]; then echo '(403)' >&2; return 1; fi
+                if [ "$4" = backup-openbao ]; then
+                    if [ "$failure" = generic-403 ]; then echo '(403)' >&2; return 1; fi
+                    echo '(AccessDenied) when calling the ListObjectsV2 operation' >&2; return 1
+                fi
                 if [ "$4" = backup-velero ]; then
                     case "$failure" in
                         shared) return 0 ;;
                         network) return 1 ;;
-                        *) echo '(AccessDenied)' >&2; return 1 ;;
+                        *) echo '(AccessDenied) when calling the ListObjectsV2 operation' >&2
+                           return 1 ;;
                     esac
                 fi
                 if [ "$6" = 1 ]; then
@@ -137,6 +159,7 @@ def test_s3_check_fails_closed(tmp_path, failure, empty):
                 else
                     touch wrote
                     cp "$3" object
+                    if [ "$failure" = lost-response ]; then return 1; fi
                 fi ;;
             "s3 rm")
                 [ "$3" = "s3://$BUCKET/preflight/$POD_UID" ] || exit 2
@@ -158,11 +181,19 @@ def test_s3_check_fails_closed(tmp_path, failure, empty):
             'BUCKET': 'backup-etcd',
             'OTHERS': 'backup-openbao backup-velero',
             'REQUIRE_EMPTY': 'true' if empty else 'false',
+            'EXPECTED_OWNER': 'owner',
             'failure': failure,
         },
         check=False,
     )
-    initial = failure in {'in-use', 'multipart', 'list-error'}
+    initial = failure in {
+        'in-use',
+        'multipart',
+        'list-error',
+        'signer',
+        'versioning',
+        'generic-403',
+    }
     assert (result.returncode == 0) == (not failure or (initial and not empty))
     if (empty and initial) or failure in {'shared', 'network'}:
         assert not (tmp_path / 'wrote').exists()

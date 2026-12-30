@@ -206,14 +206,14 @@ Recreating a claim changes its [generated RGW user](https://github.com/rook/rook
    and `--rgw-zone`. Require `loki`, `offsite` and no `<namespace>-db`. Reserve
    `obc-<namespace>-db-archive` (`ObjectBucket`) and `db-archive` (claim, ConfigMap
    and Secret). Rook replaces both generated objects.
-2. After binding, verify ownership and [Secret exclusion](security-policies.md#admission-policies),
-   including a dry-run update. Before switching Barman, test the empty bucket:
+2. Use a trusted deployment host: `kubectl` receives the Secret. Check ownership,
+   [exclusion](security-policies.md#admission-policies) and the empty bucket before switching Barman:
 
     ```bash
     uv run scripts/check-db-archive.py <namespace> --context <context> --probe
     ```
 
-3. Require denied cross-bucket listing, multipart readback and cleanup.
+3. Require the expected signer, denied cross-bucket listing, multipart readback and cleanup.
    Keep [existing writers](#backup-writers) through archive expiry.
 
 ### Quotas

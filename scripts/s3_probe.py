@@ -30,6 +30,17 @@ check_empty() {
 }
 
 s3 s3api head-bucket --bucket "$BUCKET" >/dev/null
+denial='[(](AccessDenied|403|Forbidden)[)]'
+if [ "${REQUIRE_EMPTY:-}" = true ]; then
+    owner=$(s3 s3api list-buckets --no-paginate --query Owner.ID --output text)
+    [ "$owner" = "${EXPECTED_OWNER:?missing expected owner}" ] || {
+        echo "Unexpected RGW signing identity" >&2; exit 1
+    }
+    unversioned=$(s3 s3api get-bucket-versioning --bucket "$BUCKET" \
+        --query 'Status == `null`' --output json)
+    [ "$unversioned" = true ] || { echo "Expected an unversioned bucket" >&2; exit 1; }
+    denial='[(]AccessDenied[)] when calling the ListObjectsV2 operation'
+fi
 check_empty
 for other in $OTHERS; do
     if s3 s3api list-objects-v2 --bucket "$other" --max-keys 1 --no-paginate \
@@ -37,7 +48,7 @@ for other in $OTHERS; do
         echo "Unexpected list access to $other" >&2
         exit 1
     fi
-    grep -Eq '[(](AccessDenied|403|Forbidden)[)]' /tmp/denial || {
+    grep -Eq "$denial" /tmp/denial || {
         echo "Could not confirm denial for $other" >&2
         exit 1
     }
@@ -47,8 +58,9 @@ key="preflight/$POD_UID"
 uri="s3://$BUCKET/$key"
 dd if=/dev/urandom of=/tmp/source bs=1048576 count=16
 expected=$(sha256sum </tmp/source)
-s3 s3 cp /tmp/source "$uri" --only-show-errors
+# A lost response can leave a committed object even when the CLI reports failure.
 trap 's3 s3 rm "$uri" --only-show-errors' EXIT
+s3 s3 cp /tmp/source "$uri" --only-show-errors
 s3 s3 cp "$uri" /tmp/result --only-show-errors
 actual=$(sha256sum </tmp/result)
 [ "$expected" = "$actual" ] || { echo "Download differs" >&2; exit 1; }
@@ -63,7 +75,7 @@ trap - EXIT
 after=$(count)
 [ "$after" = 0 ]
 check_empty
-echo "$BUCKET: multipart round trip, listing, deletion and isolation passed"
+echo "$BUCKET: multipart round trip, listing, deletion and cross-bucket list denials passed"
 """
 
 
