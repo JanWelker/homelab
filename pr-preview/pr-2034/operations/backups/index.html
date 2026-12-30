@@ -3303,7 +3303,7 @@ nightly. Chart values and why each is set are in
 <tbody>
 <tr>
 <td>Schedule</td>
-<td>The <code>schedules</code> block in <code>payload/platform/velero/application.yaml</code>: nightly, an hour after etcd so the two never contend for the object store, with a <code>ttl</code> long enough that a bad backup is noticed before the last good one expires</td>
+<td><code>schedules</code> in <code>payload/platform/velero/application.yaml</code> sets nightly backups and their <code>ttl</code></td>
 </tr>
 <tr>
 <td>Scope</td>
@@ -3533,10 +3533,11 @@ fails backups; applications keep running.</p>
 </span></code></pre></div>
 </li>
 <li>
-<p>Trigger both jobs and retrieve both objects independently. Check
-   <code>etcdutl snapshot status</code> and <code>SHA256SUMS</code> in the OpenBao archive.
-   Verify recovery from ZFS and seven nightly runs before moving another
-   writer. On failure, revert the writer change; retain Ceph users and snapshots.</p>
+<p>Trigger both jobs. Download the objects independently, match their SHA-256
+   against the upload logs and check <code>etcdutl snapshot status</code> and the OpenBao
+   archive's <code>SHA256SUMS</code>. Verify recovery from ZFS and seven nightly runs
+   before moving another writer. On failure, revert the writer change;
+   retain Ceph users and snapshots.</p>
 </li>
 </ol>
 <h3 id="checking-the-reader">Checking the reader<a class="headerlink" href="#checking-the-reader" title="Permanent link">&para;</a></h3>
