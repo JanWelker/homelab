@@ -415,6 +415,5 @@ free a node that is already cut off.
    entry in the GRUB menu, since `core` has no password, then run the inner
    command of step 2. Failing that, [rebuild the node](../operations/nodes.md#rebuilding-or-repartitioning-a-node).
 
-6. Then [unseal OpenBao](../operations/nodes.md#after-any-node-reboot-unseal-openbao)
-   and revert in Git: the policy first; the switch only if the firewall itself
+6. Then revert in Git: the policy first; the switch only if the firewall itself
    is the fault, since that revert rolls every agent again.

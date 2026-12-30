@@ -101,7 +101,7 @@ that apply wait for readiness. See [Rollout order](../platform/index.md#rollout-
 | --- | --- | --- |
 | A CRD (`ServiceMonitor`, `HTTPRoute`, `ExternalSecret`, a Rook or CNPG kind) | fails its sync and retries | the chart shipping the CRD has synced |
 | A `StorageClass` | is Progressing, its pods Pending | `rook-ceph-cluster` reports Ready |
-| A working `ClusterSecretStore` | is Degraded on every `ExternalSecret` | OpenBao is unsealed and holds the key |
+| A working `ClusterSecretStore` | is Degraded on every `ExternalSecret` | OpenBao is initialised and holds the key |
 | A Gateway to attach to | is Progressing on every `HTTPRoute` | `gateway-api` holds its certificates |
 
 Place resources with their dependencies. `ClusterSecretStore` lives in
@@ -111,11 +111,10 @@ dependencies take longer than the retry budget to appear.
 
 ### Bootstrap pauses at OpenBao
 
-A fresh cluster looks stuck at OpenBao by design. OpenBao's pods report Ready
-while sealed, but its `ClusterSecretStore`, and every `ExternalSecret`, stays
-Degraded until OpenBao is initialised, unsealed and has the Kubernetes auth
-role. `make bao-init`
-clears that, and `make bao-unseal` after every later restart;
+A fresh cluster looks stuck at OpenBao by design. Its first pod waits for the
+[seal key](../platform/openbao.md#seal-key), and its `ClusterSecretStore`, and
+every `ExternalSecret`, stays Degraded until OpenBao is initialised and has
+the Kubernetes auth role. `make bao-init` clears all of that;
 `certificates` then waits for `make bao-secrets` to write the Route53
 credentials, and the Gateways for the certificates. Nothing fails: every one of
 those resources applied cleanly and is waiting on status.

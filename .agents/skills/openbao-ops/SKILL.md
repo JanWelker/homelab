@@ -1,6 +1,6 @@
 ---
 name: openbao-ops
-description: Diagnose sealed or uninitialised OpenBao, unhealthy External Secrets stores, failed secret sync or certificate recovery. Use for changes to KV paths, ESO policies, generated secrets or the post-restart unseal procedure.
+description: Diagnose sealed or uninitialised OpenBao, unhealthy External Secrets stores, failed secret sync or certificate recovery. Use for changes to KV paths, ESO policies, generated secrets or the seal key.
 ---
 
 # OpenBao and External Secrets
@@ -18,8 +18,10 @@ kubectl get externalsecret -A
 kubectl get pushsecret -A
 ```
 
-1. Pod Ready does not imply unsealed. Ask the operator to run the per-replica
-   `bao status` loop in `docs/platform/openbao.md#health-check` if necessary.
+1. Pod Ready does not imply unsealed. A replica unseals itself within seconds
+   of starting; for one that stays sealed, or waits in `ContainerCreating`
+   for the `openbao-seal` Secret, match the symptom in
+   `docs/platform/openbao.md#a-sealed-replica`. Never read that Secret.
    Expect one active and the others standby. A single uninitialised replica
    may not have joined Raft; do not initialise a second cluster.
 2. Check **every** store's Ready condition. For failed consumers inspect
@@ -34,12 +36,13 @@ kubectl get pushsecret -A
 | When | Action |
 | --- | --- |
 | Fresh cluster | `make bao-init` per the bootstrap runbook |
-| Sealed after a restart or reboot | `make bao-unseal` with the key file, otherwise follow manual unsealing with the share holders |
+| Seal key Secret missing or wrong | Restore `openbao-seal.key` from the password manager, then `make bao-init` |
+| Storage still on the Shamir seal | `make bao-seal-migrate`, per the migration runbook |
 | Policy script or workload allowlist changed | `make bao-policies` after merge |
 | Externally supplied value | `make bao-secrets` at the prompts; check whether an existing path was skipped |
 
-Audit devices are configured in Git. `OnDelete` leaves new config pending
-until an operator restarts each pod and unseals it. State this in the PR and
+Audit devices and the seal stanza are configured in Git. `OnDelete` leaves
+new config pending until an operator restarts each pod. State this in the PR and
 resume verification after the operator confirms.
 
 ## Add a consumer

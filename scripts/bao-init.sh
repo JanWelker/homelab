@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# One-time OpenBao bootstrap: initialise, unseal, and configure everything the
-# cluster needs before an ExternalSecret can resolve.
+# One-time OpenBao bootstrap: create the seal key, initialise, and configure
+# everything the cluster needs before an ExternalSecret can resolve.
 #
 #   make bao-init
 #
-# Equivalent to docs/platform/openbao.md#bootstrap done by hand, which is four
-# commands, fifteen unseal prompts and a policy heredoc. It runs:
+# Equivalent to docs/platform/openbao.md#bootstrap done by hand. It runs:
 #
-#   1. bao operator init -key-shares=5 -key-threshold=3
-#   2. unseal all three replicas
+#   1. generate the static seal's key and create the Secret the pods mount;
+#      they cannot start without it, and unseal themselves with it from then on
+#   2. bao operator init -recovery-shares=5 -recovery-threshold=3
 #   3. enable the kv v2 engine at kv/
 #   4. enable the kubernetes auth method and point it at the TokenReview API
 #   5. write ESO's policies and roles (scripts/bao-policies.sh, which
@@ -16,11 +16,14 @@
 #   6. create the operator's userpass login, which the other scripts use, and
 #      revoke the root token
 #
-# Steps 3, 4 and 6 skip or rewrite what is already in place and step 5
-# overwrites, so this is safe to re-run against a half-finished bootstrap.
-# Step 1 is not re-runnable by design: an initialised cluster is left alone;
-# `make bao-rotate-root` does step 6 on a cluster initialised before it
-# existed. Step 5 must come before step 6: the operator cannot write policies.
+# Step 1 never overwrites: a key file that exists is used, which is how a
+# rebuild keeps the key its snapshots need, and a Secret that exists is only
+# compared. Steps 3, 4 and 6 skip or rewrite what is already in place and
+# step 5 overwrites, so this is safe to re-run against a half-finished
+# bootstrap. Step 2 is not re-runnable by design: an initialised cluster is
+# left alone; `make bao-rotate-root` does step 6 on a cluster initialised
+# before it existed. Step 5 must come before step 6: the operator cannot write
+# policies.
 set -euo pipefail
 
 NAMESPACE="${NAMESPACE:-openbao}"
@@ -28,6 +31,8 @@ POD="${POD:-openbao-0}"
 KEYFILE="${KEYFILE:-output/credentials/openbao-init.json}"
 KEY_SHARES="${KEY_SHARES:-5}"
 KEY_THRESHOLD="${KEY_THRESHOLD:-3}"
+# How long to wait for the pod to start, and for the replicas to unseal.
+TIMEOUT="${TIMEOUT:-300}"
 
 # shellcheck source=lib/bao.sh source-path=SCRIPTDIR
 . "$(dirname "${BASH_SOURCE[0]}")/lib/bao.sh"
@@ -37,12 +42,24 @@ kubectl -n "$NAMESPACE" get pod "$POD" >/dev/null 2>&1 || {
   exit 1
 }
 
-initialized="$(kubectl -n "$NAMESPACE" exec "$POD" -- bao status -format=json 2>/dev/null \
-  | uv run python -c 'import json,sys; print(json.load(sys.stdin).get("initialized",""))' 2>/dev/null || true)"
+echo "### Seal key"
+bao_ensure_seal_key
+
+# A pod created before the Secret sits in ContainerCreating until the kubelet
+# retries the mount, so wait for an answer rather than failing on the first.
+deadline=$((SECONDS + TIMEOUT))
+while :; do
+  initialized="$(bao_status_field "$POD" initialized)"
+  [ -n "$initialized" ] && break
+  [ "$SECONDS" -lt "$deadline" ] || {
+    echo "ERROR: ${POD} did not answer within ${TIMEOUT}s. kubectl -n ${NAMESPACE} describe pod ${POD}" >&2
+    exit 1
+  }
+  sleep 5
+done
 
 if [ "$initialized" = "True" ]; then
-  echo "${POD} is already initialised -- nothing to do here."
-  echo "To unseal it after a restart: make bao-unseal"
+  echo "${POD} is already initialised -- nothing else to do here."
   exit 0
 fi
 
@@ -51,7 +68,7 @@ chmod 0700 "$(dirname "$KEYFILE")"
 
 [ -e "$KEYFILE" ] && {
   echo "ERROR: ${KEYFILE} already exists but the cluster is not initialised." >&2
-  echo "       Those keys unseal nothing. Move them out of the way first." >&2
+  echo "       Those shares belong to another cluster. Move them out of the way first." >&2
   exit 1
 }
 
@@ -61,19 +78,19 @@ chmod 0700 "$(dirname "$KEYFILE")"
   exit 1
 }
 
-echo "### Initialising ${POD} (${KEY_SHARES} shares, threshold ${KEY_THRESHOLD})"
+echo
+echo "### Initialising ${POD} (${KEY_SHARES} recovery shares, threshold ${KEY_THRESHOLD})"
 
 umask 077
 bao operator init \
-  -key-shares="$KEY_SHARES" \
-  -key-threshold="$KEY_THRESHOLD" \
+  -recovery-shares="$KEY_SHARES" \
+  -recovery-threshold="$KEY_THRESHOLD" \
   -format=json > "$KEYFILE"
 chmod 0600 "$KEYFILE"
 
-echo "    keys and root token written to ${KEYFILE}"
-echo
-echo "### Unsealing"
-NAMESPACE="$NAMESPACE" KEYFILE="$KEYFILE" scripts/bao-unseal.sh
+echo "    recovery shares and root token written to ${KEYFILE}"
+echo "    waiting for every replica to join and unseal itself"
+bao_wait_unsealed
 
 # `bao login -` caches the token in the pod so the calls below do not carry it
 # in their arguments. Cleared again at the end.
@@ -133,16 +150,18 @@ Done. OpenBao is initialised, unsealed and ready to be populated:
 
   make bao-secrets
 
->>> ${KEYFILE} now holds the 5 unseal keys, in plaintext, on this machine
->>> (its root token is revoked and removed). They protect every other secret the cluster has, and
->>> nothing else can recover them. Copy them into a password manager now, and
->>> keep them somewhere that does not require this cluster to be running in
->>> order to read.
+>>> Copy three files into a password manager now, somewhere that does not
+>>> need this cluster to be running in order to read:
 >>>
->>> Deleting the file afterwards is the correct end state. \`make bao-unseal\`
->>> needs it, so unsealing goes back to being manual -- which is the trade the
->>> rest of this repository's security posture already makes.
+>>> ${SEAL_KEYFILE} is the seal key. It decrypts every secret
+>>> the cluster holds and every snapshot; without it both are lost, and no
+>>> share can replace it. The cluster keeps its own copy in the
+>>> ${SEAL_SECRET} Secret, so delete the file afterwards.
+>>>
+>>> ${KEYFILE} holds the ${KEY_SHARES} recovery shares (its root token
+>>> is revoked and removed). They authorise a new root token and unseal
+>>> nothing. Delete it afterwards too.
 >>>
 >>> ${OPERATOR_FILE} is the login make bao-secrets uses. It reads and
->>> writes every kv/ path; keep it with the keys, mode 0600.
+>>> writes every kv/ path; keep it here, mode 0600.
 EOF

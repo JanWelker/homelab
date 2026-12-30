@@ -8,7 +8,7 @@ description: "Where to look first when something is wrong, and how to roll back 
 
 | Symptom | First check |
 | --- | --- |
-| Secrets missing, certificates not renewing | OpenBao sealed: `bao status` on [every pod](../platform/openbao.md#health-check); if so, [unseal](../platform/openbao.md#unsealing-after-a-restart) |
+| Secrets missing, certificates not renewing | OpenBao sealed: `bao status` on [every pod](../platform/openbao.md#health-check); if so, [why](../platform/openbao.md#a-sealed-replica) |
 | An Application is Degraded, OutOfSync or stuck Progressing | `argocd app get <app>` ([login](../platform/argocd.md#cli-access)), or `kubectl -n argocd get application <app> -o yaml` with Authentik down; a failed sync [retries itself](../architecture/gitops.md#sync-policy), then needs `argocd app sync <app>` |
 | Cannot log in anywhere | [When Authentik is down](../platform/authentik.md#when-authentik-is-down) |
 | `kubectl` times out, API unreachable | `kubectl --server https://<control plane>:6443`, then [who holds the VIP](control-plane-vip.md#verifying) |

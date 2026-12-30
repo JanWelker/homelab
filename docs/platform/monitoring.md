@@ -57,7 +57,7 @@ Rules written here; the thresholds are in each file:
 | `ArgoCDApplicationUnhealthy`, `ArgoCDApplicationOutOfSync` | An Application stays Degraded, Missing or OutOfSync longer than the [retries](../architecture/gitops.md#sync-policy) run |
 | `ArgoCDApplicationSetReconciliationError` | The ApplicationSet controller reports a reconcile problem |
 | `ArgoCDExpectedApplicationMissing`, `ArgoCDExpectedInventoryStale` | A declared Application is missing, or inventory is stale or unreachable |
-| `ExternalSecretNotReady`, `PushSecretNotReady` | One is not Ready; after an OpenBao restart every one fires until it is unsealed |
+| `ExternalSecretNotReady`, `PushSecretNotReady` | One is not Ready; with OpenBao sealed every one fires |
 | `NodeRebootPending`, `NodeOsVersionDrift`, `NodeKubeletVersionDrift`, `ControlPlaneVersionLag` | A staged update waits for its reboot, or nodes or API server disagree on versions — see [OS updates](../operations/upgrades.md#os-updates) |
 | `PrometheusScrapeOutage` | Targets in several namespaces are down at once: Prometheus is cut off, or nodes are gone |
 | `KubeClientCertificateExpiringSoon` | The control-plane client certificates come due — see [Control-plane certificates](../operations/upgrades.md#control-plane-certificates) |

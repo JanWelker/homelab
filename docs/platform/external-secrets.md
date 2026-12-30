@@ -151,7 +151,7 @@ kubectl get clustersecretstore openbao -o jsonpath='{.status}' | jq
 
 | Cause | Fix |
 | --- | --- |
-| OpenBao is sealed | [Unseal it](openbao.md#unsealing-after-a-restart) |
+| OpenBao is sealed | [Sealed replica](openbao.md#a-sealed-replica) |
 | Kubernetes auth role missing | `make bao-policies` writes all three roles; it needs a [root token](openbao.md#generating-a-root-token) |
 | Wrong `serviceAccountRef` | `external-secrets-vault`, in `external-secrets` for `openbao` and without a namespace for `openbao-apps` |
 

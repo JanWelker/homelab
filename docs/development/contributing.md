@@ -70,8 +70,8 @@ another).
 | `install-argo` | The argo-cd chart, at the pinned version | [Quickstart](../quickstart.md#setup) |
 | `bootstrap-apps` | The AppProjects and the `argocd` Application; ArgoCD owns everything after | [Quickstart](../quickstart.md#setup) |
 | `storage-check` | Walks the Rook chain and binds a test PVC | [Is storage ready?](../platform/rook-ceph.md#is-storage-ready) |
-| `bao-init` | Initialises, unseals and configures OpenBao once | [OpenBao](../platform/openbao.md#bootstrap) |
-| `bao-unseal` | Unseals every sealed replica from the key file (`KEYFILE=<file>` picks another) | [OpenBao](../platform/openbao.md#unsealing-after-a-restart) |
+| `bao-init` | Creates the seal key, initialises and configures OpenBao once | [OpenBao](../platform/openbao.md#bootstrap) |
+| `bao-seal-migrate` | Moves a Shamir-sealed cluster to the static seal | [OpenBao](../platform/openbao.md#a-sealed-replica) |
 | `bao-policies` | Rewrites ESO's policies and Kubernetes auth roles | [OpenBao](../platform/openbao.md#kubernetes-auth) |
 | `bao-secrets` | Prompts for the typed secrets and writes them | [OpenBao](../platform/openbao.md#bootstrap) |
 | `bao-rotate-root` | Replaces a kept root token with the operator login | [OpenBao](../platform/openbao.md#operator-credential) |

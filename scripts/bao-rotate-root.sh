@@ -11,7 +11,7 @@
 # with the root token already revoked it only checks the operator login.
 #
 # When root is needed afterwards -- a policy, an auth method, a snapshot
-# restore -- generate a short-lived one with the unseal shares; see
+# restore -- generate a short-lived one with the recovery shares; see
 # docs/platform/openbao.md#generating-a-root-token.
 set -euo pipefail
 
@@ -54,6 +54,6 @@ cat <<EOF
 Done. make bao-secrets and make claude-session-pat log in as the operator now.
 
 >>> ${OPERATOR_FILE} reads and writes every kv/ path. Copy it to the
->>> password manager next to the unseal keys. ${KEYFILE} no longer holds
+>>> password manager next to the seal key. ${KEYFILE} no longer holds
 >>> the root token; delete it from any copy made earlier.
 EOF

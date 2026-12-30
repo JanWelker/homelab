@@ -39,22 +39,12 @@ installed to disk, so the node boots without the boot server and keeps
     budget is a CloudNativePG cluster with its budget still on — see
     [the contract](../platform/cloudnative-pg.md#the-contract).
 
-3. **Unseal OpenBao** if the node hosted a replica (below).
+3. If the node hosted an OpenBao replica, confirm it
+   [unsealed itself](../platform/openbao.md#a-sealed-replica).
 
-## After any node reboot: unseal OpenBao
-
-OpenBao comes back sealed, looks healthy while sealed, and nothing unseals
-it for you — see [OpenBao](../platform/openbao.md) for what that costs.
-
-```bash
-make bao-unseal                      # idempotent: unseals whatever is sealed
-for pod in openbao-0 openbao-1 openbao-2; do
-  kubectl -n openbao exec "$pod" -- bao status | grep Sealed   # false
-done
-```
-
-With `openbao-init.json` moved to a password manager, unseal
-[by hand](../platform/openbao.md#unsealing-after-a-restart).
+    ```bash
+    kubectl -n openbao get pods -L openbao-sealed    # false on every row
+    ```
 
 ## After a power loss
 
@@ -80,10 +70,10 @@ The nodes boot network-first, so the PXE menus decide every boot.
     kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph status
     ```
 
-4. [Unseal OpenBao](#after-any-node-reboot-unseal-openbao), every replica.
+4. Confirm every OpenBao replica [unsealed itself](../platform/openbao.md#a-sealed-replica).
 
     ```bash
-    make bao-unseal
+    kubectl -n openbao get pods -L openbao-sealed    # false on every row
     ```
 
 5. Wait for every Application to be `Synced` and `Healthy`; failed syncs
@@ -241,5 +231,3 @@ the space.
    OSD is new and backfills from the other two copies, and
    [`make storage-check`](../platform/rook-ceph.md#is-storage-ready) proves
    it took the disk.
-9. [Unseal OpenBao](#after-any-node-reboot-unseal-openbao) if a replica
-   moved.

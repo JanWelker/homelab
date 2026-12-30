@@ -1,8 +1,8 @@
-.PHONY: help setup artifacts download config ignition-check serve clean clean-artifacts kubeconfig check-context untaint taint fonts fonts-check mermaid mermaid-check bootstrap seed-priority-classes install-cilium install-argo bootstrap-apps storage-check reinstall reinstall-cancel reprovision node-drift reboot-all kube-upgrade kube-certs uptime os-release bao-init bao-unseal bao-policies bao-secrets bao-rotate-root claude-session-pat
+.PHONY: help setup artifacts download config ignition-check serve clean clean-artifacts kubeconfig check-context untaint taint fonts fonts-check mermaid mermaid-check bootstrap seed-priority-classes install-cilium install-argo bootstrap-apps storage-check reinstall reinstall-cancel reprovision node-drift reboot-all kube-upgrade kube-certs uptime os-release bao-init bao-seal-migrate bao-policies bao-secrets bao-rotate-root claude-session-pat
 
 # Every target that touches the cluster reads the kubeconfig make kubeconfig
 # wrote, so a bootstrap never lands in whatever ~/.kube/config points at.
-# Override per call: make KUBECONFIG=~/.kube/config bao-unseal
+# Override per call: make KUBECONFIG=~/.kube/config bao-secrets
 KUBECONFIG ?= $(CURDIR)/output/kubeconfig
 export KUBECONFIG
 
@@ -124,17 +124,18 @@ bootstrap-apps: check-context ## Apply the AppProjects and the argocd Applicatio
 	kubectl apply -f payload/argocd/application.yaml
 	@echo "AppProjects and the self-managing argocd Application created."
 	@echo "ArgoCD now syncs the platform ApplicationSet and everything under it."
-	@echo "Every ExternalSecret stays Degraded until make bao-init and make bao-unseal run."
+	@echo "Every ExternalSecret stays Degraded until make bao-init runs."
 
 storage-check: check-context ## Provision a test PVC on Ceph and clean it up
 	scripts/storage-check.sh
 
 ##@ OpenBao
-bao-init: check-context ## Initialise OpenBao and save the unseal keys
+bao-init: check-context ## Create the seal key, initialise OpenBao and save the recovery shares
 	scripts/bao-init.sh
 
-bao-unseal: check-context ## Unseal every OpenBao pod
-	scripts/bao-unseal.sh
+# Once, on a cluster initialised with the Shamir seal.
+bao-seal-migrate: check-context ## Move a Shamir-sealed OpenBao to the static seal
+	scripts/bao-seal-migrate.sh
 
 bao-policies: check-context ## Apply the OpenBao policies and auth roles
 	scripts/bao-policies.sh
@@ -230,7 +231,7 @@ reboot-all: ## Ask Kured to reboot nodes one at a time (LIMIT=)
 	  printf '%s\n' \
 	    '' \
 	    '  make reboot-all asks Kured to reboot EVERY node, one at a time. Each' \
-	    '  node that held an OpenBao pod waits for make bao-unseal before the next.' \
+	    '  waits until the alerts Kured watches are quiet after the one before.' \
 	    ''; \
 	  if [ ! -t 0 ]; then \
 	    echo "  not a terminal -- pass LIMIT=<node>, or re-run interactively to confirm"; \
@@ -269,9 +270,10 @@ clean: ## Delete everything under output/, credentials included
 	  '  make clean deletes everything under output/, including credentials that' \
 	  '  are generated once and never regenerated identically:' \
 	  '' \
-	  '    output/credentials/openbao-init.json  the 5 OpenBao unseal keys. Without' \
-	  '                                          these every secret the cluster' \
-	  '                                          holds is unrecoverable.' \
+	  '    output/credentials/openbao-seal.key   the OpenBao seal key. Without it' \
+	  '                                          every secret the cluster holds' \
+	  '                                          is unrecoverable.' \
+	  '    output/credentials/openbao-init.json  the OpenBao recovery shares.' \
 	  '    output/credentials/openbao-operator.json  the OpenBao operator login.' \
 	  '    output/credentials/encryption_key*    decrypts the Secrets in etcd.' \
 	  '    output/credentials/certificate_key    joins control-plane nodes.' \

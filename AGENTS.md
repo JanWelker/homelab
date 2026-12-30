@@ -48,8 +48,8 @@ same length or shorter (`wc -w docs/*.md docs/*/*.md`, dated logs excluded).
 
 - **Say each fact once, site-wide.** The sync policy, bootstrap convergence
   and version pins live in `docs/architecture/gitops.md`; the rollout order and the
-  2.5x-peak memory rule in `docs/platform/index.md`; the OpenBao unseal
-  consequences in `docs/platform/openbao.md`; the inventory variables in the
+  2.5x-peak memory rule in `docs/platform/index.md`; the OpenBao seal
+  key in `docs/platform/openbao.md`; the inventory variables in the
   Quickstart; the Renovate policy in `docs/development/maintenance.md`.
   Everywhere else is one clause and a link.
 - **One sentence of why per rule.** No history, postmortems, or "this page

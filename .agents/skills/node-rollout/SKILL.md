@@ -34,8 +34,8 @@ commands below are operator steps, run from the platform repository.
    `docs/platform/cloudnative-pg.md#the-contract`. Don't bypass the lock.
 4. Require Ready, schedulable, recovered pods and the same health checks
    before proceeding. After reprovision, require `current` in `make node-drift`.
-   Verify the actual change and have the operator unseal restarted OpenBao
-   replicas (`openbao-ops`). On failure, stop the rollout and follow the
+   Verify the actual change and that restarted OpenBao replicas unsealed
+   themselves (`openbao-ops`). On failure, stop the rollout and follow the
    Kured recovery procedure.
 
 Report each node's action, elapsed time, health, drift and the next node or

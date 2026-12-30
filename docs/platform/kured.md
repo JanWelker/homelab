@@ -110,7 +110,7 @@ In Prometheus, query `kured_reboot_required == 1` for queued nodes,
 `time() - timestamp(kured:maintenance_ready)` for the proof's age.
 A missing check means inspect scrape targets and the rule group, not assume
 health. A missing readiness sample with green checks means the recovery
-window is incomplete. For OpenBao, [unseal after reboot](../operations/nodes.md#after-any-node-reboot-unseal-openbao);
+window is incomplete. For OpenBao, [a sealed replica](openbao.md#a-sealed-replica);
 for storage, check `ceph status`; for etcd, check every endpoint's health.
 
 Pause reboots during the gate rollout. Verify the DaemonSet has rolled

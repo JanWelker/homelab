@@ -1,5 +1,5 @@
 ---
-description: "OpenBao as the cluster secret store: bootstrapping, unsealing, the Kubernetes auth method, and backups."
+description: "OpenBao as the cluster secret store: bootstrapping, the seal key, the Kubernetes auth method, and backups."
 ---
 
 # OpenBao
@@ -25,8 +25,8 @@ flowchart LR
 | | |
 | --- | --- |
 | Namespace | `openbao` |
-| Depends on | [Rook-Ceph](rook-ceph.md) for its Raft volumes. A fresh bootstrap [pauses here](../architecture/gitops.md#bootstrap-pauses-at-openbao) until OpenBao is initialised and unsealed |
-| Seal | Shamir, unsealed by hand; the share count and threshold are set in `scripts/bao-init.sh` |
+| Depends on | [Rook-Ceph](rook-ceph.md) for its Raft volumes. A fresh bootstrap [pauses here](../architecture/gitops.md#bootstrap-pauses-at-openbao) until OpenBao is initialised |
+| Seal | A [static key](#seal-key) every replica unseals itself with after a restart |
 | If it is down — or merely sealed | No `ExternalSecret` resolves, so cert-manager cannot renew and pods that mount a materialised Secret will not start |
 | Health check | `bao status` on every pod &rarr; `Sealed: false`; see [Health check](#health-check) |
 | UI | `vault.infra.k8s.wlkr.ch` — the one platform UI *not* behind Authentik, deliberately |
@@ -58,7 +58,7 @@ ships to Loki with the rest of the container's output. Without one, who read
 which secret is recorded nowhere; with only one, a full PVC would make OpenBao
 refuse every request, because a request no enabled device can log is refused.
 Values are HMACed in both; paths and identities are not. The config is read at
-start-up and the StatefulSet updates `OnDelete`, so a change lands at each pod's next restart — see [Unsealing after a restart](#unsealing-after-a-restart).
+start-up and the StatefulSet updates `OnDelete`, so a change lands at each pod's next restart — see [Rolling out a new revision](#rolling-out-a-new-revision).
 
 `OpenBaoSecretReadOutsideEso` in [`loki-rules.yaml`](logging.md#alerting)
 fires on a `kv/data/` read by anything but the External Secrets Operator's
@@ -70,6 +70,19 @@ drops them, and every `ClusterSecretStore` targets `openbao-active`.
 ```logql
 {namespace="openbao", container="openbao"} |= `"type":"response"` |= `kv/data/` | json | __error__=""
 ```
+
+### Seal key
+
+One key opens the storage and every [snapshot](#backups). The recovery
+shares, counted in `scripts/bao-init.sh`, only authorise a
+[root token](#generating-a-root-token).
+
+| Setting | Why |
+| --- | --- |
+| `seal "static"` in `application.yaml` | A restart needs no operator and no outside service — see [the decision](../architecture/decisions.md#openbao-not-sealed-secrets-or-sops) |
+| The key in the Secret `openbao-seal` | Whoever reads it, cluster-admin or an etcd copy with its [encryption key](../architecture/security.md#encryption-at-rest), already reads every materialised Secret |
+| Created by `make bao-init`, never overwritten | ESO reads from OpenBao, a loop; a pod waits in `ContainerCreating` for it |
+| `immutable`, `velero.io/exclude-from-backup` | Velero's backup would hold it beside the snapshots it opens |
 
 ### KV layout
 
@@ -142,7 +155,7 @@ target writes a `.bak`; one beside it is a stale hand copy, so delete it.
 | Setting | Why |
 | --- | --- |
 | The `operator` policy: `kv/` read, write and delete, `sys/storage/raft/snapshot` read | Everything `make bao-secrets`, `make claude-session-pat`, [rotation](#rotating-a-credential) and a [snapshot](#backups) need; policies, auth methods and snapshot restores still need root |
-| `sys/generate-root-token/*` and `sys/decode-token` in the same policy | Since OpenBao 2.6 `bao operator generate-root` needs a token, so without these a revoked root could not be regenerated; the unseal shares still decide |
+| `sys/generate-root-token/*` and `sys/decode-token` in the same policy | Since OpenBao 2.6 `bao operator generate-root` needs a token, so without these a revoked root could not be regenerated; the recovery shares still decide |
 | `token_ttl` and `token_max_ttl`, short | The scripts cache the token in the pod; one a dropped connection leaves behind expires on its own, and the exit trap revokes it sooner |
 | Userpass, not OIDC | Authentik reads its own database password from OpenBao, so an Authentik login would be a loop |
 | The scripts fall back to the root token in `openbao-init.json` | A cluster initialised before this keeps working, with a warning, until `make bao-rotate-root` creates the login and revokes the root token |
@@ -184,16 +197,16 @@ Check the publishing `PushSecret` and Authentik's `ExternalSecret` refreshed suc
 
 ### Bootstrap
 
-1. Initialise, unseal and configure the engine and ESO's auth. Safe to re-run:
-   each configuration step is skipped if already in place, and an initialised
-   cluster is left alone.
+1. Create the seal key, initialise and configure the engine and ESO's auth.
+   Safe to re-run: each configuration step is skipped if already in place, and
+   an initialised cluster is left alone.
 
     ```bash
     make bao-init
     ```
 
-    !!! danger "Move the unseal keys before you do anything else"
-        `make bao-init` writes the unseal keys to `output/credentials/openbao-init.json` and the [operator login](#operator-credential) to `openbao-operator.json` beside it (mode `0600`, gitignored) — a plaintext copy of the keys to every secret the cluster holds, next to the [etcd encryption key](../architecture/security.md). Copy both into a password manager that does not need this cluster to be running, then delete the key file. Losing the keys means the data is unrecoverable: no support line, no recovery flow.
+    !!! danger "Move the seal key before you do anything else"
+        `make bao-init` writes the [seal key](#seal-key) to `output/credentials/openbao-seal.key`, the recovery shares to `openbao-init.json` and the [operator login](#operator-credential) to `openbao-operator.json` (mode `0600`, gitignored). Copy all three into a password manager off this cluster, then delete the first two. Without the seal key the data and every snapshot are lost: no share replaces it.
 
 2. Write the values that belong to outside accounts — the prompts follow
    [Quickstart step 11](../quickstart.md). The generated paths need nothing:
@@ -279,8 +292,8 @@ scraped. Both [hold Kured](kured.md#configuration).
 
 ## Pitfalls
 
-!!! warning "Sealed after every restart, and Ready does not mean unsealed"
-    OpenBao seals itself on every pod restart — node reboot, chart bump, Kured — and no auto-unseal is configured, so it stays shut until someone with the key shares unseals it. The readiness and liveness probes answer healthy while sealed (`sealedcode=204`), deliberately, so a rollout does not stop at the first pod waiting for keys; the cost is that only `bao status`, not `kubectl get pods`, can tell you OpenBao is usable. While sealed no `ExternalSecret` resolves, so cert-manager loses its Route53 credentials and nothing breaks until a certificate expires up to sixty days later, with no obvious link to the reboot. See [Limitations](../architecture/limitations.md).
+!!! warning "Ready does not mean unsealed"
+    The readiness and liveness probes answer healthy while sealed (`sealedcode=204`), so the StatefulSet still creates the next pod; only `bao status` and `OpenBaoSealed` tell you OpenBao is usable. While sealed no `ExternalSecret` resolves, so cert-manager loses its Route53 credentials and nothing breaks until a certificate expires up to sixty days later.
 
 !!! warning "A `PushSecret` cannot add a key to a path `make bao-secrets` wrote"
     A path written before its `PushSecret` existed carries no `managed-by` metadata, so a new key on it fails with `secret not managed by external-secrets` and the `PushSecret` goes Degraded. The existing keys are unaffected. Mark the path as ESO's once, and the next reconcile adds the key: `bao kv metadata put -mount=kv -custom-metadata=managed-by=external-secrets <path>`.
@@ -290,32 +303,16 @@ scraped. Both [hold Kured](kured.md#configuration).
 
 ## Recovery
 
-### Unsealing after a restart
+### A sealed replica
 
-```bash
-make bao-unseal
-```
+A replica unseals itself on start; deleting the pod retries.
 
-It feeds a threshold of shares from `output/credentials/openbao-init.json` to each sealed
-replica, waits for one that has not joined Raft yet, and is idempotent. With
-the key file deleted, which is the correct end state, unseal by hand:
-
-```bash
-for pod in $(kubectl -n openbao get pods -l app.kubernetes.io/name=openbao -o name); do
-  kubectl -n openbao exec "$pod" -- bao status >/dev/null 2>&1
-  case $? in
-    0) echo "$pod: already unsealed" ;;
-    2) for i in 1 2 3; do
-         kubectl -n openbao exec -it "$pod" -- bao operator unseal
-       done ;;
-    *) echo "$pod: OpenBao did not answer, check the pod" ;;
-  esac
-done
-```
-
-A replica that says `Vault is not initialized` has not joined the Raft cluster
-— one that predates the `retry_join` stanzas or started before `openbao-0` was
-initialised. Point it at the leader once; it takes unseal keys afterwards:
+| Symptom | Fix |
+| --- | --- |
+| `ContainerCreating`, `secret "openbao-seal" not found` | Put the saved key in `output/credentials/openbao-seal.key` and run `make bao-init`, which recreates only the Secret |
+| Log `failed to decrypt keys from storage`: the Secret holds another key, as after a foreign snapshot | Delete the Secret, then as above, then each pod |
+| Log `seal migration`: the storage predates the seal key | `make bao-seal-migrate`: before the stanza merges, to create the Secret, and after the sync, with the Shamir shares in `openbao-init.json`. Then store the key and take a new snapshot |
+| `Vault is not initialized`: it never joined Raft | Point it at the leader once, below |
 
 ```bash
 kubectl -n openbao exec openbao-1 -- \
@@ -337,8 +334,8 @@ Standbys first, the active replica last, so leadership moves once:
     for p in openbao-0 openbao-1 openbao-2; do echo "$p: $(kubectl -n openbao exec $p -c openbao -- bao status | grep -E '^(Sealed|HA Mode)' | tr -s ' ' | paste -sd ' ' -)"; done
     ```
 
-3. Each standby in turn: delete the pod, wait for Ready, unseal it with
-   `make bao-unseal`, and check it rejoined as a standby.
+3. Each standby in turn: delete the pod, wait for Ready, and check it
+   rejoined unsealed as a standby.
 
     ```bash
     kubectl -n openbao delete pod openbao-0 && kubectl -n openbao wait --for=condition=Ready pod/openbao-0 --timeout=5m
@@ -356,7 +353,7 @@ Standbys first, the active replica last, so leadership moves once:
 
 For what the operator policy does not cover — a policy, an auth method, a
 snapshot restore, or the operator login itself broken. Needs the operator
-login and a threshold of unseal shares; each step runs in the pod.
+login and a threshold of recovery shares; each step runs in the pod.
 
 1. Log in as the operator; it prompts for the password from `openbao-operator.json`.
 
@@ -393,7 +390,7 @@ login and a threshold of unseal shares; each step runs in the pod.
 
 With the operator login gone too, no token can start an attempt: set
 `disable_unauthed_generate_root_endpoints = false` in the listener stanza in
-`application.yaml`, restart and unseal the pods, and drive the deprecated
+`application.yaml`, restart the pods, and drive the deprecated
 `sys/generate-root/*` API with the shares; revert the setting afterwards.
 
 To recreate the operator login with that root token, put it as `root_token`
@@ -403,6 +400,5 @@ into a copy of `openbao-init.json`, move `openbao-operator.json` aside, and run
 ### Backups
 
 A CronJob saves a Raft snapshot nightly; it, the snapshot by hand and the
-restore are in [Backups & Recovery](../operations/backups.md#openbao). A
-snapshot is encrypted with a key that exists only in the unseal shares, so it
-is exactly as recoverable as your key custody.
+restore are in [Backups & Recovery](../operations/backups.md#openbao); a
+snapshot opens only with the [seal key](#seal-key).

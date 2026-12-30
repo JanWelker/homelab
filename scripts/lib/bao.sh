@@ -11,6 +11,13 @@ KEYFILE="${KEYFILE:-output/credentials/openbao-init.json}"
 OPERATOR_FILE="${OPERATOR_FILE:-output/credentials/openbao-operator.json}"
 OPERATOR_USER="${OPERATOR_USER:-operator}"
 OPERATOR_POLICY="${OPERATOR_POLICY:-operator}"
+# The static seal's key: the operator's copy, base64 on one line, and the
+# Secret every replica mounts. See docs/platform/openbao.md#seal-key
+SEAL_KEYFILE="${SEAL_KEYFILE:-output/credentials/openbao-seal.key}"
+SEAL_SECRET="${SEAL_SECRET:-openbao-seal}"
+SEAL_KEY_ID="${SEAL_KEY_ID:-key1}"
+SELECTOR="${SELECTOR:-app.kubernetes.io/name=openbao}"
+STATEFULSET="${STATEFULSET:-openbao}"
 
 # Which token the pod has cached: operator, generated-root, root or empty. The
 # first two are revoked on exit; revoking the init root token by accident
@@ -28,14 +35,125 @@ with open(sys.argv[1]) as handle:
 ' "$1" "$2"
 }
 
+# `bao status` exits 2 when sealed and 1 when it cannot reach the server, so
+# this tolerates a non-zero exit and reads the JSON instead. Prints True, False
+# or nothing.
+bao_status_field() {
+  kubectl -n "$NAMESPACE" exec "$1" -- bao status -format=json 2>/dev/null \
+    | uv run python -c 'import json,sys; print(json.load(sys.stdin).get(sys.argv[1],""))' "$2" 2>/dev/null || true
+}
+
+bao_pods() {
+  kubectl -n "$NAMESPACE" get pods -l "$SELECTOR" \
+    -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | sort
+}
+
 bao_require_unsealed() {
-  local sealed
-  sealed="$(kubectl -n "$NAMESPACE" exec "$POD" -- bao status -format=json 2>/dev/null \
-    | uv run python -c 'import json,sys; print(json.load(sys.stdin).get("sealed",""))' 2>/dev/null || true)"
-  [ "$sealed" = "False" ] || {
-    echo "ERROR: ${POD} is sealed. Run 'make bao-unseal' first." >&2
+  [ "$(bao_status_field "$POD" sealed)" = "False" ] || {
+    echo "ERROR: ${POD} is sealed. See docs/platform/openbao.md#a-sealed-replica" >&2
     exit 1
   }
+}
+
+# A replica unseals itself as soon as it has joined Raft; this waits for all
+# of them, and returns non-zero naming the ones that did not. Counted against
+# the StatefulSet, which creates each pod only once the one before is Ready.
+bao_wait_unsealed() {
+  local deadline=$((SECONDS + ${TIMEOUT:-300})) pod pending wanted unsealed
+  wanted="$(kubectl -n "$NAMESPACE" get statefulset "$STATEFULSET" -o jsonpath='{.spec.replicas}')"
+  while :; do
+    pending=""
+    unsealed=0
+    for pod in $(bao_pods); do
+      if [ "$(bao_status_field "$pod" sealed)" = "False" ]; then
+        unsealed=$((unsealed + 1))
+      else
+        pending="${pending} ${pod}"
+      fi
+    done
+    [ "$unsealed" -lt "${wanted:-1}" ] || return 0
+    [ "$SECONDS" -lt "$deadline" ] || {
+      echo "ERROR: ${unsealed} of ${wanted} replicas unsealed; sealed:${pending:- none, the rest do not exist yet}." >&2
+      echo "       See docs/platform/openbao.md#a-sealed-replica" >&2
+      return 1
+    }
+    sleep 5
+  done
+}
+
+# Creates the Secret the replicas mount their seal key from, generating the key
+# into SEAL_KEYFILE first unless that file exists. Neither is ever overwritten:
+# a second key opens nothing the first one sealed. A Secret that exists is only
+# compared with the file, or left alone when the file has been moved away.
+#
+# The file's one line is the Secret's `data` value as it stands, so the key
+# reaches the API server on stdin and the pod as 32 raw bytes; OpenBao refuses
+# an encoded key that ends in a newline. Immutable, so nothing edits it in
+# place, and out of Velero's resource backup, which holds Secrets as plain JSON
+# beside the snapshots this key opens.
+bao_ensure_seal_key() {
+  local key stored
+
+  if kubectl -n "$NAMESPACE" get secret "$SEAL_SECRET" >/dev/null 2>&1; then
+    if [ ! -f "$SEAL_KEYFILE" ]; then
+      echo "    ${SEAL_SECRET} Secret   already exists; no ${SEAL_KEYFILE} to compare it with"
+      return 0
+    fi
+    stored="$(kubectl -n "$NAMESPACE" get secret "$SEAL_SECRET" -o jsonpath="{.data.${SEAL_KEY_ID}}")"
+    [ "$stored" = "$(tr -d '[:space:]' <"$SEAL_KEYFILE")" ] || {
+      echo "ERROR: Secret ${NAMESPACE}/${SEAL_SECRET} holds a different key than ${SEAL_KEYFILE}." >&2
+      echo "       Nothing was changed. See docs/platform/openbao.md#seal-key" >&2
+      exit 1
+    }
+    echo "    ${SEAL_SECRET} Secret   already holds the key in ${SEAL_KEYFILE}"
+    return 0
+  fi
+
+  if [ -f "$SEAL_KEYFILE" ]; then
+    echo "    seal key              read from ${SEAL_KEYFILE}"
+  else
+    mkdir -p "$(dirname "$SEAL_KEYFILE")"
+    chmod 0700 "$(dirname "$SEAL_KEYFILE")"
+    (
+      umask 077
+      uv run python -c '
+import base64, secrets, sys
+with open(sys.argv[1], "x") as handle:
+    handle.write(base64.b64encode(secrets.token_bytes(32)).decode() + "\n")
+' "$SEAL_KEYFILE"
+    )
+    chmod 0600 "$SEAL_KEYFILE"
+    echo "    seal key              generated into ${SEAL_KEYFILE}"
+  fi
+
+  key="$(tr -d '[:space:]' <"$SEAL_KEYFILE")"
+  printf '%s' "$key" | uv run python -c '
+import base64, sys
+try:
+    ok = len(base64.b64decode(sys.stdin.read(), validate=True)) == 32
+except ValueError:
+    ok = False
+sys.exit(0 if ok else 1)
+' || {
+    echo "ERROR: ${SEAL_KEYFILE} is not 32 bytes in base64." >&2
+    exit 1
+  }
+
+  kubectl create -f - >/dev/null <<EOF
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ${SEAL_SECRET}
+  namespace: ${NAMESPACE}
+  labels:
+    app.kubernetes.io/name: openbao
+    velero.io/exclude-from-backup: "true"
+immutable: true
+type: Opaque
+data:
+  ${SEAL_KEY_ID}: ${key}
+EOF
+  echo "    ${SEAL_SECRET} Secret   created in ${NAMESPACE}"
 }
 
 # The operator's token lives at most an hour (its token_ttl), so one left
@@ -129,7 +247,7 @@ bao_create_operator() {
   # runbook do on kv/, plus Raft snapshots for backups. Policies, auth methods
   # and snapshot restores need a root token from generate-root -- whose
   # endpoints need a token since OpenBao 2.6, so the operator may start and
-  # feed an attempt; the unseal shares are still what completes it.
+  # feed an attempt; the recovery shares are still what completes it.
   bao_in policy write "$OPERATOR_POLICY" - <<'EOF' >/dev/null
 path "kv/data/*" {
   capabilities = ["create", "read", "update", "delete"]
@@ -193,7 +311,7 @@ bao_revoke_root() {
 }
 
 # Drops the dead root_token from the key file once the token is revoked, so
-# the file holds the unseal shares and nothing that looks like a credential.
+# the file holds the recovery shares and nothing that looks like a credential.
 # Rewritten in place through a temporary file, mode 0600.
 strip_root_token() {
   [ -f "$KEYFILE" ] || return 0

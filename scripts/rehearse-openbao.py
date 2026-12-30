@@ -1,4 +1,4 @@
-"""Restore a Shamir-sealed NAS snapshot in a disposable Apple container."""
+"""Restore a NAS snapshot under its seal key in a disposable Apple container."""
 
 import argparse
 import getpass
@@ -18,7 +18,7 @@ import yaml
 BACKUP = Path(__file__).resolve().parents[1] / 'payload/platform/backup'
 
 # Executed only inside the networkless VM. Neither the temporary root token
-# nor the restored cluster's unseal shares need to leave it.
+# nor the seal key need to leave it.
 REHEARSE = r"""
 set -eu
 stty -echo
@@ -26,6 +26,11 @@ umask 077
 export HOME=/tmp BAO_ADDR=http://127.0.0.1:8200 BAO_DISABLE_REDIRECTS=true
 cd /tmp
 mkdir raft
+echo "Enter the seal key, the one line of openbao-seal.key, at the hidden prompt."
+IFS= read -r key
+# Encoded as entered; OpenBao refuses one that ends in a newline.
+printf '%s' "$key" | tr -d '[:space:]' > seal.key
+unset key
 cat > server.hcl <<'EOF'
 disable_mlock = true
 api_addr = "http://127.0.0.1:8200"
@@ -39,6 +44,10 @@ storage "raft" {
   path = "/tmp/raft"
   node_id = "rehearsal"
 }
+seal "static" {
+  current_key_id = "key1"
+  current_key = "file:///tmp/seal.key"
+}
 EOF
 start() {
     bao server -config=server.hcl >server.log 2>&1 &
@@ -51,18 +60,16 @@ field() {
 }
 await() {
     for _ in $(seq 60); do
-        kill -0 "$pid" || exit 1
+        kill -0 "$pid" 2>/dev/null || { tail -n 1 server.log >&2; exit 1; }
         if value=$(field "$1") && [ "$value" = "$2" ]; then return; fi
         sleep 1
     done
-    echo "Timed out waiting for $1=$2" >&2
+    echo "${3:-Timed out waiting for $1=$2}" >&2
     exit 1
 }
 start
 await initialized false
-init=$(bao operator init -key-shares=1 -key-threshold=1)
-printf '%s\n' "$init" | awk '/^Unseal Key 1:/ {printf "%s", $4}' |
-    bao write sys/unseal key=- >/dev/null
+init=$(bao operator init -recovery-shares=1 -recovery-threshold=1)
 await is_self true
 before=$(field cluster_id)
 [ -n "$before" ]
@@ -70,25 +77,16 @@ token=$(printf '%s\n' "$init" | awk '/^Initial Root Token:/ {print $4}')
 unset init
 BAO_TOKEN="$token" bao operator raft snapshot restore -force /openbao/file/backup.snap
 unset token
-await sealed true
 
-# Reload the snapshot's Shamir threshold from disk before prompting.
+# Restart, so that the key alone has to open what the snapshot put on disk.
 kill "$pid"
 wait "$pid" || :
 start
 await initialized true
-await sealed true
-threshold=$(field t)
-[ "$threshold" -gt 0 ]
-echo "Restored and sealed. Enter $threshold distinct original shares at the hidden bao prompts."
-for i in $(seq "$threshold"); do
-    echo "Share $i of $threshold"
-    bao operator unseal
-done
-await is_self true
+await is_self true "Still sealed: this key does not open the snapshot, or it predates the seal key"
 after=$(field cluster_id)
 [ -n "$after" ] && [ "$after" != "$before" ] || exit 1
-echo "OpenBao scratch restore OK: restored cluster unsealed and active"
+echo "OpenBao scratch restore OK: restored cluster unsealed itself and is active"
 """
 
 
