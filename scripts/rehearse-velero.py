@@ -1,4 +1,4 @@
-"""Exercise Velero's NAS location with a random file and two empty scratch namespaces."""
+"""Rehearse a Velero NAS restore with a random file or an isolated database copy."""
 
 import argparse
 import json
@@ -6,6 +6,7 @@ import re
 import subprocess
 import time
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 import yaml
@@ -15,6 +16,8 @@ SOURCE = 'velero-nas-check'
 TARGET = 'velero-nas-restore'
 LABEL = 'homelab.wlkr.ch/velero-rehearsal'
 CONTEXT = None
+DATABASES = {'umami': {'primary'}, 'advent-wollbi': {'primary', 'replica'}}
+EXCLUDE = {'velero.io/exclude-from-backup': 'true'}
 
 
 def kubectl(*args, obj=None):
@@ -40,6 +43,8 @@ def create(namespace, kind, name, spec, version='v1'):
         'metadata': {'namespace': namespace, 'name': name},
         'spec': spec,
     }
+    if namespace.startswith('nas-pg-'):
+        obj['metadata']['labels'] = EXCLUDE
     print(kubectl('create', '-f', '-', obj=obj), flush=True)
 
 
@@ -77,7 +82,7 @@ def wait(namespace, resource, phase='Completed'):
         if current == phase and not status.get('errors'):
             if status.get('warnings'):
                 print(f'{resource}: review {status["warnings"]} warning(s)', flush=True)
-            return
+            return status
         if current in {'Failed', 'PartiallyFailed', 'FailedValidation', 'Completed'}:
             raise SystemExit(f'{resource} failed; inspect its status before cleanup')
         time.sleep(4)
@@ -146,14 +151,15 @@ def transfer(kind, run):
     return spec['snapshotID']
 
 
+def check_location(name, bucket):
+    loc = get('backup', f'backupstoragelocations.velero.io/{name}')
+    if loc['spec']['objectStorage']['bucket'] != bucket or loc['status']['phase'] != 'Available':
+        raise SystemExit(f'Check location {name} before starting')
+
+
 def rehearse():
-    for name, bucket in [('default', 'offsite'), ('nas', 'backup-velero')]:
-        loc = get('backup', f'backupstoragelocations.velero.io/{name}')
-        if (
-            loc['spec']['objectStorage']['bucket'] != bucket
-            or loc['status']['phase'] != 'Available'
-        ):
-            raise SystemExit(f'Check location {name} before starting')
+    check_location('default', 'offsite')
+    check_location('nas', 'backup-velero')
     run = 'nas-check-' + uuid.uuid4().hex[:12]
     print(f'Run: {run}. Only remove scratch namespaces labelled {LABEL}={run}.', flush=True)
     for ns in [SOURCE, TARGET]:
@@ -209,14 +215,245 @@ def rehearse():
     print(f'Check the run labels before cleanup: kubectl get ns {SOURCE} {TARGET} -L {LABEL}')
 
 
+def database_uploads(source, backup):
+    obj = get('backup', f'backups.velero.io/{backup}')
+    spec, status = obj['spec'], obj['status']
+    if (
+        obj['metadata']['labels'].get('velero.io/schedule-name') != 'velero-daily'
+        or status['phase'] != 'Completed'
+        or status.get('errors')
+        or status.get('backupItemOperationsFailed')
+        or datetime.fromisoformat(status['expiration']) <= datetime.now(UTC)
+        or spec.get('storageLocation') != 'nas'
+        or spec.get('snapshotMoveData') is not True
+    ):
+        raise SystemExit('Expected a completed, unexpired NAS daily backup with volume data')
+    items = get('backup', 'datauploads.velero.io', '-l', f'velero.io/backup-name={backup}')
+    snapshots = {}
+    for item in items['items']:
+        spec, status = item['spec'], item['status']
+        claim = spec['sourcePVC']
+        if spec['sourceNamespace'] != source or not re.fullmatch(rf'{source}-db-\d+', claim):
+            continue
+        if (
+            claim in snapshots
+            or spec['backupStorageLocation'] != 'nas'
+            or status['phase'] != 'Completed'
+            or not status.get('snapshotID')
+        ):
+            raise SystemExit('Unexpected or incomplete database upload')
+        snapshots[claim] = status['snapshotID']
+    if len(snapshots) != len(DATABASES[source]):
+        raise SystemExit('Missing or unexpected database uploads; check the backup inventory')
+    return snapshots
+
+
+def database_modifier(run):
+    # Exclude copies at restore time, including after an interrupted rehearsal.
+    # Kubernetes collects this namespaced ConfigMap with its cluster-scoped owner.
+    uid = kubectl('get', 'namespace', run, '-o', 'jsonpath={.metadata.uid}')
+    rule = {
+        'conditions': {'groupResource': 'persistentvolumeclaims'},
+        'mergePatches': [{'patchData': json.dumps({'metadata': {'labels': EXCLUDE}})}],
+    }
+    obj = {
+        'apiVersion': 'v1',
+        'kind': 'ConfigMap',
+        'metadata': {
+            'namespace': 'backup',
+            'name': run,
+            'labels': {LABEL: run, **EXCLUDE},
+            'ownerReferences': [{'apiVersion': 'v1', 'kind': 'Namespace', 'name': run, 'uid': uid}],
+        },
+        'immutable': True,
+        'data': {'rules.yaml': yaml.safe_dump({'version': 'v1', 'resourceModifierRules': [rule]})},
+    }
+    print(kubectl('create', '-f', '-', obj=obj), flush=True)
+
+
+def database_restore(source, backup, target):
+    return {
+        'backupName': backup,
+        'includedNamespaces': [source],
+        'namespaceMapping': {source: target},
+        'includedResources': ['persistentvolumeclaims'],
+        'includeClusterResources': False,
+        'restorePVs': True,
+        'resourceModifier': {'kind': 'ConfigMap', 'name': target},
+        'labelSelector': {
+            'matchLabels': {'cnpg.io/cluster': f'{source}-db', 'cnpg.io/pvcRole': 'PG_DATA'}
+        },
+    }
+
+
+def verify_downloads(source, run, uploads):
+    items = get('backup', 'datadownloads.velero.io', '-l', f'velero.io/restore-name={run}')
+    remaining = uploads.copy()
+    for item in items['items']:
+        spec, status = item['spec'], item['status']
+        target = spec['targetVolume']
+        if (
+            spec['sourceNamespace'] != source
+            or spec['backupStorageLocation'] != 'nas'
+            or target['namespace'] != run
+            or status['phase'] != 'Completed'
+            or status.get('progress', {}).get('bytesDone', 0) <= 0
+            or remaining.pop(target['pvc'], None) != spec['snapshotID']
+        ):
+            raise SystemExit('Wrong or incomplete database download')
+    if remaining:
+        raise SystemExit('Missing database download')
+
+
+def bound_volumes():
+    # An available PV could bind before we can check what the mover wrote.
+    volumes = json.loads(kubectl('get', 'pv', '-o', 'json'))['items']
+    if not volumes or any(
+        item['spec'].get('storageClassName') == 'rook-ceph-block'
+        and (item['status']['phase'] != 'Bound' or not item['spec'].get('claimRef'))
+        for item in volumes
+    ):
+        raise SystemExit('Check for unbound Ceph volumes before starting')
+    return {item['metadata']['name'] for item in volumes}
+
+
+def restored_claims(source, run, uploads, existing):
+    roles = {}
+    used = set(existing)
+    for item in get(run, 'pvc')['items']:
+        name = item['metadata']['name']
+        labels = item['metadata'].get('labels', {})
+        role = labels.get('cnpg.io/instanceRole')
+        volume = item['spec'].get('volumeName')
+        if (
+            name not in uploads
+            or labels.get('velero.io/restore-name') != run
+            or labels.get('velero.io/exclude-from-backup') != 'true'
+            or labels.get('cnpg.io/cluster') != f'{source}-db'
+            or labels.get('cnpg.io/pvcRole') != 'PG_DATA'
+            or role in roles
+            or not volume
+            or volume in used
+            or item['status']['phase'] != 'Bound'
+            or item['spec']['storageClassName'] != 'rook-ceph-block'
+        ):
+            raise SystemExit('Expected fresh, bound, restored database claims only')
+        roles[role] = name
+        used.add(volume)
+    if roles.keys() != DATABASES[source] or set(roles.values()) != uploads.keys():
+        raise SystemExit('Missing or unexpected database roles')
+    return roles
+
+
+def standby_volume(run):
+    existing = bound_volumes()
+    create(
+        run,
+        'PersistentVolumeClaim',
+        'rebuilt',
+        {
+            'storageClassName': 'rook-ceph-block',
+            'accessModes': ['ReadWriteOnce'],
+            'resources': {'requests': {'storage': '2Gi'}},
+        },
+    )
+    wait(run, 'pvc/rebuilt', 'Bound')
+    volume = get(run, 'pvc/rebuilt')['spec'].get('volumeName')
+    if not volume or volume in existing:
+        raise SystemExit('Expected a new volume for the rebuilt standby')
+
+
+def database_pod(source, claims):
+    # Same digest-pinned PostgreSQL build as the platform. Reject other majors in the pod.
+    docs = yaml.safe_load_all((PLATFORM / 'authentik/database.yaml').read_text())
+    image = next(d['spec']['imageName'] for d in docs if d['kind'] == 'Cluster')
+    if not re.fullmatch(r'ghcr\.io/cloudnative-pg/postgresql:[^@]+@sha256:[0-9a-f]{64}', image):
+        raise SystemExit('Check the PostgreSQL image pin')
+    check = Path(__file__).with_name('lib') / 'rehearse-postgres.sh'
+    return {
+        'restartPolicy': 'Never',
+        'activeDeadlineSeconds': 540,
+        'automountServiceAccountToken': False,
+        'enableServiceLinks': False,
+        'securityContext': {
+            'runAsNonRoot': True,
+            'runAsUser': 26,
+            'runAsGroup': 26,
+            'fsGroup': 26,
+            'seccompProfile': {'type': 'RuntimeDefault'},
+        },
+        'containers': [
+            {
+                'name': 'check',
+                'image': image,
+                'workingDir': '/scratch',
+                'command': ['/bin/sh', '-c', check.read_text(), 'check', source],
+                'securityContext': {
+                    'readOnlyRootFilesystem': True,
+                    'allowPrivilegeEscalation': False,
+                    'capabilities': {'drop': ['ALL']},
+                },
+                'resources': {
+                    'requests': {'cpu': '100m', 'memory': '512Mi'},
+                    'limits': {'memory': '1Gi'},
+                },
+                'volumeMounts': [
+                    {'name': name, 'mountPath': f'/scratch/{name}'} for name in [*claims, 'work']
+                ],
+            }
+        ],
+        'volumes': [
+            {'name': name, 'persistentVolumeClaim': {'claimName': pvc}}
+            for name, pvc in claims.items()
+        ]
+        + [{'name': 'work', 'emptyDir': {'medium': 'Memory', 'sizeLimit': '64Mi'}}],
+    }
+
+
+def rehearse_database(source, backup):
+    if source not in DATABASES or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,62}', backup):
+        raise SystemExit('Check the database and backup names')
+    check_location('nas', 'backup-velero')
+    uploads = database_uploads(source, backup)
+    run = f'nas-pg-{source}-{uuid.uuid4().hex[:10]}'
+    print(f'Run: {run}. Only remove the scratch namespace labelled {LABEL}={run}.', flush=True)
+    scratch(run, run)
+    kubectl('-n', run, 'wait', '--for=condition=Valid', 'ciliumnetworkpolicy/isolated')
+    database_modifier(run)
+    existing = bound_volumes()
+    create('backup', 'Restore', run, database_restore(source, backup, run), 'velero.io/v1')
+    status = wait('backup', f'restores.velero.io/{run}')
+    if status.get('warnings'):
+        raise SystemExit('Review the restore warnings before starting PostgreSQL')
+    verify_downloads(source, run, uploads)
+    claims = restored_claims(source, run, uploads, existing)
+    print(f'{len(claims)} NAS downloads matched; all volumes are new', flush=True)
+    if 'replica' in claims:
+        standby_volume(run)
+        claims['rebuilt'] = 'rebuilt'
+    create(run, 'Pod', 'check', database_pod(source, claims))
+    wait(run, 'pod/check', 'Succeeded')
+    if not kubectl('-n', run, 'logs', 'check').endswith('PostgreSQL scratch recovery OK'):
+        raise SystemExit('Missing PostgreSQL verification result')
+    print(f'{source}: PostgreSQL scratch recovery OK')
+    print(f'Check the run label before cleanup: kubectl get namespace {run} -L {LABEL}')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--context', required=True, help='expected kubectl context')
+    parser.add_argument('--database', choices=DATABASES, help='restore real database PVCs')
+    parser.add_argument('--backup', help='completed NAS daily backup for --database')
     args = parser.parse_args()
+    if bool(args.database) != bool(args.backup):
+        parser.error('Specify --database and --backup together')
     CONTEXT = args.context
     if (
         subprocess.check_output(['kubectl', 'config', 'current-context'], text=True).strip()
         != CONTEXT
     ):
         parser.error('Check the current kubectl context')
-    rehearse()
+    if args.database:
+        rehearse_database(args.database, args.backup)
+    else:
+        rehearse()
