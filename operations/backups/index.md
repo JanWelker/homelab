@@ -17,7 +17,7 @@
 
 ## Backup chain
 
-Each backup writes straight into its own prefix of one bucket, `offsite`, and TrueNAS pulls that bucket and snapshots it. Each step runs after the one before has finished, so nothing is pulled while it is being written.
+Each backup writes to its own prefix in Ceph's `offsite` bucket. TrueNAS pulls the bucket and snapshots the copy. Check completion: jobs can overlap and databases archive WAL continuously.
 
 ```
 flowchart LR
@@ -37,11 +37,11 @@ flowchart LR
 
 | Step | Scheduled in | When |
 | --- | --- | --- |
-| etcd, OpenBao, Velero, databases | Their CronJobs, `payload/platform/velero/application.yaml` and each `ScheduledBackup`, in UTC | Through the night, never overlapping |
+| etcd, OpenBao, Velero, databases | Their CronJobs, `payload/platform/velero/application.yaml` and each `ScheduledBackup`, in UTC | Nightly |
 | TrueNAS Cloud Sync task | The NAS | 07:00 local time, after the last of the above |
 | TrueNAS periodic snapshot task | The NAS | 09:00 local time, after the pull |
 
-The TrueNAS times are not in Git, so this table is their only record: change them here when they change on the NAS.
+Update these times when changing the NAS tasks.
 
 ## What is not covered
 
@@ -58,7 +58,7 @@ Nothing backs up the deployment host's `output/` either:
 | `credentials/kubeadm_token_*`, `credentials/certificate_key` | Join credentials | `make config` generates and installs new ones |
 | `credentials/ssh_host_<node>_ed25519` | Node SSH host key | Still in the node's `/etc/ssh/`; a new one from `make config` mismatches until the node is reinstalled |
 
-Only `VeleroBackupTooOld` notices a backup that silently stopped ([Velero](<https://homelab.wlkr.ch/platform/velero/index.md#configuration>)), and only whoever Alertmanager tells — see [Monitoring](<https://homelab.wlkr.ch/platform/monitoring/index.md>).
+Check backup freshness alerts in [Monitoring](<https://homelab.wlkr.ch/platform/monitoring/index.md>).
 
 ## Velero
 
@@ -153,18 +153,18 @@ The snapshot holds all KV data plus policies, roles and mounts. It does **not** 
 
 ## Off-cluster copy
 
-TrueNAS pulls the [`offsite` bucket](<#backup-chain>) rather than the cluster pushing, so nothing in the cluster holds a credential for the NAS.
+TrueNAS pulls [`offsite`](<#backup-chain>). The [NAS bucket checks](<#nas-buckets>) use separate credentials.
 
 | Property | Why |
 | --- | --- |
-| One S3 user per backup | Each writes only `offsite/<user>/`, so a compromised workload reaches only its own. A new database's user comes with its `backup.yaml`; see [Backup writers](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#backup-writers>) |
-| Nothing is left out by default | [Admission](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>) refuses a database without WAL archiving, an object store outside its `offsite` prefix and any new bucket claim, unless it carries `homelab.wlkr.ch/backup-exempt` with the reason. Velero takes every namespace its schedule does not exclude, and `CNPGBackupStale` fires for a database whose base backup never comes |
-| Credentials | The [`offsite-reader`](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#off-cluster-reader>) S3 user owns `offsite` and reads every object in it; TrueNAS uses its keys. As the owner it can also delete, so the only copy that outlives those keys is the NAS's snapshots |
-| `BackupCronJobStale` in `payload/platform/backup/prometheusrule.yaml` | Fires when any CronJob in `backup` has not succeeded for a day and a half, which a run that never starts does not report as a failure |
-| One Cloud Sync task, `PULL` and `SYNC` | The dataset mirrors `offsite`, so the copy shrinks when a TTL or retention prunes a prefix, and a restore finds each writer under its own directory |
-| Periodic ZFS snapshots of the dataset | What `SYNC` deleted, and whatever a broken cluster wrote, is still in an older snapshot. Keep them longer than the cluster's retention, so a bad backup noticed late has a good one behind it |
+| [Ceph writers](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#backup-writers>) | Each can change only `offsite/<user>/` |
+| [Admission](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>) | Requires WAL archiving, scoped database prefixes and justified exemptions for new bucket claims |
+| [`offsite-reader`](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#off-cluster-reader>) | TrueNAS uses the bucket owner's keys, which also allow deletion |
+| `BackupCronJobStale`, `CNPGBackupStale` | Detect missed scheduled backups even without a failed Job |
+| Cloud Sync `PULL`, `SYNC` | Mirrors `offsite`, including deletions |
+| Periodic ZFS snapshots | Retain earlier copies beyond cluster retention to recover from corruption or deletion |
 | Scheduled after the nightly backups | A Kopia repository pulled while it is being written is inconsistent |
-| Encrypted dataset | Velero's resource backups are plain JSON with every Secret in them, and the [database backups](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#backups>) are unencrypted too |
+| Encrypted dataset | Velero includes plaintext Secrets; [database backups](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#backups>) are also unencrypted |
 
 A removed writer's prefix stays in `offsite` until it is deleted by hand. Which users the bucket policy grants:
 
@@ -182,10 +182,20 @@ kubectl -n backup get cronjob offsite-policy    # LAST SCHEDULE within minutes
    kubectl -n backup get secret offsite-bucket -o jsonpath='{.data.AWS_SECRET_ACCESS_KEY}' | base64 -d; echo
    ```
 2. Under **Credentials → Backup Credentials → Cloud Credentials**, add an `Amazon S3` credential with those keys, **Endpoint URL** `https://s3.infra.k8s.wlkr.ch` and **Region** `eu-central-1`.
-3. Create an encrypted dataset for the copy.
-4. Under **Data Protection → Cloud Sync Tasks**, add one task: direction `PULL`, transfer mode `SYNC`, bucket `offsite`, the dataset as the target, scheduled after the nightly backups: 07:00 local time, see [Backup chain](<#backup-chain>).
-5. Under **Data Protection → Periodic Snapshot Tasks**, snapshot the dataset after the Cloud Sync task, at 09:00 local time, with a lifetime longer than the cluster's retention.
-6. Run the Cloud Sync task once by hand and confirm it ends `SUCCESS`.
+3. Under **Data Protection**, configure Cloud Sync and Periodic Snapshot Tasks on a dedicated encrypted dataset per the [schedule](<#backup-chain>).
+4. Run the pull manually and confirm `SUCCESS` before snapshotting.
+
+### NAS buckets
+
+1. [Configure TrueNAS S3](<https://www.truenas.com/docs/scale/27/shares/s3objectstorage/configurings3objectstorage/>) with a trusted TLS listener matching `payload/platform/backup/nas-credentials.yaml`. Create `backup-etcd` and `backup-openbao` under an encrypted parent **outside the Cloud Sync destination**. Verify recursive ZFS snapshots cover both.
+2. Give each bucket a dedicated owner and key without **Manage Buckets**. Keep recovery access independent of OpenBao. Run `make bao-policies`, then `make bao-secrets` on the deployment host.
+3. Test both upload paths before switching writers. Each Job checks bucket isolation, uploads temporary multipart data, verifies the download and deletes its test object. Require both Jobs to complete.
+
+   ```bash
+   kubectl -n backup wait --for=condition=Ready externalsecret/nas-etcd externalsecret/nas-openbao
+   uv run scripts/nas-s3-check.py | kubectl -n backup create -f -
+   kubectl -n backup get jobs
+   ```
 
 ### Checking the reader
 
