@@ -294,7 +294,8 @@ def test_velero_writes_to_nas_and_keeps_ceph_for_recovery(rendered):
         assert spec['template']['snapshotMoveData'] is True
     daily = schedules['velero-daily']['template']
     sessions = schedules['velero-sessions']['template']
-    assert 'claude-*' in daily['excludedNamespaces']
+    assert daily['includedNamespaces'] == ['*']
+    assert set(daily['excludedNamespaces']) == {'backup', 'kube-system', 'trivy-system', 'claude-*'}
     assert sessions['includedNamespaces'] == ['claude-*']
     assert 'secrets' in sessions['excludedNamespaceScopedResources']
 

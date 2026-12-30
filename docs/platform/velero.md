@@ -34,7 +34,7 @@ In `application.yaml`'s `valuesObject` unless a file is named:
 | `VolumeSnapshotClass` in `payload/platform/backup/volumesnapshotclass.yaml` | The `velero.io/csi-volumesnapshot-class` label is how Velero finds the class; without it volumes are skipped silently. `deletionPolicy: Delete`, because the durable copy is the data mover's. A `PartiallyFailed` backup with no volume data means the label is missing |
 | `snapshot-controller` Application | Installs [external-snapshotter](https://github.com/kubernetes-csi/external-snapshotter) and its CRDs. Patches harden it, match the image to the tag and restart a leader unable to renew its lease. [Renovate](../development/maintenance.md#automerge-policy) moves both pins together; `pdb.yaml` protects drains |
 | `rbac.clusterAdministrator` at the chart default | A restore re-creates arbitrary kinds, RBAC included, and the API server refuses a binding granting rights the caller lacks |
-| `schedules.daily` | Excludes what rebuilds from Git or a rescan, listed in [Backups](../operations/backups.md#velero). Its `ttl` is the window [CloudNativePG](cloudnative-pg.md#backups)'s `retentionPolicy` mirrors |
+| `schedules.daily` | [Scope](../operations/backups.md#velero). Match `ttl` to [CloudNativePG](cloudnative-pg.md#backups)'s retention |
 | `schedules.sessions` | `claude-*`, which `daily` excludes, without Secrets: their `ExternalSecret`s and `Certificate` recreate them. Velero cannot exclude a kind per namespace |
 | Node agent `containerSecurityContext` | Root and capabilities stay because kopia reads every pod volume; escalation is off and seccomp is on |
 | `configMaps.node-agent-config`, `--node-agent-configmap` | Data mover pods ignore `nodeAgent.priorityClassName`; this puts them in the backup [tier](index.md#priority-classes) |
@@ -53,7 +53,7 @@ compiled-in default, which protects nothing, so
 | A `Password` generator and `PushSecret` writing `velero/repository` | A [generated secret](openbao.md#generated-secrets): random, written once, and in the OpenBao snapshot that a restore on a fresh cluster needs anyway |
 | `creationPolicy: Owner` on the `ExternalSecret` | ESO takes over the Secret Velero created at start-up and overwrites the default |
 | `velero.io/exclude-from-backup` on the Secret | The resource backup lands in the same bucket as the repositories the password unlocks |
-| Secrets stay in the resource backup, outside `claude-*` | The tarball under `backups/` is not encrypted, so every backed-up `Secret` sits in the bucket as JSON. Excluding them would break a namespace restore: CloudNativePG, the bucket claims, cert-manager and Argo CD generate Secrets that exist nowhere else. Velero's prefix and every key that reads it are as sensitive as an unencrypted etcd |
+| Secrets in the resource backup | Namespace restores need generated Secrets. The tarball stores them as plaintext JSON; protect bucket access like unencrypted etcd |
 
 A repository keeps the password it was initialised with, and all
 repositories share one, so a changed value makes every existing repository
@@ -89,6 +89,9 @@ kubectl -n backup get externalsecret velero-repo-credentials nas-velero   # Secr
 ```
 
 ## Pitfalls
+
+!!! warning "`multiple DataUpload result cms found`"
+    Exclude `backup`: Velero adds current transfers automatically, but collecting older ones makes restores ambiguous even with a PVC selector. Use a clean backup. Preserve affected archives and repositories.
 
 !!! warning "Every `BackupRepository` NotReady, `Access Denied` on `kopia.blobcfg`"
     On Ceph, anonymous `minio-go` PUTs under `/offsite/backup.velero/kopia/` indicate a plain HTTP endpoint. Check `s3Url`.

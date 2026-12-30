@@ -183,8 +183,9 @@ spec:
               snapshotMoveData: true
               includedNamespaces:
                 - "*"
-              # Both rebuild from Git and a rescan; see docs/operations/backups.md#velero
               excludedNamespaces:
+                # Historical DataUploads make a PVC restore ambiguous.
+                - backup
                 - kube-system
                 - trivy-system
                 # The sessions schedule below takes these.
