@@ -3251,8 +3251,7 @@ overhead than three replicas, safe at <code>failureDomain: host</code> only with
 workers than chunks.</p>
 <h3 id="off-cluster-reader">Off-cluster reader<a class="headerlink" href="#off-cluster-reader" title="Permanent link">&para;</a></h3>
 <p>TrueNAS pulls the <a href="../../operations/backups/#off-cluster-copy">off-cluster copy</a>
-as one S3 user, <code>offsite-reader</code>, which owns the <code>offsite</code> bucket every backup
-writes into, so TrueNAS sees that bucket in its list.</p>
+of Velero and database backups as <code>offsite-reader</code>, the <code>offsite</code> bucket owner.</p>
 <table>
 <thead>
 <tr>
@@ -3280,10 +3279,9 @@ writes into, so TrueNAS sees that bucket in its list.</p>
 </tbody>
 </table>
 <h3 id="backup-writers">Backup writers<a class="headerlink" href="#backup-writers" title="Permanent link">&para;</a></h3>
-<p>Each backup writes into the <code>offsite</code> bucket as its own S3 user, declared as a
-<code>CephObjectStoreUser</code> next to the job or database it belongs to, under the
-prefix <code>offsite/&lt;user&gt;/</code>. Adding a user is all it takes; nothing lists the
-writers by hand.</p>
+<p>Each Ceph writer has a <code>CephObjectStoreUser</code> beside its job or database
+and a prefix <code>offsite/&lt;user&gt;/</code>. The etcd and OpenBao users remain for
+rollback from the <a href="../../operations/backups/#nas-buckets">NAS buckets</a>.</p>
 <table>
 <thead>
 <tr>

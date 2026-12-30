@@ -3165,12 +3165,12 @@
 <tr>
 <td>etcd (raw)</td>
 <td>Nightly</td>
-<td><a href="#etcd">CronJob</a> to the object store</td>
+<td><a href="#etcd">CronJob</a> straight to the NAS</td>
 </tr>
 <tr>
 <td>OpenBao secrets</td>
 <td>Nightly</td>
-<td><a href="#openbao">Raft snapshot CronJob</a> to the object store</td>
+<td><a href="#openbao">Raft snapshot CronJob</a> straight to the NAS</td>
 </tr>
 <tr>
 <td>OpenBao unseal keys</td>
@@ -3195,21 +3195,24 @@
 </tbody>
 </table>
 <h2 id="backup-chain">Backup chain<a class="headerlink" href="#backup-chain" title="Permanent link">&para;</a></h2>
-<p>Each backup writes to its own prefix in Ceph's <code>offsite</code> bucket. TrueNAS
-pulls the bucket and snapshots the copy. Check completion: jobs can overlap
-and databases archive WAL continuously.</p>
+<p>etcd and OpenBao upload to <a href="#nas-buckets">NAS buckets</a>. TrueNAS pulls Velero
+and database backups from Ceph's <code>offsite</code> bucket. Verify completion: jobs
+can overlap and databases archive WAL continuously.</p>
 <pre class="mermaid"><code>flowchart LR
     subgraph cluster["Cluster, Ceph object store"]
         offsite[("offsite")]
-        etcd["etcd-backup&lt;br/&gt;CronJob"] --&gt;|"backup.etcd/"| offsite
-        bao["openbao-snapshot&lt;br/&gt;CronJob"] --&gt;|"backup.openbao/"| offsite
+        etcd["etcd-backup&lt;br/&gt;CronJob"]
+        bao["openbao-snapshot&lt;br/&gt;CronJob"]
         velero["Velero&lt;br/&gt;schedule"] --&gt;|"backup.velero/"| offsite
         cnpg["CloudNativePG&lt;br/&gt;WAL + base backup"] --&gt;|"&amp;lt;namespace&amp;gt;.db/"| offsite
     end
     subgraph nas["TrueNAS"]
         pull["Cloud Sync&lt;br/&gt;PULL, SYNC"] --&gt; dataset[("encrypted&lt;br/&gt;dataset")]
         dataset --&gt; snaps["periodic&lt;br/&gt;ZFS snapshots"]
+        buckets[("backup-etcd&lt;br/&gt;backup-openbao")] --&gt; snaps
     end
+    etcd --&gt; buckets
+    bao --&gt; buckets
     offsite --&gt;|"offsite-reader keys"| pull</code></pre>
 <table>
 <thead>
@@ -3239,12 +3242,10 @@ and databases archive WAL continuously.</p>
 </table>
 <p>Update these times when changing the NAS tasks.</p>
 <h2 id="what-is-not-covered">What is not covered<a class="headerlink" href="#what-is-not-covered" title="Permanent link">&para;</a></h2>
-<p><strong>Every automated backup lands in the same cluster's Ceph first.</strong> That
-protects against operator error (a deleted PVC, a bad <code>prune</code>, a corrupted
-database) and not against losing the cluster, so TrueNAS pulls a
-<a href="#off-cluster-copy">copy</a> nightly. The NAS sits on
-the same LAN, so a fire or theft that takes the cluster can take the copy too;
-nothing leaves the house yet.</p>
+<p><strong>Velero's and the databases' backups land in the same cluster's Ceph
+first</strong>, which does not survive losing the cluster, so TrueNAS pulls a
+<a href="#off-cluster-copy">copy</a> nightly. The NAS sits on the same LAN, so a fire or
+theft can take both; nothing leaves the house yet.</p>
 <p>Nothing backs up the deployment host's <code>output/</code> either:</p>
 <table>
 <thead>
@@ -3302,7 +3303,7 @@ nightly. Chart values and why each is set are in
 <tbody>
 <tr>
 <td>Schedule</td>
-<td>The <code>schedules</code> block in <code>payload/platform/velero/application.yaml</code>: nightly, an hour after etcd so the two never contend for the object store, with a <code>ttl</code> long enough that a bad backup is noticed before the last good one expires</td>
+<td><code>schedules</code> in <code>payload/platform/velero/application.yaml</code> sets nightly backups and their <code>ttl</code></td>
 </tr>
 <tr>
 <td>Scope</td>
@@ -3355,14 +3356,10 @@ etcd.</p>
 </tr>
 <tr>
 <td>Destination</td>
-<td><code>offsite/backup.etcd/</code>, separate from Velero's because it is restored by different means; the job keeps the newest snapshots and deletes the rest, the count is in the manifest</td>
+<td><a href="#nas-buckets">NAS bucket</a> <code>backup-etcd</code></td>
 </tr>
 </tbody>
 </table>
-<p>Two settings there are easy to undo by accident: the DNS policy for a
-host-network pod (the node's <code>resolv.conf</code> cannot resolve the RGW Service), and
-the AWS CLI config file selecting path-style addressing (no environment
-variable sets it).</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>cronjob<span class="w"> </span>etcd-backup
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>logs<span class="w"> </span>job/&lt;most-recent-job&gt;<span class="w"> </span>-c<span class="w"> </span>upload
 </span></code></pre></div>
@@ -3401,9 +3398,7 @@ size reclaimed.</p>
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>logs<span class="w"> </span>job/etcd-defrag-manual
 </span></code></pre></div>
 <h3 id="taking-one-by-hand">Taking one by hand<a class="headerlink" href="#taking-one-by-hand" title="Permanent link">&para;</a></h3>
-<p>Run the nightly job now; it uploads to <code>backup.etcd/</code> like any other night,
-so nothing is left on a node. Fetch it from there with the reader's keys, per
-<a href="#copying-the-backups-off-the-cluster">Copying the backups off the cluster</a>.</p>
+<p>Run the nightly job now; it uploads like any other night.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>create<span class="w"> </span>job<span class="w"> </span>--from<span class="o">=</span>cronjob/etcd-backup<span class="w"> </span>etcd-backup-manual
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span><span class="nb">wait</span><span class="w"> </span>--for<span class="o">=</span><span class="nv">condition</span><span class="o">=</span><span class="nb">complete</span><span class="w"> </span>job/etcd-backup-manual<span class="w"> </span>--timeout<span class="o">=</span>10m
 </span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>logs<span class="w"> </span>job/etcd-backup-manual<span class="w"> </span>-c<span class="w"> </span>upload
@@ -3429,7 +3424,7 @@ snapshot nightly, between the etcd snapshot and Velero.</p>
 </tr>
 <tr>
 <td>Destination</td>
-<td><code>offsite/backup.openbao/</code>; the job keeps the newest snapshots and deletes the rest, the count is in the manifest</td>
+<td><a href="#nas-buckets">NAS bucket</a> <code>backup-openbao</code></td>
 </tr>
 <tr>
 <td>CLI version</td>
@@ -3449,8 +3444,7 @@ snapshot nightly, between the etcd snapshot and Velero.</p>
 hold the unseal keys and is useless without them — see
 <a href="../../platform/openbao/">OpenBao</a>.</p>
 <h2 id="off-cluster-copy">Off-cluster copy<a class="headerlink" href="#off-cluster-copy" title="Permanent link">&para;</a></h2>
-<p>TrueNAS pulls <a href="#backup-chain"><code>offsite</code></a>. The <a href="#nas-buckets">NAS bucket checks</a>
-use separate credentials.</p>
+<p>TrueNAS pulls <a href="#backup-chain"><code>offsite</code></a> independently of direct uploads.</p>
 <table>
 <thead>
 <tr>
@@ -3518,11 +3512,16 @@ Which users the bucket policy grants:</p>
 <li>Run the pull manually and confirm <code>SUCCESS</code> before snapshotting.</li>
 </ol>
 <h3 id="nas-buckets">NAS buckets<a class="headerlink" href="#nas-buckets" title="Permanent link">&para;</a></h3>
+<p>Both jobs use <code>payload/platform/backup/nas-upload.yaml</code> for path-style S3
+and retention. A failed size check or listing stops pruning. NAS downtime
+fails backups; applications keep running.</p>
 <ol>
 <li><a href="https://www.truenas.com/docs/scale/27/shares/s3objectstorage/configurings3objectstorage/">Configure TrueNAS S3</a>
    with a trusted TLS listener matching <code>payload/platform/backup/nas-credentials.yaml</code>.
-   Create <code>backup-etcd</code> and <code>backup-openbao</code> under an encrypted parent <strong>outside
-   the Cloud Sync destination</strong>. Verify recursive ZFS snapshots cover both.</li>
+   Under <strong>Shares → Object Storage (S3) Buckets → Add</strong>, create <code>backup-etcd</code>
+   and <code>backup-openbao</code> with <strong>New Dataset</strong> under an encrypted parent
+   <strong>outside the Cloud Sync destination</strong>. Existing datasets are served read-only.
+   Verify both rows are enabled and recursive ZFS snapshots cover their datasets.</li>
 <li>Give each bucket a dedicated owner and key without <strong>Manage Buckets</strong>.
    Keep recovery access independent of OpenBao. Run <code>make bao-policies</code>, then
    <code>make bao-secrets</code> on the deployment host.</li>
@@ -3535,6 +3534,13 @@ Which users the bucket policy grants:</p>
 </span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span><span class="nb">jobs</span>
 </span></code></pre></div>
 </li>
+<li>
+<p>Trigger both jobs. Download the objects independently, match their SHA-256
+   against the upload logs and check <code>etcdutl snapshot status</code> and the OpenBao
+   archive's <code>SHA256SUMS</code>. Verify recovery from ZFS and seven nightly runs
+   before moving another writer. On failure, revert the writer change;
+   retain Ceph users and snapshots.</p>
+</li>
 </ol>
 <h3 id="checking-the-reader">Checking the reader<a class="headerlink" href="#checking-the-reader" title="Permanent link">&para;</a></h3>
 <p>From any machine on the LAN, with the reader's keys exported as
@@ -3543,7 +3549,7 @@ listed and holds one prefix per writer:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">AWS_CONFIG_FILE</span><span class="o">=</span><span class="k">$(</span>mktemp<span class="k">)</span><span class="w">    </span><span class="c1"># path-style addressing, without touching ~/.aws</span>
 </span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="nb">printf</span><span class="w"> </span><span class="s1">'[default]\ns3 =\n    addressing_style = path\n'</span><span class="w"> </span>&gt;<span class="w"> </span><span class="s2">"</span><span class="nv">$AWS_CONFIG_FILE</span><span class="s2">"</span>
 </span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>aws<span class="w"> </span>--endpoint-url<span class="w"> </span>https://s3.infra.k8s.wlkr.ch<span class="w"> </span>--region<span class="w"> </span>eu-central-1<span class="w"> </span>s3<span class="w"> </span>ls<span class="w">                </span><span class="c1"># offsite</span>
-</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>aws<span class="w"> </span>--endpoint-url<span class="w"> </span>https://s3.infra.k8s.wlkr.ch<span class="w"> </span>--region<span class="w"> </span>eu-central-1<span class="w"> </span>s3<span class="w"> </span>ls<span class="w"> </span>s3://offsite/<span class="w">   </span><span class="c1"># backup.etcd/, backup.velero/, &lt;namespace&gt;.db/, ...</span>
+</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>aws<span class="w"> </span>--endpoint-url<span class="w"> </span>https://s3.infra.k8s.wlkr.ch<span class="w"> </span>--region<span class="w"> </span>eu-central-1<span class="w"> </span>s3<span class="w"> </span>ls<span class="w"> </span>s3://offsite/<span class="w">   </span><span class="c1"># backup.velero/, &lt;namespace&gt;.db/, ...</span>
 </span></code></pre></div>
 <h3 id="copying-the-backups-off-the-cluster">Copying the backups off the cluster<a class="headerlink" href="#copying-the-backups-off-the-cluster" title="Permanent link">&para;</a></h3>
 <p>By hand, before a reinstall or for a copy kept elsewhere, the same keys and
@@ -3557,7 +3563,7 @@ clone.</p>
 rebuilt cluster gets the dataset pushed back first, with the keys of the new
 <code>offsite-bucket</code> claim. Each writer reaches the objects under its prefix
 whoever wrote them, since the bucket policy grants the prefix. The etcd and
-OpenBao restores take the file straight from the copy.</p>
+OpenBao restores take the file straight from their NAS bucket.</p>
 <ol>
 <li>
 <p>Once Rook has bound <code>offsite-bucket</code> again, export its keys and the
@@ -3652,8 +3658,7 @@ come back together. Flatcar ships no <code>etcdutl</code>, so run it from the et
 the CronJob uses. Upstream:
 <a href="https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#restoring-an-etcd-cluster">Restoring an etcd cluster</a>.</p>
 <ol>
-<li>Copy the snapshot, from <code>backup.etcd/</code> in the off-cluster copy
-   (<a href="#off-cluster-copy">Off-cluster copy</a>),
+<li>Copy the snapshot, from the <a href="#nas-buckets">NAS bucket</a> <code>backup-etcd</code>,
    to every control-plane node as <code>/var/lib/etcd-restore/snapshot.db</code>.</li>
 <li>
 <p>On every control-plane node, stop the API server and etcd by moving their
@@ -3704,9 +3709,9 @@ the CronJob uses. Upstream:
 <h3 id="rebuild-from-scratch">Rebuild from scratch<a class="headerlink" href="#rebuild-from-scratch" title="Permanent link">&para;</a></h3>
 <ol>
 <li>Have the Git repository, the OpenBao unseal keys and operator login, and
-   the <a href="#off-cluster-copy">off-cluster copy</a> of <code>backup.openbao/</code> and
-   <code>backup.velero/</code>; an etcd snapshot from it is optional and skips
-   re-issuing certificates.</li>
+   the newest snapshot in <code>backup-openbao</code> and the
+   <a href="#off-cluster-copy">off-cluster copy</a> of <code>backup.velero/</code>; an etcd
+   snapshot is optional and skips re-issuing certificates.</li>
 <li>Move the old <code>openbao-init.json</code> and <code>openbao-operator.json</code> out of
    <code>output/credentials/</code>: <code>make bao-init</code> refuses while either exists, because
    keys from another cluster unseal nothing.</li>

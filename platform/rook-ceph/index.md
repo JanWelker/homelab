@@ -34,7 +34,7 @@ A `CephObjectStore` provides an S3 endpoint at `http://rook-ceph-rgw-object-stor
 
 ### Off-cluster reader
 
-TrueNAS pulls the [off-cluster copy](<https://homelab.wlkr.ch/operations/backups/index.md#off-cluster-copy>) as one S3 user, `offsite-reader`, which owns the `offsite` bucket every backup writes into, so TrueNAS sees that bucket in its list.
+TrueNAS pulls the [off-cluster copy](<https://homelab.wlkr.ch/operations/backups/index.md#off-cluster-copy>) of Velero and database backups as `offsite-reader`, the `offsite` bucket owner.
 
 | Setting | Why |
 | --- | --- |
@@ -45,7 +45,7 @@ TrueNAS pulls the [off-cluster copy](<https://homelab.wlkr.ch/operations/backups
 
 ### Backup writers
 
-Each backup writes into the `offsite` bucket as its own S3 user, declared as a `CephObjectStoreUser` next to the job or database it belongs to, under the prefix `offsite/<user>/`. Adding a user is all it takes; nothing lists the writers by hand.
+Each Ceph writer has a `CephObjectStoreUser` beside its job or database and a prefix `offsite/<user>/`. The etcd and OpenBao users remain for rollback from the [NAS buckets](<https://homelab.wlkr.ch/operations/backups/index.md#nas-buckets>).
 
 | Setting | Why |
 | --- | --- |
