@@ -3024,8 +3024,8 @@ WAL segments and takes base backups for <code>ScheduledBackup</code>.</p>
 <td>The in-tree field is deprecated upstream and due for removal</td>
 </tr>
 <tr>
-<td>One <a href="../rook-ceph/#backup-writers">backup writer</a> per database, in its own namespace</td>
-<td>Its keys exist only there and reach only its prefix of <code>offsite</code></td>
+<td>One <a href="../rook-ceph/#backup-writers">backup writer</a> per database</td>
+<td>Each writes only its own <code>offsite</code> prefix. <a href="../../operations/backups/#off-cluster-copy">Protect archived credentials</a></td>
 </tr>
 <tr>
 <td>RGW over the HTTPS Gateway</td>

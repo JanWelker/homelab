@@ -37,7 +37,7 @@ The [Barman Cloud plugin](<https://cloudnative-pg.io/plugin-barman-cloud/>) inje
 | Choice | Why |
 | --- | --- |
 | The plugin, not `spec.backup.barmanObjectStore` | The in-tree field is deprecated upstream and due for removal |
-| One [backup writer](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#backup-writers>) per database, in its own namespace | Its keys exist only there and reach only its prefix of `offsite` |
+| One [backup writer](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#backup-writers>) per database | Each writes only its own `offsite` prefix. [Protect archived credentials](<https://homelab.wlkr.ch/operations/backups/index.md#off-cluster-copy>) |
 | RGW over the HTTPS Gateway | TLS protects database contents in transit |
 | Nightly base backups | WAL covers the intervals. Archiving to Ceph keeps a NAS outage from filling database volumes |
 | `retentionPolicy` | Match Velero's `ttl` in each `backup.yaml` for a common recovery window |

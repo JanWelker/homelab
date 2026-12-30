@@ -2994,8 +2994,8 @@ the space.</p>
 <p>Verify <a href="../backups/#nas-buckets">direct NAS backups</a> and their ZFS snapshots before wiping storage.</p>
 </div>
 <ol>
-<li>Confirm the <a href="../backups/#off-cluster-copy">off-cluster copy</a> ran after the
-   last nightly backup, and copy anything in a PVC not reproducible from Git.</li>
+<li>Verify <a href="../backups/#velero">Velero coverage</a>. <a href="../backups/#copying-the-backups-off-the-cluster">Copy</a>
+   required database archives separately and preserve unbacked PVC data.</li>
 <li>Edit whatever needs editing under <code>ansible/</code>.</li>
 <li>
 <p>Regenerate both Ignition configs and serve them.</p>

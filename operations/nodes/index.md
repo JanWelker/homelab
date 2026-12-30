@@ -140,7 +140,7 @@ The disk layout is applied by Ignition at install only; [reprovisioning](<#repro
 >
 > Verify [direct NAS backups](<https://homelab.wlkr.ch/operations/backups/index.md#nas-buckets>) and their ZFS snapshots before wiping storage.
 
-1. Confirm the [off-cluster copy](<https://homelab.wlkr.ch/operations/backups/index.md#off-cluster-copy>) ran after the last nightly backup, and copy anything in a PVC not reproducible from Git.
+1. Verify [Velero coverage](<https://homelab.wlkr.ch/operations/backups/index.md#velero>). [Copy](<https://homelab.wlkr.ch/operations/backups/index.md#copying-the-backups-off-the-cluster>) required database archives separately and preserve unbacked PVC data.
 2. Edit whatever needs editing under `ansible/`.
 3. Regenerate both Ignition configs and serve them.
 

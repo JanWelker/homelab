@@ -3195,8 +3195,8 @@ OpenBao stays out: it holds Authentik's own database password, a loop.</p>
    the mail path is not itself unmonitored.</li>
 <li>Move etcd encryption to a KMS provider, removing the static
    <code>encryption_key</code> in <code>output/credentials/</code>.</li>
-<li>Get a backup copy off the site: TrueNAS pulls the <code>offsite</code> bucket to the
-   LAN, which survives losing the cluster but not the site.</li>
+<li>Store a <a href="../../operations/backups/#backup-chain">backup</a> off site. Ceph and
+   TrueNAS share the same site.</li>
 </ol>
 <p>See <a href="../limitations/">Known Limitations</a> for the operational counterparts.</p>
 

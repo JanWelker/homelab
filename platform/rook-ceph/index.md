@@ -34,12 +34,12 @@ A `CephObjectStore` provides an S3 endpoint at `http://rook-ceph-rgw-object-stor
 
 ### Off-cluster reader
 
-TrueNAS [pulls](<https://homelab.wlkr.ch/operations/backups/index.md#off-cluster-copy>) database archives and older backups as `offsite-reader`, the `offsite` bucket owner.
+`offsite-reader` owns `offsite` even with [Cloud Sync](<https://homelab.wlkr.ch/operations/backups/index.md#off-cluster-copy>) disabled. Revoking its sole key jeopardises policy updates.
 
 | Setting | Why |
 | --- | --- |
-| `CephObjectStoreUser` in `rook-ceph/offsite-reader.yaml` | One key pair for the pull, in the Secret `rook-ceph-object-user-object-store-offsite-reader` and, through `bucketOwner`, in the `offsite-bucket` claim's Secret |
-| `bucketOwner: offsite-reader` on `backup/offsite-bucket` | S3 lists only the buckets a user owns, and TrueNAS's Cloud Sync form picks the bucket from that list. A bucket has exactly one owner |
+| `CephObjectStoreUser` in `rook-ceph/offsite-reader.yaml` | After rotation verify `rook-ceph-object-user-object-store-offsite-reader` and the claim's Secret agree, the old key fails, and a policy update succeeds |
+| `bucketOwner: offsite-reader` on `backup/offsite-bucket` | TrueNAS lists buckets owned by its S3 user. Keep the owner and claim together |
 | Full `opMask` | Rook creates an owned bucket and sets its policy with the owner's own keys |
 | `obcAllowAdditionalConfigFields` in `rook-ceph-operator/kustomization.yaml` | Rook ignores `bucketPolicy` and `bucketOwner` unless listed. `bucketOwner` hands a claim the keys of the user it names, so the `obc-bucket-owner` [admission policy](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>) allows it on that one claim only |
 

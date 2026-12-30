@@ -3250,8 +3250,8 @@ The data pool is erasure coded (<code>dataChunks</code> and <code>codingChunks</
 overhead than three replicas, safe at <code>failureDomain: host</code> only with more
 workers than chunks.</p>
 <h3 id="off-cluster-reader">Off-cluster reader<a class="headerlink" href="#off-cluster-reader" title="Permanent link">&para;</a></h3>
-<p>TrueNAS <a href="../../operations/backups/#off-cluster-copy">pulls</a> database archives
-and older backups as <code>offsite-reader</code>, the <code>offsite</code> bucket owner.</p>
+<p><code>offsite-reader</code> owns <code>offsite</code> even with <a href="../../operations/backups/#off-cluster-copy">Cloud Sync</a>
+disabled. Revoking its sole key jeopardises policy updates.</p>
 <table>
 <thead>
 <tr>
@@ -3262,11 +3262,11 @@ and older backups as <code>offsite-reader</code>, the <code>offsite</code> bucke
 <tbody>
 <tr>
 <td><code>CephObjectStoreUser</code> in <code>rook-ceph/offsite-reader.yaml</code></td>
-<td>One key pair for the pull, in the Secret <code>rook-ceph-object-user-object-store-offsite-reader</code> and, through <code>bucketOwner</code>, in the <code>offsite-bucket</code> claim's Secret</td>
+<td>After rotation verify <code>rook-ceph-object-user-object-store-offsite-reader</code> and the claim's Secret agree, the old key fails, and a policy update succeeds</td>
 </tr>
 <tr>
 <td><code>bucketOwner: offsite-reader</code> on <code>backup/offsite-bucket</code></td>
-<td>S3 lists only the buckets a user owns, and TrueNAS's Cloud Sync form picks the bucket from that list. A bucket has exactly one owner</td>
+<td>TrueNAS lists buckets owned by its S3 user. Keep the owner and claim together</td>
 </tr>
 <tr>
 <td>Full <code>opMask</code></td>

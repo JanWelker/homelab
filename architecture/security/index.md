@@ -129,6 +129,6 @@ Roughly in order of value against effort:
 1. Narrow `sourceRepos` on the AppProjects to this repository and the Helm repositories actually in use.
 2. Add a second Alertmanager receiver on a different transport, so a failure of the mail path is not itself unmonitored.
 3. Move etcd encryption to a KMS provider, removing the static `encryption_key` in `output/credentials/`.
-4. Get a backup copy off the site: TrueNAS pulls the `offsite` bucket to the LAN, which survives losing the cluster but not the site.
+4. Store a [backup](<https://homelab.wlkr.ch/operations/backups/index.md#backup-chain>) off site. Ceph and TrueNAS share the same site.
 
 See [Known Limitations](<https://homelab.wlkr.ch/architecture/limitations/index.md>) for the operational counterparts.
