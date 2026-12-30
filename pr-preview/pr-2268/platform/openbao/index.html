@@ -3282,11 +3282,9 @@ shares, counted in <code>scripts/bao-init.sh</code>, only authorise a
 <h3 id="kv-layout">KV layout<a class="headerlink" href="#kv-layout" title="Permanent link">&para;</a></h3>
 <p>One KV v2 engine at <code>kv/</code>; every leaf is <code>&lt;workload&gt;/&lt;purpose&gt;</code>, where a
 workload's prefix is its namespace, the only one
-<a href="#kubernetes-auth">its store</a> reaches. ExternalSecrets reference <code>cert-manager/route53</code> without the <code>data/</code> prefix ESO
-adds itself. A path is written by exactly one of two things: a <code>PushSecret</code>
+<a href="#kubernetes-auth">its store</a> reaches. ExternalSecrets omit ESO's <code>data/</code> prefix. A path is written by exactly one of two things: a <code>PushSecret</code>
 beside the <code>ExternalSecret</code> that reads it, when every value is random — see
-<a href="#generated-secrets">Generated secrets</a> — or <code>make bao-secrets</code> (an agent
-session's PAT: <code>make claude-session-pat</code>), when a value belongs to an account
+<a href="#generated-secrets">Generated secrets</a> — or <code>make bao-secrets</code>, when a value belongs to an account
 outside the cluster. A path never mixes the two, because
 a <code>bao kv put</code> replaces the whole path.</p>
 <table>
@@ -3354,6 +3352,11 @@ a <code>bao kv put</code> replaces the whole path.</p>
 <td>One agent session's GitHub PAT, for any session name: <code>make claude-session-pat SESSION=&lt;session&gt;</code> stores it, adding <code>DELETE=1</code> removes the path. Not part of <code>make bao-secrets</code>; write it before the session's first sync. Empty until typed in</td>
 </tr>
 <tr>
+<td><code>backup/nas-etcd</code>, <code>backup/nas-openbao</code>, <code>backup/nas-velero</code></td>
+<td><code>access-key-id</code>, <code>secret-access-key</code></td>
+<td><a href="../../operations/backups/#nas-buckets">NAS buckets</a></td>
+</tr>
+<tr>
 <td><code>velero/repository</code> (generated)</td>
 <td><code>password</code></td>
 <td>Velero, as the kopia password of every backup repository — <a href="../velero/#repository-password">Repository password</a>; changing it orphans every volume backup</td>
@@ -3370,7 +3373,7 @@ a <code>bao kv put</code> replaces the whole path.</p>
 </tr>
 </tbody>
 </table>
-<p>The two <code>route53</code> leaves are separate IAM users on purpose: cert-manager's
+<p>The <code>route53</code> leaves use separate IAM users: cert-manager's
 <a href="../cert-manager/#configuration">policy</a> allows only <code>_acme-challenge</code> TXT
 records, while a stolen external-dns key can repoint hostnames.</p>
 <h3 id="generated-secrets">Generated secrets<a class="headerlink" href="#generated-secrets" title="Permanent link">&para;</a></h3>

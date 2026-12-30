@@ -3038,9 +3038,9 @@ sensitive is committed to Git.</p>
 <li>A Kubernetes <code>Secret</code> is base64, not encryption. Anyone with <code>get secrets</code> in
   a namespace can read what ESO materialised there. Encryption at rest protects
   the bytes in etcd, not the API.</li>
-<li>Velero's resource backups hold every <code>Secret</code> as plain JSON under the <code>offsite</code>
-  bucket's <code>backup.velero/</code> prefix, so its keys and RGW bypass encryption at rest; only the volume data
-  is encrypted — see <a href="../../platform/velero/#repository-password">Velero</a>.</li>
+<li>Velero archives included <code>Secret</code> objects as plain JSON. Protect both storage
+  locations and their keys like etcd; <a href="../../platform/velero/#repository-password">Kopia</a>
+  encrypts only volume data.</li>
 </ul>
 <h3 id="encryption-at-rest">Encryption at rest<a class="headerlink" href="#encryption-at-rest" title="Permanent link">&para;</a></h3>
 <p>The API server encrypts <code>secrets</code> with <code>secretbox</code> before they reach etcd
@@ -3194,8 +3194,8 @@ OpenBao stays out: it holds Authentik's own database password, a loop.</p>
    the mail path is not itself unmonitored.</li>
 <li>Move etcd encryption to a KMS provider, removing the static
    <code>encryption_key</code> in <code>output/credentials/</code>.</li>
-<li>Get a backup copy off the site: TrueNAS pulls the <code>offsite</code> bucket to the
-   LAN, which survives losing the cluster but not the site.</li>
+<li>Store a <a href="../../operations/backups/#backup-chain">backup</a> off site. Ceph and
+   TrueNAS share the same site.</li>
 </ol>
 <p>See <a href="../limitations/">Known Limitations</a> for the operational counterparts.</p>
 

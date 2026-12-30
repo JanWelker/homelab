@@ -2961,12 +2961,12 @@ OSD on that node is gone. Only the last partition can grow without a reinstall,
 and <code>rook-osd</code> cannot shrink in place because Ceph has already written across
 the space.</p>
 <div class="admonition danger">
-<p class="admonition-title">The backups are inside the thing being wiped</p>
-<p>Every backup CronJob and Velero write to the Ceph object store this destroys — see <a href="../backups/#what-is-not-covered">Backups &amp; Recovery</a>. Copy anything you intend to restore from <strong>off-cluster</strong> first.</p>
+<p class="admonition-title">Wiping Ceph destroys database archives</p>
+<p>Verify <a href="../backups/#nas-buckets">direct NAS backups</a> and their ZFS snapshots before wiping storage.</p>
 </div>
 <ol>
-<li>Confirm the <a href="../backups/#off-cluster-copy">off-cluster copy</a> ran after the
-   last nightly backup, and copy anything in a PVC not reproducible from Git.</li>
+<li>Verify <a href="../backups/#velero">Velero coverage</a>. <a href="../backups/#copying-the-backups-off-the-cluster">Copy</a>
+   required database archives separately and preserve unbacked PVC data.</li>
 <li>Edit whatever needs editing under <code>ansible/</code>.</li>
 <li>
 <p>Regenerate both Ignition configs and serve them.</p>

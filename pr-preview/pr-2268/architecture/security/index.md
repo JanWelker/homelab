@@ -62,7 +62,7 @@ Secrets live in [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md>) a
 - No root token is kept: `make bao-init` revokes it once it has created the [operator login](<https://homelab.wlkr.ch/platform/openbao/index.md#operator-credential>), and one is generated from the shares when needed. The operator login reads and writes every KV path, so `output/credentials/` is as sensitive as before, but it cannot change policies or auth methods.
 - A workload's namespace reaches only `kv/<namespace>/` in OpenBao; the platform's store refuses every other namespace — see [Kubernetes auth](<https://homelab.wlkr.ch/platform/openbao/index.md#kubernetes-auth>).
 - A Kubernetes `Secret` is base64, not encryption. Anyone with `get secrets` in a namespace can read what ESO materialised there. Encryption at rest protects the bytes in etcd, not the API.
-- Velero's resource backups hold every `Secret` as plain JSON under the `offsite` bucket's `backup.velero/` prefix, so its keys and RGW bypass encryption at rest; only the volume data is encrypted — see [Velero](<https://homelab.wlkr.ch/platform/velero/index.md#repository-password>).
+- Velero archives included `Secret` objects as plain JSON. Protect both storage locations and their keys like etcd; [Kopia](<https://homelab.wlkr.ch/platform/velero/index.md#repository-password>) encrypts only volume data.
 
 ### Encryption at rest
 
@@ -129,6 +129,6 @@ Roughly in order of value against effort:
 1. Narrow `sourceRepos` on the AppProjects to this repository and the Helm repositories actually in use.
 2. Add a second Alertmanager receiver on a different transport, so a failure of the mail path is not itself unmonitored.
 3. Move etcd encryption to a KMS provider, removing the static `encryption_key` in `output/credentials/`.
-4. Get a backup copy off the site: TrueNAS pulls the `offsite` bucket to the LAN, which survives losing the cluster but not the site.
+4. Store a [backup](<https://homelab.wlkr.ch/operations/backups/index.md#backup-chain>) off site. Ceph and TrueNAS share the same site.
 
 See [Known Limitations](<https://homelab.wlkr.ch/architecture/limitations/index.md>) for the operational counterparts.
