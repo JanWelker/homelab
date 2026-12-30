@@ -25,7 +25,7 @@ Ignition declares it with `format: none` and `wipe_filesystem: true`, because `c
 
 | StorageClass | Provides | Notes |
 | --- | --- | --- |
-| `rook-ceph-block` | RBD block volumes, cluster default | `ReadWriteOnce` only; `ReadWriteMany` needs CephFS, which is not enabled. Block PVs are deleted with their claim, and every Application prunes, so removing a PVC from Git removes the volume — see [Backups](<https://homelab.wlkr.ch/operations/backups/index.md>) |
+| `rook-ceph-block` | RBD block volumes, cluster default | `ReadWriteOnce` only; `ReadWriteMany` needs CephFS. Pruning a PVC deletes its volume; see [Backups](<https://homelab.wlkr.ch/operations/backups/index.md>) |
 | `ceph-bucket` | S3 buckets | `Retain` preserves data. Deleting the owner's claim can [revoke owner and writer access](<https://github.com/rook/rook/blob/bc13753df71b0667c2a2afa511e2d07c0ead3b69/pkg/operator/ceph/object/bucket/provisioner.go#L343-L363>) |
 
 ### Object storage
@@ -144,7 +144,7 @@ Add `storageClassName: rook-ceph-block` to say so explicitly. A Deployment with 
 
 See [Authentik's claim](<https://github.com/JanWelker/homelab/blob/main/payload/platform/authentik/backup.yaml>). The [apps project](<https://homelab.wlkr.ch/platform/argocd/index.md#projects>) cannot submit claims yet. Recreating a claim changes its [generated RGW user](<https://github.com/rook/rook/blob/bc13753df71b0667c2a2afa511e2d07c0ead3b69/pkg/operator/ceph/object/bucket/rgw-handlers.go#L118-L125>).
 
-1. Check `<namespace>-db` in RGW, `obc-<namespace>-db-archive` (`ObjectBucket`) and `db-archive` (claim, ConfigMap and Secret) are free. Rook replaces both generated objects on reconciliation.
+1. Run `radosgw-admin bucket list` with `--rgw-realm`, `--rgw-zonegroup` and `--rgw-zone` from the gateway's arguments. Require `loki` and `offsite`. Check `<namespace>-db` in RGW, `obc-<namespace>-db-archive` (`ObjectBucket`) and `db-archive` (claim, ConfigMap and Secret) are free. Rook replaces both generated objects on reconciliation.
 2. Require `Bound`, matching `BUCKET_NAME` and the [Velero exclusion](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>) on the owned Secret after creation and updates. Keep the claim in Velero.
 3. Before switching Barman, verify emptiness, upload, readback, deletion and cross-bucket denials with `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Keep [existing writers](<#backup-writers>) through archive expiry.
 

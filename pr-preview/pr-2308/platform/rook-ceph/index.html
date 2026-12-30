@@ -3225,7 +3225,7 @@ Ceph declines any device that already carries a filesystem; see
 <tr>
 <td><code>rook-ceph-block</code></td>
 <td>RBD block volumes, cluster default</td>
-<td><code>ReadWriteOnce</code> only; <code>ReadWriteMany</code> needs CephFS, which is not enabled. Block PVs are deleted with their claim, and every Application prunes, so removing a PVC from Git removes the volume — see <a href="../../operations/backups/">Backups</a></td>
+<td><code>ReadWriteOnce</code> only; <code>ReadWriteMany</code> needs CephFS. Pruning a PVC deletes its volume; see <a href="../../operations/backups/">Backups</a></td>
 </tr>
 <tr>
 <td><code>ceph-bucket</code></td>
@@ -3466,7 +3466,9 @@ with two replicas sharing one RWO PVC schedules one pod and leaves the other in
 The <a href="../argocd/#projects">apps project</a> cannot submit claims yet.
 Recreating a claim changes its <a href="https://github.com/rook/rook/blob/bc13753df71b0667c2a2afa511e2d07c0ead3b69/pkg/operator/ceph/object/bucket/rgw-handlers.go#L118-L125">generated RGW user</a>.</p>
 <ol>
-<li>Check <code>&lt;namespace&gt;-db</code> in RGW, <code>obc-&lt;namespace&gt;-db-archive</code> (<code>ObjectBucket</code>)
+<li>Run <code>radosgw-admin bucket list</code> with <code>--rgw-realm</code>, <code>--rgw-zonegroup</code> and
+   <code>--rgw-zone</code> from the gateway's arguments. Require <code>loki</code> and <code>offsite</code>.
+   Check <code>&lt;namespace&gt;-db</code> in RGW, <code>obc-&lt;namespace&gt;-db-archive</code> (<code>ObjectBucket</code>)
    and <code>db-archive</code> (claim, ConfigMap and Secret) are free. Rook replaces both
    generated objects on reconciliation.</li>
 <li>Require <code>Bound</code>, matching <code>BUCKET_NAME</code> and the <a href="../security-policies/#admission-policies">Velero exclusion</a>
