@@ -1,7 +1,6 @@
 ---
-# One S3 user per nightly job here, each writing only offsite/<user>/ through
-# the bucket policy offsite-policy maintains. See
-# docs/platform/rook-ceph.md#backup-writers
+# Retain writers for rollback and Velero's expiry of Ceph backups.
+# See docs/platform/rook-ceph.md#backup-writers
 apiVersion: ceph.rook.io/v1
 kind: CephObjectStoreUser
 metadata:

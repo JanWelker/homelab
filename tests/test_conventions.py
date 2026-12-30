@@ -8,6 +8,7 @@ documents its rule. An exception is an ALLOWED entry with its reason; an
 entry nothing matches any more fails too, so the list cannot rot.
 """
 
+import fnmatch
 import importlib.util
 import json
 import os
@@ -272,6 +273,86 @@ def test_rook_pool_and_store_require_explicit_prune_approval(rendered):
     assert {'Prune=confirm', 'Delete=false'} <= set(app['spec']['syncPolicy']['syncOptions'])
     kinds = {obj['kind'] for obj in rendered['rook-ceph-cluster']}
     assert {'CephCluster', 'CephBlockPool', 'CephObjectStore'} <= kinds
+
+
+def test_velero_writes_to_nas_and_keeps_ceph_for_recovery(rendered):
+    velero = rendered['velero']
+    locations = {
+        o['metadata']['name']: o['spec'] for o in velero if o['kind'] == 'BackupStorageLocation'
+    }
+    assert set(locations) == {'default', 'nas'}
+    assert [name for name, spec in locations.items() if spec.get('default')] == ['nas']
+    assert all(spec['accessMode'] == 'ReadWrite' for spec in locations.values())
+    [server] = [o for o in velero if o['kind'] == 'Deployment']
+    [container] = [c for c in pod_spec(server)['containers'] if c['name'] == 'velero']
+    assert '--default-backup-storage-location=nas' in container['args']
+
+    schedules = {o['metadata']['name']: o['spec'] for o in velero if o['kind'] == 'Schedule'}
+    assert set(schedules) == {'velero-daily', 'velero-sessions'}
+    for spec in schedules.values():
+        assert not spec.get('paused')
+        assert spec['template']['storageLocation'] == 'nas'
+        assert spec['template']['snapshotMoveData'] is True
+    daily = schedules['velero-daily']['template']
+    sessions = schedules['velero-sessions']['template']
+    assert daily['includedNamespaces'] == ['*']
+    assert set(daily['excludedNamespaces']) == {'backup', 'kube-system', 'trivy-system', 'claude-*'}
+    assert sessions['includedNamespaces'] == ['claude-*']
+    assert 'secrets' in sessions['excludedNamespaceScopedResources']
+
+
+def test_velero_skips_generated_ceph_keys(rendered):
+    """Rook needs the user definition to regenerate its Secret on recovery."""
+    exclude = 'velero.io/exclude-from-backup'
+    for app, user in objects(rendered, 'CephObjectStoreUser'):
+        if user['metadata']['namespace'] == 'backup':  # Already outside both schedules.
+            continue
+        labels = user['spec'].get('secretTemplate', {}).get('labels', {})
+        assert labels.get(exclude) == 'true', ref(app, user)
+        assert exclude not in user['metadata'].get('labels', {}), ref(app, user)
+
+
+def test_velero_covers_database_volumes(rendered):
+    """The NAS recovery path needs every instance PVC, including replicas."""
+    daily = next(
+        obj['spec']['template']
+        for obj in rendered['velero']
+        if obj['kind'] == 'Schedule' and obj['metadata']['name'] == 'velero-daily'
+    )
+    assert daily.get('snapshotVolumes') is not False
+    assert set(daily['excludedResources']) == {'events', 'events.events.k8s.io'}
+    assert not any(
+        daily.get(key)
+        for key in (
+            'includedResources',
+            'includedNamespaceScopedResources',
+            'excludedNamespaceScopedResources',
+            'labelSelector',
+            'orLabelSelectors',
+            'resourcePolicy',
+        )
+    )
+    sources = dict(rendered)
+    apps = pathlib.Path(os.environ.get('HOMELAB_APPS') or ROOT.parent / 'homelab-apps')
+    if 'HOMELAB_APPS' in os.environ or apps.is_dir():
+        databases = list(apps.glob('*/database.yaml'))
+        assert databases, f'No workload database manifests found in {apps}'
+        for path in databases:
+            sources[str(path)] = [obj for obj in yaml.safe_load_all(path.read_text()) if obj]
+    for app, obj in objects(sources, 'Cluster', 'PersistentVolumeClaim'):
+        metadata = obj['metadata']
+        labels = metadata.get('labels', {})
+        group = obj['apiVersion'].partition('/')[0]
+        if obj['kind'] == 'Cluster' and group == 'postgresql.cnpg.io':
+            inherited = obj['spec'].get('inheritedMetadata', {}).get('labels', {})
+            assert 'velero.io/exclude-from-backup' not in inherited, ref(app, obj)
+        elif obj['kind'] != 'PersistentVolumeClaim' or 'cnpg.io/cluster' not in labels:
+            continue
+        assert 'velero.io/exclude-from-backup' not in labels, ref(app, obj)
+        assert not any(
+            fnmatch.fnmatchcase(metadata['namespace'], pattern)
+            for pattern in daily['excludedNamespaces']
+        ), ref(app, obj)
 
 
 def cpu_limits(value, path=''):

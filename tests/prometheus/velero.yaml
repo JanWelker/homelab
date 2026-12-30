@@ -1,0 +1,24 @@
+---
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+  - name: A sustained NAS failure is independent of a short Ceph interruption
+    interval: 1m
+    input_series:
+      - series: velero_backup_location_status_gauge{namespace="backup",job="velero",backup_location_name="default"}
+        values: '1 0+0x3 1+0x20'
+      - series: velero_backup_location_status_gauge{namespace="backup",job="velero",backup_location_name="nas"}
+        values: '1 0+0x15 1+0x8'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: VeleroBackupStorageLocationUnavailable
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: VeleroBackupStorageLocationUnavailable
+        exp_alerts:
+          - exp_labels: {namespace: backup, backup_location_name: nas, severity: critical}
+            exp_annotations:
+              message: Velero backup storage location nas is unavailable.
+      - eval_time: 17m
+        alertname: VeleroBackupStorageLocationUnavailable
+        exp_alerts: []

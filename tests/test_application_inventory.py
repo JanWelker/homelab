@@ -1,8 +1,14 @@
+import ctypes
 import importlib.util
 import os
 import shutil
 import subprocess
+import sys
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import suppress
+from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -65,6 +71,91 @@ def test_removal_requires_new_explicit_retirement():
     with pytest.raises(ValueError, match='Missing explicit retirement'):
         inventory.compare(base, {}, retirement, retirement)
     inventory.compare(base, {}, {}, retirement)
+
+
+def _refresh_inventory(cache):
+    # Adopt orphans like the pod's PID 1, in a process separate from pytest.
+    assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0  # PR_SET_CHILD_SUBREAPER
+    os.environ.update(
+        GIT_ALLOW_PROTOCOL='file', GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1'
+    )
+    remote = cache / 'source'
+    subprocess.run(['git', 'init', '--quiet', remote], check=True)
+    sources = {}
+    for name in ('argocd', 'workloads'):
+        path = f'payload/{name}/application.yaml'
+        (remote / path).parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / path, remote / path)
+        sources[name] = {'repo': remote.as_uri(), 'paths': [path]}
+    subprocess.run(['git', 'add', 'payload'], cwd=remote, check=True)
+    subprocess.run(
+        [
+            'git',
+            '-c',
+            'user.name=Test',
+            '-c',
+            'user.email=test@example.invalid',
+            '-c',
+            'maintenance.auto=false',
+            'commit',
+            '-qm',
+            'Fixture',
+        ],
+        cwd=remote,
+        check=True,
+    )
+    deployment = next(
+        doc
+        for doc in yaml.safe_load_all((ROOT / inventory.CONTRACT).read_text())
+        if doc['kind'] == 'Deployment'
+    )
+    exporter = {'__name__': 'exporter'}
+    exec(deployment['spec']['template']['spec']['containers'][0]['args'][0], exporter)
+    snapshots = []
+
+    def assert_no_children():
+        with suppress(ChildProcessError):
+            pid, _ = os.waitpid(-1, os.WNOHANG)
+            raise AssertionError(f'unreaped child {pid}' if pid else 'child still running')
+
+    def read_yaml(path):
+        if path == '/config/sources.yaml':
+            return sources
+        # Check each fetch before end-of-cycle cleanup can mask detached maintenance.
+        assert_no_children()
+        if len(snapshots) == 1 and path.parent.name == 'workloads':
+            # A timed-out command can leave an exited helper for PID 1.
+            pid = os.posix_spawn('/bin/true', ['true'], {})
+            os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
+            raise subprocess.TimeoutExpired('yq', 90)
+        return inventory.read_yaml(path)
+
+    def sleep(_):
+        assert_no_children()
+        snapshots.append(exporter['metrics'])
+        if len(snapshots) == 3:
+            raise StopIteration
+
+    exporter['inventory'] = partial(exporter['inventory'], cache=cache)
+    exporter['read_yaml'] = read_yaml
+    exporter['time'] = SimpleNamespace(time=lambda: len(snapshots) + 1, sleep=sleep)
+    with suppress(StopIteration):
+        exporter['refresh']()
+    return snapshots
+
+
+@pytest.mark.skipif(
+    sys.platform != 'linux' or not shutil.which('git'), reason='needs Linux and Git'
+)
+def test_inventory_refresh_leaves_no_children_and_preserves_last_good_metrics(tmp_path):
+    with ProcessPoolExecutor(max_workers=1) as pool:
+        snapshots = pool.submit(_refresh_inventory, tmp_path).result()
+    expected = (
+        b'argocd_expected_application{app_namespace="argocd",name="argocd"} 1\n'
+        b'argocd_expected_application{app_namespace="argocd",name="workloads"} 1\n'
+        b'argocd_expected_inventory_timestamp_seconds '
+    )
+    assert snapshots == [expected + b'1\n', expected + b'1\n', expected + b'3\n']
 
 
 def test_alerts_detect_missing_application_and_reconciliation_error(tmp_path):

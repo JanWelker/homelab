@@ -76,3 +76,43 @@ spec:
         - ports:
             - port: "8200"
               protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: openbao-snapshot-nas
+  namespace: backup
+spec:
+  description: >-
+    Allow the OpenBao snapshot uploader to reach TrueNAS over TLS.
+    The etcd job uses the control plane's host network.
+  endpointSelector:
+    matchLabels:
+      k8s:app.kubernetes.io/name: openbao-snapshot
+  egress:
+    - toFQDNs:
+        - matchName: bsnas1.somuch.cloud
+      toPorts:
+        - ports:
+            - port: "9000"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: velero-nas
+  namespace: backup
+spec:
+  description: >-
+    Velero's server, node agents, CSI movers and repository maintenance
+    Jobs share a ServiceAccount and need TLS to the NAS object store.
+  endpointSelector:
+    matchLabels:
+      k8s:io.cilium.k8s.policy.serviceaccount: velero-server
+  egress:
+    - toFQDNs:
+        - matchName: bsnas1.somuch.cloud
+      toPorts:
+        - ports:
+            - port: "9000"
+              protocol: TCP

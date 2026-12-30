@@ -12,6 +12,9 @@ spec:
   store: object-store
   clusterNamespace: rook-ceph
   displayName: authentik database backups
+  secretTemplate:
+    labels:
+      velero.io/exclude-from-backup: "true"
 ---
 apiVersion: barmancloud.cnpg.io/v1
 kind: ObjectStore

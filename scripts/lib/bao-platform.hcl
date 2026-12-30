@@ -4,6 +4,15 @@ path "kv/data/arc-runners/*" {
 path "kv/metadata/arc-runners/*" {
   capabilities = ["read", "list"]
 }
+path "kv/data/backup/nas-etcd" {
+  capabilities = ["read"]
+}
+path "kv/data/backup/nas-openbao" {
+  capabilities = ["read"]
+}
+path "kv/data/backup/nas-velero" {
+  capabilities = ["read"]
+}
 path "kv/data/cilium/*" {
   capabilities = ["read"]
 }

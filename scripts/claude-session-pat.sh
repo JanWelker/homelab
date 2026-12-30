@@ -78,4 +78,4 @@ fi
 put "$path" "token=${token}"
 
 echo "External Secrets refreshes hourly; to pick it up now:"
-echo "  kubectl -n claude-${session} annotate externalsecret claude-${session}-github force-sync=\$(date +%s) --overwrite"
+echo "  kubectl -n claude-${session} annotate externalsecret mooring-${session}-github force-sync=\$(date +%s) --overwrite"

@@ -51,19 +51,17 @@ PodDisruptionBudget.
 ### Backups
 
 The [Barman Cloud plugin](https://cloudnative-pg.io/plugin-barman-cloud/)
-runs beside the operator and injects a sidecar into every instance that names
-an `ObjectStore`. The sidecar archives each WAL segment as PostgreSQL closes
-it and takes the base backups a `ScheduledBackup` asks for, so a database
-restores to any second inside the retention window.
+injects a sidecar into instances using an `ObjectStore`. It archives closed
+WAL segments and takes base backups for `ScheduledBackup`.
 
 | Choice | Why |
 | --- | --- |
 | The plugin, not `spec.backup.barmanObjectStore` | The in-tree field is deprecated upstream and due for removal |
-| One [backup writer](rook-ceph.md#backup-writers) per database, in its own namespace | Its keys exist only there and reach only its prefix of `offsite` |
-| `https://s3.infra.k8s.wlkr.ch`, not the plain RGW Service | Backups hold every row of the database; the Gateway's TLS is the same path Velero uses |
-| Base backup nightly, after Velero | The two never contend for the object store; WAL archiving covers the hours between |
-| `retentionPolicy` equal to `schedules.ttl` in `payload/platform/velero/application.yaml` | One window: what Velero can no longer restore, the WAL archive cannot either. Change the two together: each `backup.yaml` restates the value |
-| No `encryption` on the store | The plugin offers server-side encryption only, which RGW undoes for every key allowed to read: a backup is as readable as its database to its writer and `offsite-reader`. Those keys and the [encrypted dataset](../operations/backups.md#off-cluster-copy) are the control |
+| One [backup writer](rook-ceph.md#backup-writers) per database | Each writes only its own `offsite` prefix. [Protect archived credentials](../operations/backups.md#off-cluster-copy) |
+| RGW over the HTTPS Gateway | TLS protects database contents in transit |
+| Nightly base backups | WAL covers the intervals. Archiving to Ceph keeps a NAS outage from filling database volumes |
+| `retentionPolicy` | Match Velero's `ttl` in each `backup.yaml` for a common recovery window |
+| No `encryption` on the store | RGW decrypts for every authorised reader. Protect writer and reader keys and the [encrypted dataset](../operations/backups.md#off-cluster-copy) |
 | No opting out by omission | The `cnpg-cluster-backed-up` and `cnpg-objectstore-offsite` [admission policies](security-policies.md#admission-policies) refuse a `Cluster` without the WAL archiver and a store outside `offsite`; a database rebuilt from elsewhere, like a preview, carries `homelab.wlkr.ch/backup-exempt` with the reason |
 
 `ObjectStore` has no cluster-scoped counterpart, so each database carries a
@@ -75,21 +73,14 @@ CloudNativePG pod reach the object store, are shared.
 
 ### The contract
 
-**Every workload that needs PostgreSQL gets a CloudNativePG `Cluster`. No
-chart-bundled database, ever.** A bundled Postgres moves when the
-application's chart decides — a major version jump inside someone else's patch
-release; a `Cluster` moves when its `imageName` changes, a Renovate PR with a
-human in front of it. Most bundled subcharts are also Bitnami's, whose
-registry terms keep changing. The rule for the
-[workloads repository](../development/add-workload.md):
+**Every PostgreSQL workload gets a CloudNativePG `Cluster`.** Reviewing
+`imageName` separately keeps database upgrades independent of application
+charts. In the [workloads repository](../development/add-workload.md):
 
 1. Disable the subchart (`postgresql.enabled: false` or
    `internalDatabase.enabled: false`) and point the chart at the `Cluster`.
-2. Never copy the password. CloudNativePG writes `username`, `password`,
-   `host`, `port`, `dbname` and a ready-made `uri` to `<cluster-name>-app`;
-   charts take those through an `existingSecret` block, and applications
-   without one read `uri` as an environment variable. Nothing goes into Git
-   or OpenBao: nothing outside the cluster needs this secret.
+2. Consume `<cluster-name>-app` through `existingSecret` or its `uri` as
+   an environment variable. Never copy the password into Git or OpenBao.
 3. Put the `Cluster` in the workload's namespace, not `cnpg-system`, so the
    namespace's `CiliumNetworkPolicy` governs port 5432 and deleting the
    namespace takes the database with it.
@@ -105,9 +96,9 @@ registry terms keep changing. The rule for the
    reconnect. The default update method restarts the primary in place on a
    spec change, leaving no writer for the whole shutdown; a switchover
    promotes a replica first.
-6. Back it up with the [stanza below](#backing-up-a-database). Velero's
-   nightly PVC snapshot is crash-consistent and restores only to the night it
-   was taken; the WAL archive restores to any second.
+6. [Archive WAL](#backing-up-a-database) for point-in-time recovery. Keep
+   every instance PVC in Velero's nightly crash-consistent backup, including
+   replicas. Never set `velero.io/exclude-from-backup` on inherited labels.
 7. Scrape it with its own `PodMonitor`, like Authentik's `podmonitor.yaml`;
    upstream deprecated `enablePodMonitor`.
 8. Run the `minimal` image flavour. `standard` adds pgaudit, pgvector,
@@ -118,10 +109,9 @@ registry terms keep changing. The rule for the
 
 ### Backing up a database
 
-Next to the `Cluster`, in the same namespace, with `<db>` the cluster's
-name. The S3 user writes `offsite/<namespace>.db/` and nothing else; a second
-database in the namespace gets a user with its own suffix. The sync wave puts
-the user and the store ahead of the `Cluster` that names them.
+Use `<db>` for the `Cluster` name. Give each database its own user and
+matching prefix. The sync wave creates the user and store before the
+`Cluster`. Exclude the [generated key](rook-ceph.md#backup-writers) from Velero.
 
 ```yaml
 ---
@@ -136,6 +126,9 @@ spec:
   store: object-store
   clusterNamespace: rook-ceph
   displayName: <namespace> database backups
+  secretTemplate:
+    labels:
+      velero.io/exclude-from-backup: "true"
 ---
 apiVersion: barmancloud.cnpg.io/v1
 kind: ObjectStore
@@ -260,6 +253,32 @@ archiver. All four are warnings on the daily mail.
   restored from.
 
 ## Recovery
+
+### NAS volume rehearsal
+
+Match the PostgreSQL major. Choose a completed NAS daily backup
+[excluding Velero's namespace](velero.md#pitfalls) with `DataUpload` records
+still present. Delete scratch database files before the nightly schedules.
+
+1. Run separately for `umami` and `advent-wollbi`. The helper selects only
+   database PVCs, checks each download against its upload and requires new
+   volumes. Stop on warnings or ambiguous roles.
+
+    ```bash
+    uv run scripts/rehearse-velero.py --context <homelab-context> \
+      --database umami --backup <backup>
+    ```
+
+2. Require `PostgreSQL scratch recovery OK`. PostgreSQL replays local WAL
+   offline and checks application data. Advent also checks the independent
+   standby, then seeds a fresh replica and verifies streaming over a Unix
+   socket. Operator adoption and application cutover remain untested.
+3. Check the namespace label against the printed run and delete only that run.
+
+    ```bash
+    kubectl get ns <run> -L homelab.wlkr.ch/velero-rehearsal
+    kubectl delete ns <run>
+    ```
 
 ### Point-in-time restore
 

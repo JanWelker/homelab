@@ -55,9 +55,8 @@ metadata:
   namespace: trivy-system
 spec:
   description: >-
-    The operator and the findings-history and report-prune CronJobs read
-    and write reports through the API server. Scan jobs mount no token and
-    need nothing there.
+    The operator and report maintenance CronJobs use the Kubernetes API.
+    Image scan jobs mount no token.
   endpointSelector:
     matchExpressions:
       - key: app.kubernetes.io/name
@@ -66,9 +65,31 @@ spec:
           - trivy-operator
           - findings-history
           - report-prune
+          - node-assessment-refresh
   egress:
     - toEntities:
         - kube-apiserver
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: node-collector
+  namespace: trivy-system
+spec:
+  description: >-
+    Trivy's node collector reads the kubelet configuration through the API
+    server. Its pod inherits the operator account and only the app label.
+  endpointSelector:
+    matchLabels:
+      k8s:app: node-collector
+      k8s:io.cilium.k8s.policy.serviceaccount: trivy-operator
+  egress:
+    - toEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "6443"
+              protocol: TCP
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

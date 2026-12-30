@@ -105,9 +105,9 @@ sensitive is committed to Git.
 - A Kubernetes `Secret` is base64, not encryption. Anyone with `get secrets` in
   a namespace can read what ESO materialised there. Encryption at rest protects
   the bytes in etcd, not the API.
-- Velero's resource backups hold every `Secret` as plain JSON under the `offsite`
-  bucket's `backup.velero/` prefix, so its keys and RGW bypass encryption at rest; only the volume data
-  is encrypted — see [Velero](../platform/velero.md#repository-password).
+- Velero archives included `Secret` objects as plain JSON. Protect both storage
+  locations and their keys like etcd; [Kopia](../platform/velero.md#repository-password)
+  encrypts only volume data.
 
 ### Encryption at rest
 
@@ -223,7 +223,7 @@ Roughly in order of value against effort:
    the mail path is not itself unmonitored.
 3. Move etcd encryption to a KMS provider, removing the static
    `encryption_key` in `output/credentials/`.
-4. Get a backup copy off the site: TrueNAS pulls the `offsite` bucket to the
-   LAN, which survives losing the cluster but not the site.
+4. Store a [backup](../operations/backups.md#backup-chain) off site. Ceph and
+   TrueNAS share the same site.
 
 See [Known Limitations](limitations.md) for the operational counterparts.
