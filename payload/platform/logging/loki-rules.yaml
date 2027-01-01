@@ -261,6 +261,8 @@ data:
                     |= "inode"
                     | json
                     | process_exec_process_binary_properties_file_inode_links="0"
+                    | process_exec_process_pod_namespace != "arc-builds" or process_exec_process_pod_name !~ "homelab-buildah-runner-.+-workflow" or process_exec_process_binary !~ "/dev/fd/[0-9]+" or process_exec_parent_binary != "/proc/self/exe"
+                    | process_exec_process_pod_namespace != "arc-builds" or process_exec_process_pod_name !~ "homelab-buildah-runner-.+-workflow" or process_exec_process_binary != "/proc/self/exe" or process_exec_parent_binary !~ "/dev/fd/[0-9]+"
                   [10m]
                 )
               ) > 0
@@ -271,7 +273,9 @@ data:
                 {{ $labels.process_exec_process_binary }} ran after being deleted in {{ $labels.process_exec_process_pod_namespace }}/{{ $labels.process_exec_process_pod_name }}
               description: >-
                 The binary's inode has no links left: opened, unlinked, then
-                executed, to leave nothing on disk for a scanner.
+                executed, to leave nothing on disk for a scanner. buildah
+                running a sealed copy of itself by descriptor for each RUN
+                step of an image build in arc-builds is left out.
           - alert: TetragonUnsignedKernelModule
             expr: |
               sum by (node) (
