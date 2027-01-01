@@ -3083,13 +3083,13 @@ runtime, a fixed one keeps Loki's config static across a rebuild.</p>
 </table>
 <h3 id="alerting">Alerting<a class="headerlink" href="#alerting" title="Permanent link">&para;</a></h3>
 <p>Alerts over logs live in <code>logging/loki-rules.yaml</code>, a ConfigMap labelled
-<code>loki_rule</code> in the same format as a <code>PrometheusRule</code> group with LogQL
+<code>loki_rule</code> in the format of a <code>PrometheusRule</code> group with LogQL
 expressions. The <code>k8s-sidecar-target-directory: fake</code> annotation puts the
-file under the tenant directory the ruler reads (<code>fake</code> is the tenant when
-<code>auth_enabled</code> is off). Prometheus-side rules stay with their components;
+file under the tenant directory the ruler reads (<code>fake</code> is the tenant with
+<code>auth_enabled</code> off). Prometheus-side rules stay with their components;
 these are the events only a log carries. Loki's own health alerts (request
 errors, latency, panics, the compactor) are the chart's <code>monitoring.alerts</code>,
-the mixin Grafana maintains, not rules written here.</p>
+the mixin Grafana maintains.</p>
 <table>
 <thead>
 <tr>
@@ -3151,7 +3151,7 @@ the mixin Grafana maintains, not rules written here.</p>
 </tr>
 <tr>
 <td><code>TetragonDeletedBinaryExec</code></td>
-<td>A binary executed after its last link was removed</td>
+<td>A binary executed after its last link was removed, except buildah's sealed self-copy in <code>arc-builds</code></td>
 <td>Same; see <a href="../tetragon/#policies">Tetragon</a></td>
 </tr>
 <tr>

@@ -2929,7 +2929,7 @@ taint hook of <code>kernel-module-load</code> record the host too. Every hook ca
 <tr>
 <td><code>process-creds-changed</code></td>
 <td><code>commit_creds</code></td>
-<td>A container process that changed mount, pid, network or user namespace after exec, except <code>runc</code>; the alert leaves out the <code>cilium</code> DaemonSet in <code>kube-system</code> and all of <code>rook-ceph</code>, whose init containers and OSD prepare Jobs <code>nsenter</code> into the host, and <code>/proc/self/exe</code> in the <code>arc-jobs</code> workflow pods, which is buildah re-executing itself into <a href="../github-runners/">its user namespace</a>. The hook runs on every exec and fork; the selector keeps the escapes. Upstream's <code>matchCapabilityChanges</code> is not used: it matches either direction, so every entrypoint that drops root fires it</td>
+<td>A container process that changed mount, pid, network or user namespace after exec, except <code>runc</code>; the alert leaves out the <code>cilium</code> DaemonSet in <code>kube-system</code> and all of <code>rook-ceph</code>, whose init containers and OSD prepare Jobs <code>nsenter</code> into the host, and <code>/proc/self/exe</code> in the <code>arc-jobs</code> and <code>arc-builds</code> workflow pods: buildah re-executing itself into <a href="../github-runners/">its user namespace</a>. The hook runs on every exec and fork; the selector keeps the escapes. Upstream's <code>matchCapabilityChanges</code> is not used: it matches either direction, so every entrypoint that drops root fires it</td>
 <td>Yes: <code>TetragonCredentialsEscalated</code></td>
 </tr>
 <tr>
@@ -2971,7 +2971,7 @@ taint hook of <code>kernel-module-load</code> record the host too. Every hook ca
 <tr>
 <td><code>mount-in-container</code></td>
 <td><code>security_sb_mount</code></td>
-<td>Any mount from a container except by <code>runc</code>, which mounts rootfs, proc and sysfs on every start. Escapes start with a mount of the host's disk, cgroup or proc; the alert leaves out <code>rook-ceph</code>, <code>cilium</code> and <code>kube-system</code>, which mount by design, and <code>/proc/self/exe</code> in the <code>arc-jobs</code> workflow pods, which is buildah mounting in its user namespace</td>
+<td>Any mount from a container except by <code>runc</code>, which mounts rootfs, proc and sysfs on every start. Escapes start with a mount of the host's disk, cgroup or proc; the alert leaves out <code>rook-ceph</code>, <code>cilium</code> and <code>kube-system</code>, which mount by design, and <code>/proc/self/exe</code> in the <code>arc-jobs</code> and <code>arc-builds</code> workflow pods: buildah mounting in its user namespace</td>
 <td>Yes: <code>TetragonMountInContainer</code></td>
 </tr>
 <tr>
