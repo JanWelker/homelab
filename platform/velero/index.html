@@ -2940,7 +2940,7 @@ See <a href="../../operations/backups/">coverage and restores</a>.</p>
 </tr>
 <tr>
 <td><code>volumeSnapshotLocation: []</code></td>
-<td>Replaces the chart's invalid placeholder, which otherwise fails every sync</td>
+<td>Replaces the chart's invalid placeholder, which fails every sync</td>
 </tr>
 <tr>
 <td><code>VolumeSnapshotClass</code> in <code>payload/platform/backup/volumesnapshotclass.yaml</code></td>
@@ -2952,7 +2952,7 @@ See <a href="../../operations/backups/">coverage and restores</a>.</p>
 </tr>
 <tr>
 <td><code>rbac.clusterAdministrator</code> at the chart default</td>
-<td>A restore re-creates arbitrary kinds, RBAC included, and the API server refuses a binding granting rights the caller lacks</td>
+<td>A restore re-creates any kind, RBAC included, and the API server refuses bindings granting rights the caller lacks</td>
 </tr>
 <tr>
 <td><code>schedules.daily</code></td>
@@ -2964,7 +2964,7 @@ See <a href="../../operations/backups/">coverage and restores</a>.</p>
 </tr>
 <tr>
 <td>Node agent <code>containerSecurityContext</code></td>
-<td>Root and capabilities stay because kopia reads every pod volume; escalation is off and seccomp is on</td>
+<td>Root and capabilities stay: kopia reads every pod volume. Escalation is off, seccomp on</td>
 </tr>
 <tr>
 <td><code>configMaps.node-agent-config</code>, <code>--node-agent-configmap</code></td>
@@ -2977,10 +2977,9 @@ See <a href="../../operations/backups/">coverage and restores</a>.</p>
 </tbody>
 </table>
 <h3 id="repository-password">Repository password<a class="headerlink" href="#repository-password" title="Permanent link">&para;</a></h3>
-<p>Kopia encrypts the volume data in every repository with one password, read
-from the Secret <code>velero-repo-credentials</code> (key <code>repository-password</code>) in
-Velero's namespace. When it is missing Velero creates it with a
-compiled-in default, which protects nothing, so
+<p>Kopia encrypts every repository's volume data with one password from the
+Secret <code>velero-repo-credentials</code> (key <code>repository-password</code>). Velero creates
+a missing one with a compiled-in default, which protects nothing, so
 <code>payload/platform/backup/velero-repo-credentials.yaml</code> supplies it.</p>
 <table>
 <thead>
@@ -2992,7 +2991,7 @@ compiled-in default, which protects nothing, so
 <tbody>
 <tr>
 <td>A <code>Password</code> generator and <code>PushSecret</code> writing <code>velero/repository</code></td>
-<td>A <a href="../openbao/#generated-secrets">generated secret</a>: random, written once, and in the OpenBao snapshot that a restore on a fresh cluster needs anyway</td>
+<td>A <a href="../openbao/#generated-secrets">generated secret</a>: random, written once and in the OpenBao snapshot a fresh cluster's restore needs</td>
 </tr>
 <tr>
 <td><code>creationPolicy: Owner</code> on the <code>ExternalSecret</code></td>
@@ -3000,7 +2999,7 @@ compiled-in default, which protects nothing, so
 </tr>
 <tr>
 <td><code>velero.io/exclude-from-backup</code> on the Secret</td>
-<td>The resource backup lands in the same bucket as the repositories the password unlocks</td>
+<td>The resource backup shares a bucket with the repositories the password unlocks</td>
 </tr>
 <tr>
 <td>Secrets in the resource backup</td>
@@ -3008,9 +3007,8 @@ compiled-in default, which protects nothing, so
 </tr>
 </tbody>
 </table>
-<p>A repository keeps the password it was initialised with, and all
-repositories share one, so a changed value makes every existing repository
-unreachable; see <a href="#re-initialising-the-repositories">Re-initialising the repositories</a>.</p>
+<p>Repositories keep their initial password, so a changed value makes every
+existing one unreachable; see <a href="#re-initialising-the-repositories">Re-initialising the repositories</a>.</p>
 <h2 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">&para;</a></h2>
 <p><code>Available</code> verifies listing only. Test the NAS with a random file:</p>
 <ol>
@@ -3022,7 +3020,7 @@ unreachable; see <a href="#re-initialising-the-repositories">Re-initialising the
 </li>
 <li>
 <p>Verify both namespace labels match the printed run before deleting them.
-   Let Velero expire the test backup.</p>
+   Velero expires the test backup.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>kubectl<span class="w"> </span>get<span class="w"> </span>ns<span class="w"> </span>velero-nas-check<span class="w"> </span>velero-nas-restore<span class="w"> </span>-L<span class="w"> </span>homelab.wlkr.ch/velero-rehearsal
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>kubectl<span class="w"> </span>delete<span class="w"> </span>ns<span class="w"> </span>velero-nas-check<span class="w"> </span>velero-nas-restore
 </span></code></pre></div>
@@ -3037,12 +3035,16 @@ unreachable; see <a href="#re-initialising-the-repositories">Re-initialising the
 </span></code></pre></div>
 <h2 id="pitfalls">Pitfalls<a class="headerlink" href="#pitfalls" title="Permanent link">&para;</a></h2>
 <div class="admonition warning">
+<p class="admonition-title"><code>DataUpload</code> cancelled after <code>CreateContainerError</code></p>
+<p>containerd relabels the clone for SELinux per inode on each attempt; the kubelet abandons attempts at its runtime timeout until the inodes are cached; <code>dataMoverPrepareTimeout</code> allows the retries. Prune the volume (<code>kubelet_volume_stats_inodes_used</code>). Rehearse <code>backupPVC.readOnly</code> first: ceph-csi maps it read-only.</p>
+</div>
+<div class="admonition warning">
 <p class="admonition-title">Failed Kopia maintenance Jobs during a NAS outage</p>
 <p>Maintenance retries between backups. Once <code>nas</code> is <code>Available</code>, require a successful Job after each repository's last failure. Compare <code>velero_repo_maintenance_failure_total</code> and <code>velero_repo_maintenance_success_total</code> by <code>repository_name</code>. Preserve repositories and credentials.</p>
 </div>
 <div class="admonition warning">
 <p class="admonition-title"><code>multiple DataUpload result cms found</code></p>
-<p>Exclude <code>backup</code>: Velero adds current transfers automatically, but collecting older ones makes restores ambiguous even with a PVC selector. Use a clean backup. Preserve affected archives and repositories.</p>
+<p>Exclude <code>backup</code>: Velero adds current transfers itself, and older ones make restores ambiguous even with a PVC selector. Use a clean backup. Preserve affected archives and repositories.</p>
 </div>
 <div class="admonition warning">
 <p class="admonition-title">Every <code>BackupRepository</code> NotReady, <code>Access Denied</code> on <code>kopia.blobcfg</code></p>
@@ -3050,7 +3052,7 @@ unreachable; see <a href="#re-initialising-the-repositories">Re-initialising the
 </div>
 <div class="admonition warning">
 <p class="admonition-title">Every <code>BackupRepository</code> NotReady, <code>invalid repository password</code></p>
-<p>The password changed under existing repositories: OpenBao was rebuilt without its snapshot, <code>velero/repository</code> was deleted, or a backup ran on a fresh cluster before OpenBao was unsealed and initialised them with Velero's default. Volume data stops and backups end <code>PartiallyFailed</code>. Restore the old value into OpenBao if it exists anywhere; otherwise re-initialise as below.</p>
+<p>The password changed: OpenBao was rebuilt without its snapshot, <code>velero/repository</code> was deleted, or a backup on a fresh cluster initialised them with Velero's default before the unseal. Volume data stops and backups end <code>PartiallyFailed</code>. Restore the old value into OpenBao if it exists; otherwise re-initialise as below.</p>
 </div>
 <div class="admonition warning">
 <p class="admonition-title"><code>repository not initialized in the provided storage</code> after a bucket or prefix change</p>
@@ -3062,7 +3064,7 @@ unreachable; see <a href="#re-initialising-the-repositories">Re-initialising the
 </div>
 <h2 id="recovery">Recovery<a class="headerlink" href="#recovery" title="Permanent link">&para;</a></h2>
 <h3 id="re-initialising-the-repositories">Re-initialising the repositories<a class="headerlink" href="#re-initialising-the-repositories" title="Permanent link">&para;</a></h3>
-<p>Last resort after permanent password loss. This discards <strong>all Ceph Velero
+<p>Last resort after permanent password loss: discards <strong>all Ceph Velero
 backups</strong>. Never run during a migration or with recoverable backups.</p>
 <ol>
 <li>
@@ -3086,7 +3088,7 @@ backups</strong>. Never run during a migration or with recoverable backups.</p>
 </span></code></pre></div>
 </li>
 <li>
-<p>Restart Velero and the node agents, so no cached repository connection survives.</p>
+<p>Restart Velero and the node agents to drop cached repository connections.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>rollout<span class="w"> </span>restart<span class="w"> </span>deployment/velero<span class="w"> </span>daemonset/node-agent
 </span></code></pre></div>
 </li>
@@ -3109,8 +3111,7 @@ backups to expire. These commands cover Ceph only.</p>
 </span></code></pre></div>
 </li>
 <li>
-<p>List, then remove, its Kopia data, with the exports from step 3 of
-   <a href="#re-initialising-the-repositories">Re-initialising the repositories</a>.</p>
+<p>List, then remove, its Kopia data with <a href="#re-initialising-the-repositories">step 3's exports</a>.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>aws<span class="w"> </span>--endpoint-url<span class="w"> </span>https://s3.infra.k8s.wlkr.ch<span class="w"> </span>--region<span class="w"> </span>eu-central-1<span class="w"> </span>s3<span class="w"> </span>ls<span class="w"> </span>s3://offsite/backup.velero/kopia/&lt;namespace&gt;/<span class="w"> </span>--recursive
 </span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>aws<span class="w"> </span>--endpoint-url<span class="w"> </span>https://s3.infra.k8s.wlkr.ch<span class="w"> </span>--region<span class="w"> </span>eu-central-1<span class="w"> </span>s3<span class="w"> </span>rm<span class="w"> </span>s3://offsite/backup.velero/kopia/&lt;namespace&gt;/<span class="w"> </span>--recursive
 </span></code></pre></div>
