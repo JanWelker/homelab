@@ -99,6 +99,9 @@ spec:
           features: EnableCSI
           defaultSnapshotMoveData: true
           uploaderType: kopia
+          # The mover's SELinux relabel retries past the default; see
+          # docs/platform/velero.md#pitfalls
+          dataMoverPrepareTimeout: 60m
 
           # Must stay empty: the chart's placeholder entry fails the CRD schema
           volumeSnapshotLocation: []
