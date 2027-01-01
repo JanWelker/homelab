@@ -3161,7 +3161,7 @@ the mixin Grafana maintains.</p>
 </tr>
 <tr>
 <td><code>HubblePolicyDrops</code></td>
-<td>More than three <code>POLICY_DENIED</code> packets in ten minutes for one source workload, destination and port, each counted once although Hubble also reports it as a policy verdict; replies, ICMP errors (a pod's port-unreachable answer to a DNS reply that came too late), pods still in the <code>init</code> identity, pod and service addresses Cilium had no pod for at that moment (as during an agent restart or a pod start), non-<code>SYN</code> packets to the Gateway's Envoy whose conntrack entry expired and the wanted drops below are left out. The <code>namespace</code> label is the policy that refused, so the mail names the file to edit</td>
+<td>More than three <code>POLICY_DENIED</code> packets in ten minutes for one source workload (a bare pod's name), destination and port, each counted once despite Hubble's second policy verdict; replies, ICMP errors (a pod's port-unreachable answer to a DNS reply that came too late), pods still in the <code>init</code> identity, pod and service addresses Cilium had no pod for at that moment (as during an agent restart or a pod start), non-<code>SYN</code> packets to the Gateway's Envoy whose conntrack entry expired and the wanted drops below are left out. The <code>namespace</code> label is the policy that refused, so the mail names the file to edit</td>
 <td>A connection's retransmits pass the threshold and a name rule's single early <code>SYN</code> does not; the metric counts per namespace pair only and misses the first burst of a new pair</td>
 </tr>
 <tr>
