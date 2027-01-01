@@ -2975,7 +2975,7 @@ left out rather than reported as failing.</p>
 </tr>
 <tr>
 <td><code>additionalVulnerabilityReportFields</code> without <code>Description</code> and <code>Links</code></td>
-<td>A report is one API write, capped at 2 MiB, and <code>Links</code> is most of it. An oversized report is rejected with nothing but an operator log line</td>
+<td>A report is one API write, capped at 2 MiB, and <code>Links</code> is most of it</td>
 </tr>
 <tr>
 <td><code>operator.scanJobTimeout</code> and <code>trivy.timeout</code>, kept equal</td>
@@ -3085,10 +3085,10 @@ beyond Prometheus retention for the dashboard's last row.</p>
 <p><code>sbomGenerationEnabled</code> makes the operator write one CycloneDX <code>SbomReport</code>
 per container next to the <code>VulnerabilityReport</code>. Nothing here reads them;
 <a href="https://homelab-apps.wlkr.ch/dependency-track/">Dependency-Track</a> in the
-workloads repository uploads every one of them nightly and keeps the
+workloads repository uploads them nightly and keeps the
 history Trivy's expiring reports cannot. <code>sbom-readers.yaml</code> is the
 <code>ClusterRole</code> and binding that let its upload job list them, and the
-ReplicaSets and Jobs, so it can skip the reports of superseded revisions and
+ReplicaSets and Jobs, so it can skip superseded revisions and
 finished Jobs: the <code>apps</code>
 project may not create cluster-scoped RBAC, and which workload reads the
 operator's findings is decided here.</p>
@@ -3097,7 +3097,7 @@ operator's findings is decided here.</p>
 <code>VulnerabilityReport</code>s: they live as long as the scanned ReplicaSet, and
 Deployments keep ten superseded revisions scaled to zero.
 The reports are most of etcd's bytes, and each API server holds them
-decoded in its watch cache. The <code>report-prune</code> CronJob in <code>report-prune.yaml</code>
+decoded in its watch cache. <code>report-prune.yaml</code>
 deletes the two kinds on its schedule for every ReplicaSet scaled to zero; the
 Dependency-Track upload skips those anyway, and the two
 <code>ScanOnlyCurrentRevisions</code> settings keep the operator from writing them again.
@@ -3131,9 +3131,9 @@ Job daily and the workload sharing its image is scanned. CronJobs stay.</p>
 <p>Use <code>TrivyContainerNotScanned</code> for images. Existing node assessments bypass
 collection and lack automatic expiry.
 <a href="https://github.com/JanWelker/homelab/blob/main/payload/platform/trivy-operator/node-assessment-refresh.yaml"><code>node-assessment-refresh.yaml</code></a>
-schedules renewal of the oldest eligible report past <code>MAX_AGE</code> or predating
-the node's last Ready transition. Each run logs the old findings by ID,
-deletes that report conditionally and waits for a new UID under the same node.</p>
+renews the oldest report past <code>MAX_AGE</code> or predating the node's last Ready
+transition. Each run logs the old findings by ID, deletes that report
+conditionally and waits for a new UID under the same node.</p>
 <p>After maintenance, compare creation times, scanner versions and the Job's
 <code>before</code> and <code>renewed</code> summaries:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>kubectl<span class="w"> </span>get<span class="w"> </span>nodes
@@ -3159,12 +3159,11 @@ fails. For the first worker, confirm <code>node-collector</code> reached the API
 request in <code>apiserver_request_total</code> and compare kubelet findings with the
 worker's settings. Only failures appear in the report.</p>
 <p>Require this evidence before adding untainted workers to the CronJob arguments
-and both <code>resourceNames</code> lists in Git. A missing report blocks further deletions.
-On <code>KubeJobFailed</code>, check Job events and operator logs; restore collection
-and verify the replacement before continuing.</p>
+and both <code>resourceNames</code> lists in Git. A missing report is awaited and blocks
+deletions. On <code>KubeJobFailed</code>, check Job events and operator logs;
+restore collection and verify the replacement before continuing.</p>
 <h2 id="pitfalls">Pitfalls<a class="headerlink" href="#pitfalls" title="Permanent link">&para;</a></h2>
-<p>Four ways a workload ends up with no <code>VulnerabilityReport</code>, all silent from
-the outside:</p>
+<p>How reports go missing, mostly silently:</p>
 <table>
 <thead>
 <tr>
@@ -3186,7 +3185,7 @@ the outside:</p>
 </tr>
 <tr>
 <td>Some containers of a multi-container workload missing; job succeeded; log has <code>failed to analyze layer ... unexpected EOF</code></td>
-<td>A scan container died reading the image and the operator keeps only containers that exited 0. Hits workloads with several containers on one image (Rook, Cilium)</td>
+<td>A scan container died reading the image and the operator keeps only those that exited 0. Hits several containers on one image (Rook, Cilium)</td>
 <td>Scan job pod logs</td>
 </tr>
 <tr>
@@ -3196,14 +3195,19 @@ the outside:</p>
 </tr>
 <tr>
 <td><code>SbomReport</code> exists, no <code>VulnerabilityReport</code></td>
-<td>SBOM cache reuse path ran <code>trivy sbom</code> and produced nothing</td>
+<td>The SBOM cache</td>
 <td>Confirm <code>clusterSbomCacheEnabled</code> is off</td>
+</tr>
+<tr>
+<td>Node without an assessment, operator logs <code>no compliance commands found</code></td>
+<td>The checks bundle, the collector's only working source of commands, did not download</td>
+<td><a href="../cilium/#health-check">Hubble</a> drops from the operator; the <code>checks-bundle</code> policy must name the registry of <code>policies.bundle.oci.ref</code> in ConfigMap <code>trivy-operator</code></td>
 </tr>
 </tbody>
 </table>
-<p>A completed scan job counts against <code>concurrentScanJobsLimit</code> until
-<code>scanJobTTL</code> deletes it, so a backlog drains in batches of the limit, the
-chart's default, once per TTL; that is the expected shape, not a stall.</p>
+<p>A completed scan job counts against <code>concurrentScanJobsLimit</code>, the chart's
+default, until <code>scanJobTTL</code> deletes it, so a backlog drains in batches of the
+limit once per TTL: expected, not a stall.</p>
 
 
 

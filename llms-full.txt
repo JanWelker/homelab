@@ -4372,7 +4372,7 @@ The values in `application.yaml` that are not defaults:
 | `ignoreUnfixed: false`, every severity | A finding with no fix is usually the signal that the base image is wrong, and a finding the scanner could not grade is worth reading |
 | `ignorePolicy.authentik` | The image carries thousands of unfixed Debian findings and its reports exceed the etcd request limit. The Rego (v0 syntax, `object.get` because `FixedVersion` is absent when there is no fix) drops only findings that have no fix *and* are below HIGH |
 | `skipFiles` | Debian's placeholder key in every CloudNativePG image, which serves TLS from certificates of its own, would otherwise sit in every Postgres report. Trivy's Rego input for a secret has no path, so an ignore policy could only drop the `private-key` rule and every real key with it; this skips one exact path |
-| `additionalVulnerabilityReportFields` without `Description` and `Links` | A report is one API write, capped at 2 MiB, and `Links` is most of it. An oversized report is rejected with nothing but an operator log line |
+| `additionalVulnerabilityReportFields` without `Description` and `Links` | A report is one API write, capped at 2 MiB, and `Links` is most of it |
 | `operator.scanJobTimeout` and `trivy.timeout`, kept equal | The first is the Job's `activeDeadlineSeconds` and kills the pod whatever Trivy is doing; the second is Trivy's own flag and only fires if it is the shorter. Raising one alone does nothing |
 | `accessGlobalSecretsAndServiceAccount: false` | Scans use public images. `node-collector-rbac.yaml` restores `get nodes/proxy` for kubelet CIS checks. The collector shares the operator account; this grant reaches kubelet APIs beyond those checks |
 | `clusterSbomCacheEnabled: false` | With the cache, every workload after the first to use an image gets an `SbomReport` from the cached SBOM and no `VulnerabilityReport`. Upstream: [trivy-operator\#1668](<https://github.com/aquasecurity/trivy-operator/issues/1668>) |
@@ -4419,11 +4419,11 @@ Dashboard totals count each image digest once. Workload panels exclude scaled-do
 
 ### SBOM export
 
-`sbomGenerationEnabled` makes the operator write one CycloneDX `SbomReport` per container next to the `VulnerabilityReport`. Nothing here reads them; [Dependency-Track](<https://homelab-apps.wlkr.ch/dependency-track/>) in the workloads repository uploads every one of them nightly and keeps the history Trivy's expiring reports cannot. `sbom-readers.yaml` is the `ClusterRole` and binding that let its upload job list them, and the ReplicaSets and Jobs, so it can skip the reports of superseded revisions and finished Jobs: the `apps` project may not create cluster-scoped RBAC, and which workload reads the operator's findings is decided here.
+`sbomGenerationEnabled` makes the operator write one CycloneDX `SbomReport` per container next to the `VulnerabilityReport`. Nothing here reads them; [Dependency-Track](<https://homelab-apps.wlkr.ch/dependency-track/>) in the workloads repository uploads them nightly and keeps the history Trivy's expiring reports cannot. `sbom-readers.yaml` is the `ClusterRole` and binding that let its upload job list them, and the ReplicaSets and Jobs, so it can skip superseded revisions and finished Jobs: the `apps` project may not create cluster-scoped RBAC, and which workload reads the operator's findings is decided here.
 
 ### Report pruning
 
-`SbomReport`s and `ExposedSecretReport`s carry no TTL, unlike the `VulnerabilityReport`s: they live as long as the scanned ReplicaSet, and Deployments keep ten superseded revisions scaled to zero. The reports are most of etcd's bytes, and each API server holds them decoded in its watch cache. The `report-prune` CronJob in `report-prune.yaml` deletes the two kinds on its schedule for every ReplicaSet scaled to zero; the Dependency-Track upload skips those anyway, and the two `ScanOnlyCurrentRevisions` settings keep the operator from writing them again. It also deletes ownerless reports, which garbage collection never reaches, the leftovers of the disabled cluster SBOM cache, and every report of a Job: `targetWorkloads` leaves `job` out, because the operator rescans a finished Job daily and the workload sharing its image is scanned. CronJobs stay.
+`SbomReport`s and `ExposedSecretReport`s carry no TTL, unlike the `VulnerabilityReport`s: they live as long as the scanned ReplicaSet, and Deployments keep ten superseded revisions scaled to zero. The reports are most of etcd's bytes, and each API server holds them decoded in its watch cache. `report-prune.yaml` deletes the two kinds on its schedule for every ReplicaSet scaled to zero; the Dependency-Track upload skips those anyway, and the two `ScanOnlyCurrentRevisions` settings keep the operator from writing them again. It also deletes ownerless reports, which garbage collection never reaches, the leftovers of the disabled cluster SBOM cache, and every report of a Job: `targetWorkloads` leaves `job` out, because the operator rescans a finished Job daily and the workload sharing its image is scanned. CronJobs stay.
 
 ## Usage
 
@@ -4453,7 +4453,7 @@ kubectl get clustercompliancereports k8s-cis-1.23 -o json \
 
 ## Health check
 
-Use `TrivyContainerNotScanned` for images. Existing node assessments bypass collection and lack automatic expiry. [`node-assessment-refresh.yaml`](<https://github.com/JanWelker/homelab/blob/main/payload/platform/trivy-operator/node-assessment-refresh.yaml>) schedules renewal of the oldest eligible report past `MAX_AGE` or predating the node's last Ready transition. Each run logs the old findings by ID, deletes that report conditionally and waits for a new UID under the same node.
+Use `TrivyContainerNotScanned` for images. Existing node assessments bypass collection and lack automatic expiry. [`node-assessment-refresh.yaml`](<https://github.com/JanWelker/homelab/blob/main/payload/platform/trivy-operator/node-assessment-refresh.yaml>) renews the oldest report past `MAX_AGE` or predating the node's last Ready transition. Each run logs the old findings by ID, deletes that report conditionally and waits for a new UID under the same node.
 
 After maintenance, compare creation times, scanner versions and the Job's `before` and `renewed` summaries:
 
@@ -4481,21 +4481,22 @@ Confirm the operator wrote each replacement in the same window in Loki:
 
 The collector can skip kubelet settings silently if `nodes/proxy/configz` fails. For the first worker, confirm `node-collector` reached the API in [Hubble](<https://homelab.wlkr.ch/platform/cilium/index.md#health-check>), check for a successful `nodes/proxy` request in `apiserver_request_total` and compare kubelet findings with the worker's settings. Only failures appear in the report.
 
-Require this evidence before adding untainted workers to the CronJob arguments and both `resourceNames` lists in Git. A missing report blocks further deletions. On `KubeJobFailed`, check Job events and operator logs; restore collection and verify the replacement before continuing.
+Require this evidence before adding untainted workers to the CronJob arguments and both `resourceNames` lists in Git. A missing report is awaited and blocks deletions. On `KubeJobFailed`, check Job events and operator logs; restore collection and verify the replacement before continuing.
 
 ## Pitfalls
 
-Four ways a workload ends up with no `VulnerabilityReport`, all silent from the outside:
+How reports go missing, mostly silently:
 
 | Symptom | Cause | Where to look |
 | --- | --- | --- |
 | No report, no `SbomReport`, operator logs `ResourceExhausted ... larger than max` or `etcdserver: request is too large` | The report exceeds the API write ceiling | Operator log. Fix: the fields and ignore policies above |
 | No report, Job events show `DeadlineExceeded` | `scanJobTimeout` elapsed on a large image | `kubectl -n trivy-system get events --field-selector reason=DeadlineExceeded`, before `scanJobTTL` deletes the Job |
-| Some containers of a multi-container workload missing; job succeeded; log has `failed to analyze layer ... unexpected EOF` | A scan container died reading the image and the operator keeps only containers that exited 0. Hits workloads with several containers on one image (Rook, Cilium) | Scan job pod logs |
+| Some containers of a multi-container workload missing; job succeeded; log has `failed to analyze layer ... unexpected EOF` | A scan container died reading the image and the operator keeps only those that exited 0. Hits several containers on one image (Rook, Cilium) | Scan job pod logs |
 | Reports missing at random, operator restart count climbing, last state `OOMKilled` | The report cache outgrew the memory limit | `kubectl -n trivy-system get pod -l app.kubernetes.io/name=trivy-operator -o jsonpath='{..lastState}'`. Fix: `resources` in `application.yaml` |
-| `SbomReport` exists, no `VulnerabilityReport` | SBOM cache reuse path ran `trivy sbom` and produced nothing | Confirm `clusterSbomCacheEnabled` is off |
+| `SbomReport` exists, no `VulnerabilityReport` | The SBOM cache | Confirm `clusterSbomCacheEnabled` is off |
+| Node without an assessment, operator logs `no compliance commands found` | The checks bundle, the collector's only working source of commands, did not download | [Hubble](<https://homelab.wlkr.ch/platform/cilium/index.md#health-check>) drops from the operator; the `checks-bundle` policy must name the registry of `policies.bundle.oci.ref` in ConfigMap `trivy-operator` |
 
-A completed scan job counts against `concurrentScanJobsLimit` until `scanJobTTL` deletes it, so a backlog drains in batches of the limit, the chart's default, once per TTL; that is the expected shape, not a stall.
+A completed scan job counts against `concurrentScanJobsLimit`, the chart's default, until `scanJobTTL` deletes it, so a backlog drains in batches of the limit once per TTL: expected, not a stall.
 
 # Velero
 
