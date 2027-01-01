@@ -60,16 +60,10 @@ refuse every request, because a request no enabled device can log is refused.
 Values are HMACed in both; paths and identities are not. The config is read at
 start-up and the StatefulSet updates `OnDelete`, so a change lands at each pod's next restart — see [Rolling out a new revision](#rolling-out-a-new-revision).
 
-`OpenBaoSecretReadOutsideEso` in [`loki-rules.yaml`](logging.md#alerting)
-fires on a `kv/data/` read by anything but the External Secrets Operator's
-roles: the operator, a root token, or a token that should not exist. A
-standby audits a request before it resolves the token, so its
-`please forward to the active node` rejections carry no identity; the rule
-drops them, and every `ClusterSecretStore` targets `openbao-active`.
-
-```logql
-{namespace="openbao", container="openbao"} |= `"type":"response"` |= `kv/data/` | json | __error__=""
-```
+`OpenBaoSecretReadOutsideEso` alerts on a `kv/data/` read by anything but
+the External Secrets Operator ([logging](logging.md#alerting)). A standby's
+forwarded rejections carry no identity, so every `ClusterSecretStore` targets
+`openbao-active`.
 
 ### Seal key
 
@@ -86,9 +80,11 @@ shares, counted in `scripts/bao-init.sh`, only authorise a
 
 ### KV layout
 
-One KV v2 engine at `kv/`; every leaf is `<workload>/<purpose>`, where a
-workload's prefix is its namespace, the only one
-[its store](#kubernetes-auth) reaches. ExternalSecrets omit ESO's `data/` prefix. A path is written by exactly one of two things: a `PushSecret`
+One KV v2 engine at `kv/`. A workload's leaves are `<workload>/<purpose>`,
+where the prefix is its namespace, the only one [its store](#kubernetes-auth)
+reaches. Platform paths (`cilium/bgp`, `backup/nas-*`, `velero/repository`)
+are named for what they hold and read by one platform namespace through the
+`openbao` store. ExternalSecrets omit ESO's `data/` prefix. A path is written by exactly one of two things: a `PushSecret`
 beside the `ExternalSecret` that reads it, when every value is random — see
 [Generated secrets](#generated-secrets) — or `make bao-secrets`, when a value belongs to an account
 outside the cluster. A path never mixes the two, because
@@ -102,11 +98,11 @@ a `bao kv put` replaces the whole path.
 | `monitoring/grafana-admin` (generated) | `password` | Grafana |
 | `cilium/bgp` | `password` | The BGP session's TCP MD5 password, also on the router — [BGP session password](cilium.md#bgp-session-password) |
 | `monitoring/smtp` | `username`, `password`, `to` | Alertmanager |
-| `kneadtime/config` | `vapid-private-key` | The Knead Time reminder service — a P-256 key in PEM that signs every push; rotating it retires every subscription taken with the old one |
+| `kneadtime/config` | `vapid-private-key` | The Knead Time reminder service: a P-256 PEM key signing every push; rotating it retires every subscription |
 | `claude-homelab/argocd` | `token` | The homelab session's Argo CD API token — [Agent account](argocd.md#agent-account); empty until generated |
-| `shot-bridge/accounts` | `lm-username`, `lm-password`, `apns-key-id`, `apns-key-p8` | The Shot Timer bridge's La Marzocco login and APNs key — [Shot Timer bridge](https://homelab-apps.wlkr.ch/shot-bridge/#secrets); the APNs keys are empty until the key is created |
+| `shot-bridge/accounts` | `lm-username`, `lm-password`, `apns-key-id`, `apns-key-p8` | [Shot Timer bridge](https://homelab-apps.wlkr.ch/shot-bridge/#secrets) |
 | `arc-runners/github-app` | `app-id`, `installation-id`, `private-key` | The GitHub App the Actions runners register with — [GitHub runners](github-runners.md#github-app); empty until the app is created |
-| `claude-<session>/github` | `token` | One agent session's GitHub PAT, for any session name: `make claude-session-pat SESSION=<session>` stores it, adding `DELETE=1` removes the path. Not part of `make bao-secrets`; write it before the session's first sync. Empty until typed in |
+| `claude-<session>/github` | `token` | One agent session's GitHub PAT: `make claude-session-pat SESSION=<session>` stores it, adding `DELETE=1` removes the path. Not part of `make bao-secrets`; write it before the session's first sync |
 | `backup/nas-etcd`, `backup/nas-openbao`, `backup/nas-velero` | `access-key-id`, `secret-access-key` | [NAS buckets](../operations/backups.md#nas-buckets) |
 | `velero/repository` (generated) | `password` | Velero, as the kopia password of every backup repository — [Repository password](velero.md#repository-password); changing it orphans every volume backup |
 | `<app>/oidc` | Only the client ID or secret shared with Authentik | Publish before granting read access in `scripts/lib/bao-platform.hcl` |
@@ -282,8 +278,8 @@ kubectl get externalsecret -A
 
 `bao status` should show `Initialized: true`, `Sealed: false`, and
 `HA Mode: active` on one pod with `standby` on the others; it exits `0`
-unsealed, `2` sealed and `1` unreachable. Every `ClusterSecretStore` should
-report `Ready=True`.
+unsealed, `2` sealed and `1` unreachable. For the stores, see the
+[External Secrets health check](external-secrets.md#health-check).
 
 `prometheusrule.yaml` mails `OpenBaoSealed` per pod sealed past the
 rule's `for`, read from the `openbao-sealed` pod label, as a sealed pod
@@ -293,7 +289,7 @@ scraped. Both [hold Kured](kured.md#configuration).
 ## Pitfalls
 
 !!! warning "Ready does not mean unsealed"
-    The readiness and liveness probes answer healthy while sealed (`sealedcode=204`), so the StatefulSet still creates the next pod; only `bao status` and `OpenBaoSealed` tell you OpenBao is usable. While sealed no `ExternalSecret` resolves, so cert-manager loses its Route53 credentials and nothing breaks until a certificate expires up to sixty days later.
+    The readiness and liveness probes answer healthy while sealed (`sealedcode=204`), so the StatefulSet still creates the next pod; only `bao status` and `OpenBaoSealed` tell you OpenBao is usable. While sealed no `ExternalSecret` resolves, so cert-manager loses its Route53 credentials and nothing breaks until a certificate expires.
 
 !!! warning "A `PushSecret` cannot add a key to a path `make bao-secrets` wrote"
     A path written before its `PushSecret` existed carries no `managed-by` metadata, so a new key on it fails with `secret not managed by external-secrets` and the `PushSecret` goes Degraded. The existing keys are unaffected. Mark the path as ESO's once, and the next reconcile adds the key: `bao kv metadata put -mount=kv -custom-metadata=managed-by=external-secrets <path>`.
@@ -328,10 +324,10 @@ Standbys first, the active replica last, so leadership moves once:
 1. For a version bump, take a [snapshot](../operations/backups.md#openbao)
    first; downgrading does not undo a data-store change.
 
-2. Find the active replica and confirm all three are unsealed.
+2. Find the active replica and confirm every replica is unsealed.
 
     ```bash
-    for p in openbao-0 openbao-1 openbao-2; do echo "$p: $(kubectl -n openbao exec $p -c openbao -- bao status | grep -E '^(Sealed|HA Mode)' | tr -s ' ' | paste -sd ' ' -)"; done
+    for p in $(kubectl -n openbao get pods -l app.kubernetes.io/name=openbao -o name); do echo "$p: $(kubectl -n openbao exec $p -c openbao -- bao status | grep -E '^(Sealed|HA Mode)' | tr -s ' ' | paste -sd ' ' -)"; done
     ```
 
 3. Each standby in turn: delete the pod, wait for Ready, and check it

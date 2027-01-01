@@ -4,10 +4,12 @@ description: "Ansible playbooks that generate node configuration, download artif
 
 # Ansible Configuration
 
-Ansible never edits a node's files: it renders Ignition configs on the
-deployment host — the one the PXE environment
+Ignition applies a node's configuration, not Ansible: Ansible renders the
+Ignition configs on the deployment host — the one the PXE environment
 [runs to install](boot-process.md#3-install-bootstrap), the node config, and a
-reprovision variant — and Ignition applies them on a first boot. A change under
+reprovision variant — and Ignition applies them on a first boot. The exceptions
+are `reprovision.yaml`, which stages the reset on the node, and `config.yaml`,
+which runs a script on a control plane. A change under
 `ansible/` reaches a running node by a
 [reprovision](../operations/nodes.md#reprovisioning-a-node). The directory
 layout is in [Repository layout](index.md#repository-layout).
@@ -17,22 +19,17 @@ layout is in [Repository layout](index.md#repository-layout).
 `ansible/inventory.yaml` is the single source of truth for the machines; every
 generated artifact comes from it, and the values are baked into the output
 rather than read at boot. The variables are described in
-[Quickstart step 2](../quickstart.md#setup). Every playbook targets the
-`k8s_nodes` group, the parent of `control_plane` and `workers`, which carries
-`ansible_user` and the SSH options.
+[Quickstart step 2](../quickstart.md#setup). `k8s_nodes` is the parent of
+`control_plane` and `workers` and carries `ansible_user` and the SSH options;
+each playbook's `hosts:` line says what it targets.
 
 !!! warning "Every edit needs a regeneration, and some need two"
     `make config` re-renders the Ignition configs, PXE menus and router config from the inventory; `make download` fetches what `flatcar_channel`, `flatcar_version`, `syslinux_version` and `kubernetes_version` name. The Flatcar, Kubernetes and kube-vip versions are rendered into the configs too, so a version bump needs `make artifacts`, which runs both. Which target reads which variable is in the [Quickstart table](../quickstart.md#setup). An edit followed by neither changes nothing at all, silently.
 
-`bootstrap_cluster` in the `control_plane` group decides whether the first
-control-plane host renders `kubeadm init` (`true`, the first install) or, like
-every other control plane, `kubeadm join --control-plane` (`false`, every
-rebuild). A rebuilt node that ran `init` would start a second cluster on the
-same VIP — see [Rebuilding a node](../operations/nodes.md#rebuilding-or-repartitioning-a-node).
-
-`kube_vip_version` only sets the bootstrap static pod that gives `kubeadm init`
-a VIP; once ArgoCD syncs, `payload/platform/kube-vip/` takes over and its image
-is what runs — see [Control Plane VIP](../operations/control-plane-vip.md).
+`bootstrap_cluster` and `kube_vip_version` are in the
+[Quickstart table](../quickstart.md#setup); a rebuilt node that ran
+`kubeadm init` would start a second cluster on the same VIP — see
+[Rebuilding a node](../operations/nodes.md#rebuilding-or-repartitioning-a-node).
 
 ## Playbooks
 
@@ -44,6 +41,7 @@ is what runs — see [Control Plane VIP](../operations/control-plane-vip.md).
 | `reprovision.yaml` | `make reprovision LIMIT=<host>`: stages [`flatcar-reset`](../operations/nodes.md#reprovisioning-a-node) with its reprovision config and sets Kured's sentinel |
 | `kube-upgrade.yaml` | `make kube-upgrade`: [`kubeadm upgrade`](../operations/upgrades.md#kubernetes) after a new sysext |
 | `kube-certs.yaml` | `make kube-certs`: [certificate renewal](../operations/upgrades.md#control-plane-certificates) |
+| `selinux-canary.yaml` | Trials SELinux enforcement on one worker (`--limit <worker>`), run by hand — see [Security Profiles Operator](../platform/security-profiles-operator.md) |
 | `kubeconfig.yaml` | Copies the admin kubeconfig over SSH to `output/kubeconfig`, mode `0600`, with the VIP as its `server` |
 
 `config.yaml` is safe to re-run: the `password` lookup reads an existing

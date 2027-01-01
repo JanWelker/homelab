@@ -49,7 +49,7 @@ into it. Two templates, because two machines share a disk and nothing else:
 The PXE menu points at the first. The installer fetches the second over HTTP, verifies it against the sha512 rendered into the first, and hands it to `flatcar-install -i`, which embeds it in the OEM partition of the system it writes. The boot server gives it only to the node's `ansible_host`, its DHCP reservation.
 
 !!! tip "Keep the installer minimal"
-    Anything in `butane_installer_config.yaml.j2` is downloaded into RAM on every install and discarded ninety seconds later. If it configures the node rather than the installation, it belongs in `butane_node_config.yaml.j2`.
+    Anything in `butane_installer_config.yaml.j2` is downloaded into RAM on every install and discarded when the node reboots. If it configures the node rather than the installation, it belongs in `butane_node_config.yaml.j2`.
 
 ```mermaid
 sequenceDiagram
@@ -146,7 +146,7 @@ The node boots from its own disk; the boot server should be off.
 `ConditionPathExists=!/etc/kubernetes/kubelet.conf` is no longer satisfied.
 
 !!! note "Why `grow-root.service` exists"
-    Taking partition 9 over in Ignition stops Flatcar's stock `systemd-growfs-root.service`: an `x-systemd.growfs` mount option pulls it in, and a root mounted from `root=LABEL=ROOT` does not carry it. Without the unit the node keeps the image's ~1.6 GB filesystem inside a far larger partition. It runs the same binary and is a no-op once the filesystem fills the partition.
+    Taking partition 9 over in Ignition stops Flatcar's stock `systemd-growfs-root.service`: an `x-systemd.growfs` mount option pulls it in, and a root mounted from `root=LABEL=ROOT` does not carry it. Without the unit the node keeps the image's small filesystem inside a far larger partition. It runs the same binary and is a no-op once the filesystem fills the partition.
 
 !!! note "The menu picks the boot path"
     `make config` removes inventory-obsolete MAC menus and preserves `DEFAULT` only for the same host and MAC. New menus default to `localboot`; `make reinstall` arms them. See [Rebuilding or repartitioning a node](../operations/nodes.md#rebuilding-or-repartitioning-a-node). Shift or Alt at boot forces the prompt if a node was armed by mistake.

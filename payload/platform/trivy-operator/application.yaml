@@ -176,7 +176,7 @@ spec:
               memory: 2560Mi
         # valuesObject drops nulls, so the CPU limits are unset here, the scan
         # jobs' too since throttling eats into their timeout; see
-        # docs/platform/index.md#components
+        # docs/platform/index.md#resource-sizing
         parameters:
           - name: trivy.server.resources.limits.cpu
             value: "null"

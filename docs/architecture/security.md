@@ -140,11 +140,10 @@ must reach before it can serve Secrets.
 
 ## Runtime
 
-[Tetragon](../platform/tetragon.md) records every exec in every pod and
-alerts when anything but the control plane reads the cluster's key material.
-It detects; the one exception kills a container that creates an unprivileged
-user namespace — see [Enforcement](../platform/tetragon.md#enforcement). A
-policy that fails to load on a new kernel watches nothing until its alert fires.
+[Tetragon](../platform/tetragon.md) records every exec in every pod and alerts
+when anything but the control plane reads the cluster's key material. It
+detects, with one enforced exception — see
+[Enforcement](../platform/tetragon.md#enforcement).
 
 ## Audit logging
 
@@ -154,33 +153,27 @@ retention and queries are in [Audit Logging](audit-logging.md).
 
 ## Authorization
 
-**AppProjects constrain the workloads, not the platform.**
-`payload/platform/argocd-projects/projects.yaml` defines them. `infra` allows
-`sourceRepos: "*"` and every group and kind in every namespace: it is this
-repository deploying this repository, so a restriction guards against nothing
-PR review does not. `system` is confined to the `argocd` namespace.
-`apps` has the boundary to draw, because its Applications come from a second
-repository with a lighter review: it accepts only the workloads repository and
-the chart repositories the workloads use, may not write into any platform
-namespace (`authentik` included, by an admission policy), and at cluster scope may create nothing
-but namespaces, never at the `privileged` Pod Security level — see
+**AppProjects constrain the workloads, not the platform.** `infra` and
+`system` allow `sourceRepos: "*"`: `infra` is this repository deploying this
+repository, so a restriction guards against nothing PR review does not, and
+`system` is confined to the `argocd` namespace. `apps` and `sessions` take
+their Applications from a second repository with a lighter review, so they
+name their sources, and `apps` may not write into a platform namespace — see
+[ArgoCD &rarr; Projects](../platform/argocd.md#projects) and
 [Security Policies](../platform/security-policies.md#admission-policies).
 
-**Every platform namespace is default-deny in both directions**, one
-`CiliumNetworkPolicy` file per namespace plus the cluster-wide rules, and
-Cilium enforces them: `policyAuditMode` is off, so a flow no rule allows is
-dropped — see
-[Security Policies](../platform/security-policies.md#network-policies) and
-[Rollout](../platform/security-policies.md#rollout).
+**Every platform namespace is default-deny in both directions**, and Cilium
+enforces it — see [Network policies](../platform/security-policies.md#network-policies).
 
-**Pod Security Admission enforces in every namespace but `kube-system`.** Each
-carries `enforce` at the level it needs and `warn`/`audit` at a stricter one —
-see [Pod Security Admission](../platform/security-policies.md#pod-security-admission).
+**Pod Security Admission enforces everywhere except `kube-system`,** an
+exemption in `ansible/templates/admission.yaml.j2`; several platform namespaces
+are labelled `privileged` in `payload/platform/security/pod-security.yaml`, and
+the rest carry `enforce` at the level they need — see
+[Pod Security Admission](../platform/security-policies.md#pod-security-admission).
 
-**Image references are checked at admission.** An untagged or `latest` image
-is refused, and so is a registry outside the allowlist. Signatures are not verified: few of the upstreams sign, so a
-verifier would exempt nearly everything. See
-[Security Policies](../platform/security-policies.md#admission-policies).
+**Image references are checked at admission,** but signatures are not: few of
+the upstreams sign, so a verifier would exempt nearly everything — see
+[Admission policies](../platform/security-policies.md#admission-policies).
 
 **`apps-gateway` admits routes from every namespace**
 (`allowedRoutes.namespaces.from: All`), so a policy reserves the platform
@@ -190,24 +183,17 @@ names — see [Route hostnames](../platform/gateway-api.md#route-hostnames).
 
 Every platform UI on the infra gateway is behind
 [Authentik](../platform/authentik.md), and only accounts in `infra-users` get
-past it. The applications on the apps gateway, some of them public and
-without Authentik, are listed with their authentication on the
-[applications repository's pages](https://homelab-apps.wlkr.ch/). The last two
-rows are not behind Authentik:
+past it; the groups are in
+[Groups and roles](../platform/authentik.md#groups-and-roles). The applications
+on the apps gateway, some of them public and without Authentik, are listed with
+their authentication on the
+[applications repository's pages](https://homelab-apps.wlkr.ch/). Two
+surfaces are not behind Authentik:
 
-| Service | Authentication | Group required |
-| --- | --- | --- |
-| ArgoCD | Authentik OIDC; local admin disabled. The server runs with `--insecure` because TLS terminates at the Gateway | `infra-users`, then `argocd-admins` or `argocd-viewers` for any access |
-| Grafana | Authentik OIDC; login form disabled | `infra-users`; refused without `grafana-admins`, `grafana-editors` or direct `infra-users` |
-| Hubble UI | Authentik proxy outpost | `infra-users` |
-| Rook dashboard | Authentik proxy outpost | `infra-users` |
-| Prometheus | Authentik proxy outpost | `infra-users` |
-| Alertmanager | Authentik proxy outpost | `infra-users` |
-| OpenBao UI | Token or configured auth method — not behind Authentik | — |
-| Agent SSH, `*.ssh.wlkr.ch` | The `ssh` TLS-passthrough listener on `apps-gateway`, which external-dns publishes on the public address. Nothing in front authenticates it: `sshd` in each agent pod admits the user `agent` with public keys only — see [SSH listener](../platform/gateway-api.md#ssh-listener) and the workloads repository's [Claude agents](https://github.com/JanWelker/homelab-apps/blob/main/docs/claude-agents.md) page | — |
-
-The groups and how they nest are in
-[Groups and roles](../platform/authentik.md#groups-and-roles).
+| Service | Authentication |
+| --- | --- |
+| OpenBao UI | Token or configured auth method |
+| Agent SSH, `*.ssh.wlkr.ch` | The `ssh` TLS-passthrough listener on `apps-gateway`, which external-dns publishes on the public address. Nothing in front authenticates it: `sshd` in each agent pod admits the user `agent` with public keys only — see [SSH listener](../platform/gateway-api.md#ssh-listener) and the workloads repository's [Claude agents](https://github.com/JanWelker/homelab-apps/blob/main/docs/claude-agents.md) page |
 
 Authentik is a dependency of reaching any of them; the break-glass paths are in
 [When Authentik is down](../platform/authentik.md#when-authentik-is-down).
@@ -217,12 +203,12 @@ OpenBao stays out: it holds Authentik's own database password, a loop.
 
 Roughly in order of value against effort:
 
-1. Narrow `sourceRepos` on the AppProjects to this repository and the Helm
-   repositories actually in use.
+1. Narrow `sourceRepos` on the `infra` and `system` AppProjects to this
+   repository and the Helm repositories actually in use.
 2. Add a second Alertmanager receiver on a different transport, so a failure of
    the mail path is not itself unmonitored.
 3. Move etcd encryption to a KMS provider, removing the static
-   `encryption_key` in `output/credentials/`.
+   `encryption_keys` in `output/credentials/`.
 4. Store a [backup](../operations/backups.md#backup-chain) off site. Ceph and
    TrueNAS share the same site.
 

@@ -60,7 +60,7 @@ WAL segments and takes base backups for `ScheduledBackup`.
 | One [backup writer](rook-ceph.md#backup-writers) per database | Each writes only its own `offsite` prefix. [Protect archived credentials](../operations/backups.md#off-cluster-copy) |
 | RGW over the HTTPS Gateway | TLS protects database contents in transit |
 | Nightly base backups | WAL covers the intervals. Archiving to Ceph keeps a NAS outage from filling database volumes |
-| `retentionPolicy` | Match Velero's `ttl` in each `backup.yaml` for a common recovery window |
+| `retentionPolicy` | Follows `schedules.daily` `ttl` in [Velero's `application.yaml`](https://github.com/JanWelker/homelab/blob/main/payload/platform/velero/application.yaml), the owner, for one recovery window |
 | No `encryption` on the store | RGW decrypts for every authorised reader. Protect writer and reader keys and the [encrypted dataset](../operations/backups.md#off-cluster-copy) |
 | No opting out by omission | The `cnpg-cluster-backed-up` and `cnpg-objectstore-offsite` [admission policies](security-policies.md#admission-policies) refuse a `Cluster` without the WAL archiver and a store outside `offsite`; a database rebuilt from elsewhere, like a preview, carries `homelab.wlkr.ch/backup-exempt` with the reason |
 
@@ -139,7 +139,7 @@ metadata:
     argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
     argocd.argoproj.io/sync-wave: "-2"
 spec:
-  retentionPolicy: 14d   # Velero's schedules.ttl
+  retentionPolicy: <days>d   # Velero's schedules.daily ttl, in days
   configuration:
     destinationPath: s3://offsite/<namespace>.db/
     endpointURL: https://s3.infra.k8s.wlkr.ch
@@ -157,7 +157,7 @@ metadata:
   name: <db>
   namespace: <namespace>
 spec:
-  schedule: "0 0 3 * * *"   # after Velero's daily schedule
+  schedule: "<six-field cron>"   # after Velero's schedules.daily schedule
   immediate: true
   backupOwnerReference: self
   cluster:

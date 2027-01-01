@@ -88,12 +88,13 @@ it. The applications the cluster exists to serve live in the separate
 
 ```text
 .
+├── .agents/skills          # Operator and agent runbooks
 ├── .github/workflows       # CI: linters, docs build and preview, argo-diff-preview -- see Maintenance
 ├── ansible                 # Inventory, playbooks and templates -- see Ansible
 ├── boot_server
 │   └── serve.py            # TFTP + HTTP boot server
 ├── docs                    # This site
-├── output                  # Generated; never edited by hand
+├── output                  # Generated
 │   ├── credentials/        # Bootstrap token, certificate key, etcd
 │   │                       # encryption key, OpenBao seal key -- 0700
 │   ├── http/               # Ignition, Flatcar artifacts, sysext images
@@ -107,8 +108,8 @@ it. The applications the cluster exists to serve live in the separate
 │   ├── platform/           # One directory per component, each with one
 │   │   └── ...             #   application.yaml -- see Platform
 │   └── workloads/          # The handover to homelab-apps
-├── scripts                 # What the make targets run: OpenBao bootstrap, storage check, fonts
-├── tests                   # pytest for the boot server
+├── scripts                 # Helpers behind the make targets and CI
+├── tests                   # Python tests
 ├── Makefile                # Every operator command, one target each
 ├── renovate.json           # The version pins Renovate tracks -- see Maintenance
 ├── zensical.toml           # Documentation site configuration

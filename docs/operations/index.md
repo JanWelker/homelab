@@ -27,8 +27,8 @@ see the [Quickstart](../quickstart.md).
 
     ---
 
-    The three mechanisms that update a node, and how to move a minor version
-    deliberately.
+    How OS and Kubernetes updates reach a node, and how to move a minor
+    version deliberately.
 
 - **[Backups & Recovery](backups.md)**
 
@@ -40,8 +40,8 @@ see the [Quickstart](../quickstart.md).
 
     ---
 
-    How the API server address survives losing the node that answers it, and
-    how to migrate a cluster built without it.
+    How the API server address survives losing the node that answers it, how
+    to check it and what to do when its DaemonSet will not start.
 
 - **[Encryption Key Rotation](encryption-key-rotation.md)**
 
@@ -63,7 +63,8 @@ Other dated logs: network-policy audits
 [2026-09-27](network-policy-audit-2026-09-27.md) and
 [2026-10-16](network-policy-audit-2026-10-16.md), host firewall
 [inventory](host-firewall-inventory-2026-10-30.md) and
-[rollout](host-firewall-rollout-2026-11-18.md).
+[rollout](host-firewall-rollout-2026-11-18.md), rollout
+[checkpoints](rollout-checkpoints-2027-01-01.md).
 
 ## Routine health check
 
@@ -73,11 +74,10 @@ Other dated logs: network-policy audits
 | `kubectl -n argocd get applications` | Every Application `Synced` *and* `Healthy` |
 | `kubectl get certificate -A` | Every certificate `READY=True` |
 | `ssh core@<control plane> sudo kubeadm certs check-expiration` | More than thirty days left on every line; less and the [yearly renewal](upgrades.md#control-plane-certificates) is due |
-| `kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph status` | `HEALTH_OK`, and an OSD count matching your node count |
+| `kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph status` | `HEALTH_OK`, and an OSD count matching your worker count; control planes run no OSD |
 | `bao status` on [every OpenBao pod](../platform/openbao.md#health-check), each seals on its own | `Sealed: false`; the one failure that looks like health |
 
-The Rook toolbox pod is enabled, so `ceph status`, `ceph osd tree` and
-`ceph health detail` need nothing installed. Ceph metrics are scraped and
-Ceph's own alerting rules are loaded, so a degraded pool reaches Prometheus
-without anyone running `ceph status`; run it anyway, because it is the fastest
-way to see *why* — see [Rook-Ceph &rarr; Monitoring](../platform/rook-ceph.md#monitoring).
+`ceph status`, `ceph osd tree` and `ceph health detail` run in the Rook
+toolbox. Ceph's alerting rules reach Prometheus by themselves, but `ceph status`
+is the fastest way to see *why* — see
+[Rook-Ceph &rarr; Monitoring](../platform/rook-ceph.md#monitoring).

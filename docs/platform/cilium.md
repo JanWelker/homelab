@@ -14,7 +14,7 @@ to what; [why Cilium](../architecture/decisions.md#cilium-as-cni-replacing-kube-
 | | |
 | --- | --- |
 | Namespace | `kube-system` |
-| Depends on | The Gateway API and Prometheus operator CRDs it renders against, and a `k8sServiceHost` that answers |
+| Depends on | The Gateway API CRDs it renders against, and a `k8sServiceHost` that answers |
 | If it is down | Everything. No CNI, no service routing, no ingress, no LoadBalancer addresses |
 | Health check | `kubectl -n kube-system exec ds/cilium -- cilium status --brief` |
 | UI | `hubble.infra.k8s.wlkr.ch` (Hubble); the same flows in 3D across namespaces at [Flowscape](https://homelab-apps.wlkr.ch/flowscape/) |
@@ -41,7 +41,7 @@ to what; [why Cilium](../architecture/decisions.md#cilium-as-cni-replacing-kube-
 | `operator.replicas` above one | The operator owns Gateway API reconciliation, LoadBalancer IP allocation and the `cilium-secrets` sync: with one replica, a drain or crash of its node stalls all three until the reschedule. The chart's hostname anti-affinity keeps the replicas apart, so the standby is already running — see the [operator pitfall](#pitfalls) |
 | The operator's cluster-wide Secret read | The chart grants `get`, `list` and `watch` on all Secrets whenever Gateway API or `bgpControlPlane` is on, with no value to narrow it: the operator copies the certificate Secrets a Gateway names, in any namespace, into `cilium-secrets`. The [log alert](logging.md#alerting) allowlists it |
 | `lb-pools.yaml` on `cilium.io/v2` | The storage version for `CiliumLoadBalancerIPPool`; `v2alpha1` is served as deprecated and warns on every sync. `CiliumL2AnnouncementPolicy` has no `v2` yet and stays |
-| `cilium-agent` memory limit | It is the one process whose death takes pod networking with it; sized by the [platform rule](index.md) |
+| `cilium-agent` memory limit | It is the one process whose death takes pod networking with it; sized by the [platform rule](index.md#resource-sizing) |
 | `trustCRDsExist: true` | The chart otherwise refuses to render while `monitoring.coreos.com/v1` is missing: at bootstrap, before `prometheus-operator-crds` has synced, and in the diff preview |
 
 ## Usage
@@ -113,9 +113,10 @@ The same verdicts, for the whole Loki retention window, in Grafana:
 2. Find fresh events in Relay (`hubble observe --since 2m --protocol http -o jsonpb`),
    the [node export and Loki](logging.md#sources). Each must show `GET` and the
    path in `flow.l7.http`, with neither query nor marker. Missing samples fail.
-3. Record counts, cutover, historical read access and expiry for rotated files,
-   [Loki](logging.md#storage) and downstream copies in [#2069](https://github.com/JanWelker/homelab/issues/2069).
-   Source redaction does not change older records.
+
+Source redaction does not change older records. The counts recorded at the
+cutover are in
+[Hubble query redaction](../operations/rollout-checkpoints-2027-01-01.md#hubble-query-redaction).
 
 ## Pitfalls
 

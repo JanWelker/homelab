@@ -12,7 +12,7 @@ description: "Where to look first when something is wrong, and how to roll back 
 | An Application is Degraded, OutOfSync or stuck Progressing | `argocd app get <app>` ([login](../platform/argocd.md#cli-access)), or `kubectl -n argocd get application <app> -o yaml` with Authentik down; a failed sync [retries itself](../architecture/gitops.md#sync-policy), then needs `argocd app sync <app>` |
 | Cannot log in anywhere | [When Authentik is down](../platform/authentik.md#when-authentik-is-down) |
 | `kubectl` times out, API unreachable | `kubectl --server https://<control plane>:6443`, then [who holds the VIP](control-plane-vip.md#verifying) |
-| `kubectl`: certificate expired | [Control-plane certificates](upgrades.md#control-plane-certificates) |
+| `kubectl`: certificate expired | [Already expired](upgrades.md#already-expired) |
 | A node down or not rejoining | `ssh core@<node> journalctl -u kubelet`; dead for good: [Replacing a failed node](nodes.md#replacing-a-failed-node) |
 | Node unreachable after a host firewall change | [Host firewall lockout](../platform/security-policies.md#host-firewall-lockout) |
 | `ExternalSecret` not syncing | [External Secrets troubleshooting](../platform/external-secrets.md#pitfalls) |
@@ -20,7 +20,7 @@ description: "Where to look first when something is wrong, and how to roll back 
 | Data deleted, or etcd lost quorum | [Restoring](backups.md#restoring), [etcd restore](backups.md#etcd-restore) |
 | Velero backups failing, repositories NotReady | [Velero recovery](../platform/velero.md#recovery) |
 | The etcd encryption key leaked | [Encryption Key Rotation](encryption-key-rotation.md) |
-| A hostname stopped resolving to the cluster | Gateway lost its LoadBalancer IP; check the Cilium L2 pool |
+| A hostname stopped resolving to the cluster | `kubectl -n kube-system get gateway` shows no address: [Cilium](../platform/cilium.md#health-check) |
 | A node will not install, or hangs at a blinking cursor | [Troubleshooting PXE boot](../quickstart.md#troubleshooting-pxe-boot) |
 | A node installs but comes up with no OSD | [No OSDs after reprovisioning](../platform/rook-ceph.md#no-osds-after-reprovisioning) |
 

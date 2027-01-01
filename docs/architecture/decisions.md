@@ -97,7 +97,7 @@ Either would work. ArgoCD's UI makes sync state and drift legible,
 worth more to an operator re-learning the system after months away than Flux's
 smaller footprint.
 
-After a bootstrap of two `kubectl apply`s an ApplicationSet discovers
+After `make bootstrap` an ApplicationSet discovers
 everything else; see [GitOps Strategy](gitops.md).
 
 ## CloudNativePG for every database, not the chart's bundled one

@@ -1,26 +1,22 @@
 ---
-description: "Rebooting, adding, replacing and rebuilding nodes, in the order the steps have to happen."
+description: "Rebooting, adding, replacing and rebuilding nodes, and the way back after a power loss."
 ---
 
 # Node Lifecycle
 
-Everything you do to one machine, and the cluster's way back after a power
-loss.
-
 !!! danger "Two of these destroy data and two do not"
-    [Rebooting](#rebooting-a-node) and [adding](#adding-a-node) are safe and routine. [Replacing](#replacing-a-failed-node) destroys one node's OSD. [Rebuilding](#rebuilding-or-repartitioning-a-node) destroys the disk it runs against, and doing it to every node in turn destroys every replica of everything.
+    [Rebooting](#rebooting-a-node) and [adding](#adding-a-node) are routine. [Replacing](#replacing-a-failed-node) destroys one node's OSD; [rebuilding](#rebuilding-or-repartitioning-a-node) destroys its disk, and doing it to every node in turn destroys every replica.
 
 ## Rebooting a node
 
 [Kured](../platform/kured.md) does every reboot: its lock serializes drains,
 and it needs fresh maintenance readiness and clear blocking alerts. A hand
-reboot skips both, so it is kept for a node being wiped or dead. Flatcar is
-installed to disk, so the node boots without the boot server and keeps
-`/etc/kubernetes`, `/var/lib/etcd` and `/var/lib/rook`. A change made with
-`make config` is *not* picked up by a reboot; that takes a
+reboot skips both, so it is kept for a node being wiped or dead. The node
+boots from disk without the boot server and keeps `/etc/kubernetes`,
+`/var/lib/etcd` and `/var/lib/rook`; a `make config` change needs a
 [reprovision](#reprovisioning-a-node).
 
-1. Set the sentinel; Kured acts on it at its next `period` check.
+1. Set the sentinel; Kured acts at its next `period`.
 
     ```bash
     make reboot-all LIMIT=<node>
@@ -34,9 +30,9 @@ installed to disk, so the node boots without the boot server and keeps
     ```
 
     Done when the node is `Ready` without `SchedulingDisabled`. Never
-    cordoned: [check Kured's gate](../platform/kured.md#health-check) instead of
-    rebooting by hand. A drain failing on a `<name>-db-<n>` pod's disruption
-    budget is a CloudNativePG cluster with its budget still on — see
+    cordoned: [check Kured's gate](../platform/kured.md#health-check), not a
+    hand reboot. A drain failing on a `<name>-db-<n>` pod's disruption budget
+    is a CloudNativePG cluster with its budget still on — see
     [the contract](../platform/cloudnative-pg.md#the-contract).
 
 3. If the node hosted an OpenBao replica, confirm it
@@ -45,6 +41,17 @@ installed to disk, so the node boots without the boot server and keeps
     ```bash
     kubectl -n openbao get pods -L openbao-sealed    # false on every row
     ```
+
+### Rolling out to several nodes
+
+Go worker canary first, observed through a workload cycle, then the other
+workers, then the control planes; a Kubernetes minor has
+[its own order](upgrades.md#upgrading-a-minor-version-deliberately). Before
+each node, repeat steps 2 to 5 of [After a power loss](#after-a-power-loss),
+with no Ceph backfill, healthy databases
+(`kubectl get clusters.postgresql.cnpg.io -A`) and clear
+[Kured gates](../platform/kured.md#health-check). A stuck lock:
+[Kured recovery](../platform/kured.md#lost-or-stuck-lock).
 
 ## After a power loss
 
@@ -58,7 +65,7 @@ The nodes boot network-first, so the PXE menus decide every boot.
     make reinstall-cancel    # if any says install
     ```
 
-2. Wait for the control planes, then the workers, to report `Ready`.
+2. Wait for every node to report `Ready`, control planes first.
 
     ```bash
     kubectl get nodes -w
@@ -89,10 +96,11 @@ The nodes boot network-first, so the PXE menus decide every boot.
    `kubectl version`: `kubeadm join` refuses a kubelet newer than the API
    server, so a merged minor is
    [walked onto the cluster](upgrades.md#upgrading-a-minor-version-deliberately)
-   first. Then add the host and regenerate and serve the boot files.
+   first. Then add the host and serve the boot files.
 
     ```bash
-    make config && make serve
+    make config
+    make serve    # stays in the foreground: use a second terminal
     ```
 
     In the same commit, add the node to `providerRegex` in
@@ -101,23 +109,22 @@ The nodes boot network-first, so the PXE menus decide every boot.
     [drops out of `kubectl top`](../platform/metrics-server.md#pitfalls).
 
     Against a running cluster, `make config` also
-    [renews the join credentials](../architecture/ansible.md#playbooks) for
-    a limited window (`ansible/templates/renew_join_credentials.sh.j2`).
+    [renews the join credentials](../architecture/ansible.md#playbooks) for a
+    [limited window](../architecture/boot-process.md#switching-back-to-local-boot)
+    (`ansible/templates/renew_join_credentials.sh.j2`).
 
-2. Arm the node: the generated menu defaults to the local disk, so an unarmed
-   node never installs, per
+2. Arm the node, or it never installs: the generated menu defaults to the
+   local disk, per
    [Switching back to local boot](../architecture/boot-process.md#switching-back-to-local-boot).
 
     ```bash
     make reinstall LIMIT=<node>
     ```
 
-3. Network-boot it within that window, shorter for a **control-plane** node.
-   `bootstrap-k8s.service` joins only while `/etc/kubernetes/kubelet.conf`
-   is absent.
-
-4. If the window has passed, run `make config` again, then retry the join on
-   the node.
+3. Network-boot it within the join-credential window above, shorter for a
+   **control-plane** node; `bootstrap-k8s.service` joins only while
+   `/etc/kubernetes/kubelet.conf` is absent. Once the window has passed, run
+   `make config` again, then retry the join on the node.
 
     ```bash
     ssh core@<node> sudo systemctl restart bootstrap-k8s
@@ -125,16 +132,17 @@ The nodes boot network-first, so the PXE menus decide every boot.
 
 ## Replacing a failed node
 
-1. Remove it from the cluster. A dead node is the exception to
-   [Kured](#rebooting-a-node): there is nothing left to reboot.
+1. Remove it from the cluster; a dead node is the exception to
+   [Kured](#rebooting-a-node).
 
     ```bash
     kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --force
     kubectl delete node <node>
     ```
 
-2. Let Ceph re-replicate. With `useAllNodes: true` the OSD on that disk is
-   gone for good; wait for `ceph status` to return to `HEALTH_OK`.
+2. For a worker, let Ceph re-replicate: with `useAllNodes: true` the OSD on
+   that disk is gone for good; wait for `ceph status` to return to
+   `HEALTH_OK`. Control planes run no OSD, so skip this for one.
 
 3. If it was a control-plane node, remove its etcd member; a dead member still
    counts toward quorum.
@@ -148,32 +156,27 @@ The nodes boot network-first, so the PXE menus decide every boot.
     # then: member remove <id>
     ```
 
-4. Update the inventory MAC and DHCP reservation, then follow
-   [Adding a node](#adding-a-node).
-
-## Configuration drift
-
-Ignition runs once, so a template change reaches a running node only through a
-[reprovision](#reprovisioning-a-node), never a hand edit. `make node-drift`
-compares the checksum each node config writes to `/etc/node-config.sha256`
-with a fresh render.
+4. Update the inventory MAC and DHCP reservation, then
+   [add it](#adding-a-node).
 
 ## Reprovisioning a node
 
-`flatcar-reset` deletes the root filesystem except the state listed in
+A template change reaches a running node only this way, never by hand edit;
+`make node-drift` compares `/etc/node-config.sha256` on each node with a fresh
+render. `flatcar-reset` deletes the root filesystem except the state listed in
 `ansible/playbooks/vars/reprovision.yaml`, and Ignition writes the rest from
 the node's `-reprovision` config, which leaves out the disks and the bootstrap
-files: the node keeps its OSD and rejoins as itself, without the boot server —
-see [Design Decisions](../architecture/decisions.md#flatcar-reset-not-in-place-sync).
-On a control plane, `kubeadm-reconcile.service` then re-renders the API
-server, controller manager and scheduler from the template at the version the
-node runs, and the first control plane uploads the `kubeadm-config` that
-`kubeadm upgrade` reads; etcd's manifest is kept as it is.
+files: the node keeps its OSD and rejoins as itself — see
+[Design Decisions](../architecture/decisions.md#flatcar-reset-not-in-place-sync).
+On a control plane, `kubeadm-reconcile.service` re-renders the API server,
+controller manager and scheduler from the template at the node's version, and
+the first control plane uploads the `kubeadm-config` that `kubeadm upgrade`
+reads; etcd's manifest is kept.
 
-1. Stage it; the playbook refuses a minor the API server does not run, and a
-   keep list that misses the node's etcd, kubelet or kubeadm state.
-   `flatcar-reset --preview-keep` and `--backup` print and copy nothing on
-   these nodes, since they cannot unmount `/etc`.
+1. Stage it; the playbook refuses a minor the API server does not run and a
+   keep list that misses etcd, kubelet or kubeadm state.
+   `flatcar-reset --preview-keep` and `--backup` do nothing here: `/etc`
+   cannot be unmounted.
 
     ```bash
     make reprovision LIMIT=<node>
@@ -184,12 +187,11 @@ node runs, and the first control plane uploads the `kubeadm-config` that
 
 ## Rebuilding or repartitioning a node
 
-The disk layout is applied by Ignition at install only;
-[reprovisioning](#reprovisioning-a-node) leaves it alone. `rook-osd` is the last partition and deliberately raw:
-move its start by a sector, which any insert or resize above it does, and every
-OSD on that node is gone. Only the last partition can grow without a reinstall,
-and `rook-osd` cannot shrink in place because Ceph has already written across
-the space.
+The disk layout is applied at install only; [reprovisioning](#reprovisioning-a-node)
+leaves it alone. `rook-osd` is the last partition and deliberately raw: move
+its start by a sector, which any insert or resize above it does, and every OSD
+on that node is gone. Only the last partition can grow without a reinstall; `rook-osd` cannot
+shrink, as Ceph has written across it.
 
 !!! danger "Wiping Ceph destroys database archives"
     Verify [direct NAS backups](backups.md#nas-buckets) and their ZFS snapshots before wiping storage.
@@ -197,10 +199,11 @@ the space.
 1. Verify [Velero coverage](backups.md#velero). [Copy](backups.md#copying-the-backups-off-the-cluster)
    required database archives separately and preserve unbacked PVC data.
 2. Edit whatever needs editing under `ansible/`.
-3. Regenerate both Ignition configs and serve them.
+3. Regenerate and serve both Ignition configs.
 
     ```bash
-    make config && make serve
+    make config
+    make serve    # foreground: use a second terminal
     ```
 
 4. Drain the node by hand, not through [Kured](#rebooting-a-node). A
@@ -223,11 +226,11 @@ the space.
     Only [`bootstrap_cluster`](../architecture/ansible.md#inventory) renders
     `kubeadm init`; arming refuses it while the VIP answers.
 
-6. Network-boot the node. The installer wipes the disk, runs `flatcar-install`,
-   and reboots into the installed system, which then runs `kubeadm`.
+6. Network-boot the node. The installer wipes the disk, installs and reboots
+   into the system, which runs `kubeadm`.
 7. Leave the boot server up until the node is `Ready` (the sysext images are
    fetched from it on that first boot), then stop it.
-8. Wait for `ceph status` to report `HEALTH_OK` before the next node: the
-   OSD is new and backfills from the other two copies, and
+8. For a worker, wait for `ceph status` to report `HEALTH_OK` before the next
+   node: the OSD is new and backfills from the surviving replicas, and
    [`make storage-check`](../platform/rook-ceph.md#is-storage-ready) proves
    it took the disk.
