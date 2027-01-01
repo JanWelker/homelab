@@ -3106,8 +3106,8 @@ the mixin Grafana maintains.</p>
 </tr>
 <tr>
 <td><code>KubernetesAuditSecretReadByUser</code></td>
-<td>A Secret read by a person, or by a ServiceAccount outside its own namespace that is not on the allowlist of platform controllers</td>
-<td>A stolen token reads across namespaces; the allowlist is the ServiceAccounts RBAC grants Secrets to cluster-wide, plus the runner's in <code>arc-jobs</code> only, where its <a href="../github-runners/#job-pods">container hook</a> keeps each job's environment, and a ServiceAccount reading its own namespace is what its Role is for</td>
+<td>A Secret read by a person, or by a ServiceAccount outside its own namespace and not on the allowlist</td>
+<td>A stolen token reads across namespaces; the allowlist is the ServiceAccounts RBAC grants Secrets to cluster-wide, plus each runner's <a href="../github-runners/#job-pods">container hook</a> in its job namespace and the <a href="../monitoring/#scrape-targets">Secret collector</a>'s list and watch in its two namespaces; reading its own namespace is what a Role is for</td>
 </tr>
 <tr>
 <td><code>KubernetesAuditRbacBindingChanged</code></td>
