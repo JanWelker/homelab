@@ -169,46 +169,64 @@ data:
         }), flush=True)
 
 
-    def refresh(names):
-        now = datetime.now(UTC)
-        due = []
-        for name in names:
-            uid, ready_since = ready_node(name)
-            item = api(f"{REPORTS}/node-{name}")
-            created = validate(item, name, uid)
-            if created < ready_since or now - created >= MAX_AGE:
-                due.append((created, name, uid, item))
-        if not due:
-            print("No assessments due")
-            return
+    def find(name):
+        try:
+            return api(f"{REPORTS}/node-{name}")
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                raise
+            return None
 
-        created, name, uid, old = min(due, key=lambda entry: entry[0])
-        check_operator()
-        record("before", old)
-        path = f"{REPORTS}/node-{name}"
-        api(path, delete={
-            "apiVersion": "v1", "kind": "DeleteOptions",
-            "preconditions": {k: old["metadata"][k] for k in ("uid", "resourceVersion")},
-        })
-        deadline = time.monotonic() + 1800
+
+    def wait_for_report(name, uid, now, deadline, old=None):
+        """Wait for the report the operator writes once the node has none."""
         while time.monotonic() < deadline:
             time.sleep(10)
-            try:
-                new = api(path)
-            except urllib.error.HTTPError as error:
-                if error.code == 404:
-                    continue
-                raise
-            if new["metadata"]["uid"] == old["metadata"]["uid"]:
+            new = find(name)
+            if not new or (old and new["metadata"]["uid"] == old["metadata"]["uid"]):
                 continue
             replaced = validate(new, name, uid)
             current_uid, ready_since = ready_node(name)
-            if (current_uid != uid or replaced <= created or replaced < ready_since
-                    or replaced < now - timedelta(minutes=1)):
+            if (current_uid != uid or replaced < ready_since or replaced < now - timedelta(minutes=1)
+                    or (old and replaced <= datetime.fromisoformat(old["metadata"]["creationTimestamp"]))):
                 raise RuntimeError(f"{name}: node changed or replacement is stale")
             record("renewed", new)
             return
         raise TimeoutError(f"{name}: no replacement assessment")
+
+
+    def refresh(names):
+        now = datetime.now(UTC)
+        due, missing = [], []
+        for name in names:
+            uid, ready_since = ready_node(name)
+            item = find(name)
+            if not item:
+                missing.append((name, uid))
+                continue
+            created = validate(item, name, uid)
+            if created < ready_since or now - created >= MAX_AGE:
+                due.append((created, name, uid, item))
+        if not due and not missing:
+            print("No assessments due")
+            return
+
+        check_operator()
+        deadline = time.monotonic() + 1800
+        # A node without a report means collection is unproven: delete nothing more.
+        for name, uid in missing:
+            print(json.dumps({"event": "missing", "name": f"node-{name}"}), flush=True)
+            wait_for_report(name, uid, now, deadline)
+        if missing:
+            return
+
+        _, name, uid, old = min(due, key=lambda entry: entry[0])
+        record("before", old)
+        api(f"{REPORTS}/node-{name}", delete={
+            "apiVersion": "v1", "kind": "DeleteOptions",
+            "preconditions": {k: old["metadata"][k] for k in ("uid", "resourceVersion")},
+        })
+        wait_for_report(name, uid, now, deadline, old)
 
 
     if __name__ == "__main__":
