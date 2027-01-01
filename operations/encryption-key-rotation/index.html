@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Rotating the key that encrypts Secrets in etcd, one inventory change and one control-plane reprovision per stage.">
+        <meta name="description" content="Rotating the key that encrypts Secrets in etcd.">
       
       
       
@@ -391,6 +391,8 @@
       
         
           
+        
+      
         
       
         
@@ -1729,6 +1731,8 @@
       
         
       
+        
+      
     
     
     
@@ -2246,6 +2250,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -2600,6 +2631,8 @@
       
         
       
+        
+      
     
     
     
@@ -2666,10 +2699,10 @@ with, or puts first a key one cannot decrypt yet. What the key protects is in
 <p><code>make config</code> creates a key's file the first time its name appears:
 <code>output/credentials/encryption_key</code> for <code>key1</code>, <code>encryption_key_&lt;name&gt;</code> for
 any other. Reading the rendered config from a shell fires
-<code>TetragonSensitiveFileAccess</code>; that is the alert doing its job.</p>
+<code>TetragonSensitiveFileAccess</code>, as intended.</p>
 <h2 id="runbook">Runbook<a class="headerlink" href="#runbook" title="Permanent link">&para;</a></h2>
 <p>Each step is one commit to <code>encryption_keys</code>, then the reprovision. Kured
-reboots the control planes one at a time; the step is done when all three are
+reboots the control planes one at a time; the step is done when they are all
 <code>Ready</code> and <code>current</code> in <code>make node-drift LIMIT=control_plane</code>.</p>
 <ol>
 <li>
@@ -2692,19 +2725,20 @@ reboots the control planes one at a time; the step is done when all three are
 </span></code></pre></div>
 </li>
 <li>
-<p>Drop the old key, and reprovision the same way.</p>
-<div class="language-yaml highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nt">encryption_keys</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">key2</span><span class="p p-Indicator">]</span>
+<p>Before the old key goes, confirm against etcd that a Secret's value starts
+   with <code>k8s:enc:secretbox:v1:key2:</code>. If it names <code>key1</code>, repeat step 3; that
+   Secret is unreadable once <code>key1</code> is dropped.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kube-system<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>etcd-&lt;node&gt;<span class="w"> </span>--<span class="w"> </span>etcdctl<span class="w"> </span>--cacert<span class="w"> </span>/etc/kubernetes/pki/etcd/ca.crt<span class="w"> </span>--cert<span class="w"> </span>/etc/kubernetes/pki/etcd/server.crt<span class="w"> </span>--key<span class="w"> </span>/etc/kubernetes/pki/etcd/server.key<span class="w"> </span>get<span class="w"> </span>/registry/secrets/kube-system/<span class="w"> </span>--prefix<span class="w"> </span>--limit<span class="w"> </span><span class="m">1</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>head<span class="w"> </span>-c<span class="w"> </span><span class="m">120</span>
 </span></code></pre></div>
 </li>
 <li>
-<p>Confirm against etcd that a Secret's ciphertext names the new key; the
-   value starts with <code>k8s:enc:secretbox:v1:key2:</code>.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kube-system<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>etcd-&lt;node&gt;<span class="w"> </span>--<span class="w"> </span>etcdctl<span class="w"> </span>--cacert<span class="w"> </span>/etc/kubernetes/pki/etcd/ca.crt<span class="w"> </span>--cert<span class="w"> </span>/etc/kubernetes/pki/etcd/server.crt<span class="w"> </span>--key<span class="w"> </span>/etc/kubernetes/pki/etcd/server.key<span class="w"> </span>get<span class="w"> </span>/registry/secrets/kube-system/<span class="w"> </span>--prefix<span class="w"> </span>--limit<span class="w"> </span><span class="m">1</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>head<span class="w"> </span>-c<span class="w"> </span><span class="m">120</span>
+<p>Drop the old key, and reprovision the same way.</p>
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="nt">encryption_keys</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">key2</span><span class="p p-Indicator">]</span>
 </span></code></pre></div>
 </li>
 </ol>
 <p>Keep the old key's file next to the etcd snapshots taken before the rotation:
-those restore only with the key they were written under.</p>
+those restore only with their own key.</p>
 
 
 

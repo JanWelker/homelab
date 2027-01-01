@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -1729,6 +1731,8 @@
       
         
       
+        
+      
     
     
     
@@ -2268,6 +2272,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -2644,6 +2675,8 @@
       
         
       
+        
+      
     
     
     
@@ -2783,6 +2816,13 @@ nodes checked is selected in both directions.</p>
 </tr>
 </tbody>
 </table>
+<p>Both are tracked in the
+<a href="https://homelab-apps.wlkr.ch/claude-agents/#network-policy">claude-agents network policy</a>.
+Since this reading, the <code>claude-homelab</code> session's own policy admits Prometheus,
+Loki, Hubble Relay, the Argo CD server and OpenBao, and public web on ports 80
+and 443 (which covers the package and download hosts). The session also sets
+<code>DISABLE_TELEMETRY</code>, which stops the Datadog traffic at the source; the
+chart's name-based allowance itself is not changed in that repository.</p>
 
 
 

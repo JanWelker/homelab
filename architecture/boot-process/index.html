@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -1884,6 +1886,8 @@
       
         
       
+        
+      
     
     
     
@@ -2328,6 +2332,33 @@
     
   
   Host Firewall Rollout 2026-11-18
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operations/rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
 
     
   </span>
@@ -2882,7 +2913,7 @@ into it. Two templates, because two machines share a disk and nothing else:</p>
 <p>The PXE menu points at the first. The installer fetches the second over HTTP, verifies it against the sha512 rendered into the first, and hands it to <code>flatcar-install -i</code>, which embeds it in the OEM partition of the system it writes. The boot server gives it only to the node's <code>ansible_host</code>, its DHCP reservation.</p>
 <div class="admonition tip">
 <p class="admonition-title">Keep the installer minimal</p>
-<p>Anything in <code>butane_installer_config.yaml.j2</code> is downloaded into RAM on every install and discarded ninety seconds later. If it configures the node rather than the installation, it belongs in <code>butane_node_config.yaml.j2</code>.</p>
+<p>Anything in <code>butane_installer_config.yaml.j2</code> is downloaded into RAM on every install and discarded when the node reboots. If it configures the node rather than the installation, it belongs in <code>butane_node_config.yaml.j2</code>.</p>
 </div>
 <pre class="mermaid"><code>sequenceDiagram
     participant Node
@@ -3002,7 +3033,7 @@ applied, the repository is in charge.</p>
 <code>ConditionPathExists=!/etc/kubernetes/kubelet.conf</code> is no longer satisfied.</p>
 <div class="admonition note">
 <p class="admonition-title">Why <code>grow-root.service</code> exists</p>
-<p>Taking partition 9 over in Ignition stops Flatcar's stock <code>systemd-growfs-root.service</code>: an <code>x-systemd.growfs</code> mount option pulls it in, and a root mounted from <code>root=LABEL=ROOT</code> does not carry it. Without the unit the node keeps the image's ~1.6 GB filesystem inside a far larger partition. It runs the same binary and is a no-op once the filesystem fills the partition.</p>
+<p>Taking partition 9 over in Ignition stops Flatcar's stock <code>systemd-growfs-root.service</code>: an <code>x-systemd.growfs</code> mount option pulls it in, and a root mounted from <code>root=LABEL=ROOT</code> does not carry it. Without the unit the node keeps the image's small filesystem inside a far larger partition. It runs the same binary and is a no-op once the filesystem fills the partition.</p>
 </div>
 <div class="admonition note">
 <p class="admonition-title">The menu picks the boot path</p>

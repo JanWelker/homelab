@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -1728,6 +1730,28 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#adding-a-profile" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Adding a profile
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#canary" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Canary
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#seccomp" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1847,6 +1871,8 @@
       
         
           
+        
+      
         
       
         
@@ -2335,6 +2361,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operations/rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -2663,6 +2716,28 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#adding-a-profile" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Adding a profile
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#canary" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Canary
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#seccomp" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2849,7 +2924,7 @@
 
 <h1 id="security-profiles-operator">Security Profiles Operator<a class="headerlink" href="#security-profiles-operator" title="Permanent link">&para;</a></h1>
 <p>The <a href="https://github.com/kubernetes-sigs/security-profiles-operator">Security Profiles Operator</a>
-installs SELinux modules and <a href="#seccomp">seccomp profiles</a> on each node via <code>spod</code>.</p>
+installs SELinux modules and <a href="#seccomp">seccomp profiles</a> on each node.</p>
 <h2 id="at-a-glance">At a glance<a class="headerlink" href="#at-a-glance" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -2865,7 +2940,7 @@ installs SELinux modules and <a href="#seccomp">seccomp profiles</a> on each nod
 </tr>
 <tr>
 <td>Depends on</td>
-<td><a href="../cert-manager/">cert-manager</a>: the operator creates a self-signed Issuer and the webhook certificate itself</td>
+<td><a href="../cert-manager/">cert-manager</a>: the operator creates its own Issuer and webhook certificate</td>
 </tr>
 <tr>
 <td>If it is down</td>
@@ -2892,7 +2967,7 @@ installs SELinux modules and <a href="#seccomp">seccomp profiles</a> on each nod
 <tbody>
 <tr>
 <td><code>selinuxd-memory-request</code> in <code>admission-policies.yaml</code></td>
-<td><code>selinuxd</code>'s fixed memory request at node-critical priority preempts pods on a full node; the policy lowers it at pod creation</td>
+<td><code>selinuxd</code>'s fixed memory request at node-critical priority preempts pods on a full node; the policy lowers it</td>
 </tr>
 <tr>
 <td><code>customTemplatesConfigMap</code></td>
@@ -2900,19 +2975,19 @@ installs SELinux modules and <a href="#seccomp">seccomp profiles</a> on each nod
 </tr>
 <tr>
 <td><code>selinux.options.deniedTypes</code></td>
-<td>Upstream's recommended kernel-memory types: profiles come from denials, so a logged kernel-memory access must not become a rule</td>
+<td>A logged kernel-memory access must not become a rule</td>
 </tr>
 <tr>
 <td><code>daemonUpdateStrategy</code></td>
-<td>A daemon that fails on Flatcar, which <a href="#pitfalls">upstream does not test</a>, stops the rollout at its first node</td>
+<td>A daemon that fails on <a href="#pitfalls">untested Flatcar</a> stops the rollout at its first node</td>
 </tr>
 <tr>
 <td><code>selinuxdImage.default</code></td>
-<td>The chart's <code>el10</code> image, its digest tracked by Renovate: Flatcar matches no OS pattern, the default's RHEL 8 tooling fails there, <code>el9</code>'s is older than Flatcar's; needs x86-64-v3</td>
+<td>Flatcar matches no OS pattern, the default's tooling fails and <code>el9</code>'s is older than Flatcar's; needs x86-64-v3. Renovate tracks the digest</td>
 </tr>
 <tr>
 <td>Enricher, AppArmor, BPF recorder left off</td>
-<td>Recording needs <code>auditd</code> and a log file the nodes do not have; the denials are in Loki</td>
+<td>Recording needs <code>auditd</code> and a log file the nodes lack; the denials are in Loki</td>
 </tr>
 <tr>
 <td><code>replicaCount</code></td>
@@ -2920,66 +2995,84 @@ installs SELinux modules and <a href="#seccomp">seccomp profiles</a> on each nod
 </tr>
 <tr>
 <td><code>resources</code></td>
-<td>Chart defaults, unmeasured; re-measure against the <a href="../#components">2.5x rule</a> once <code>SelinuxProfile</code> objects exist, since the manager caches every profile and pod</td>
+<td>Chart defaults, unmeasured; the manager caches every profile and pod, so re-measure against the <a href="../#resource-sizing">2.5x rule</a> as profiles grow</td>
 </tr>
 <tr>
 <td><code>enforce: privileged</code> on the namespace</td>
-<td><code>selinuxd</code> is privileged and mounts the host's SELinux directories; see <a href="../security-policies/#pod-security-admission">Pod Security</a></td>
-</tr>
-<tr>
-<td>Network policy</td>
-<td>Operator, daemon and webhook only reach the API server; Prometheus scrapes the daemon's ServiceMonitor</td>
+<td><code>selinuxd</code> is privileged and mounts the host's SELinux directories, see <a href="../security-policies/#pod-security-admission">Pod Security</a></td>
 </tr>
 </tbody>
 </table>
 <h3 id="policy-store">Policy store<a class="headerlink" href="#policy-store" title="Permanent link">&para;</a></h3>
-<p>Flatcar's <code>/var/lib/selinux</code> is a symlink into the read-only <code>/usr</code>, where
-<code>selinuxd</code> cannot install anything. <code>selinux-policy-store.service</code> in
+<p>Flatcar's <code>/var/lib/selinux</code> links into the read-only <code>/usr</code>, where
+<code>selinuxd</code> cannot install. <code>selinux-policy-store.service</code> in
 <code>butane_node_config.yaml.j2</code> replaces it with a copy before the kubelet
-starts. After a Flatcar update it copies again but keeps the profiles'
-modules, at priorities Flatcar does not ship: <code>selinuxd</code>'s datastore survives
-the reboot and never reinstalls them. The <code>spod</code> init container rebuilds them
-against the new base.</p>
+starts. After a Flatcar update the copy keeps the profiles' modules, which
+<code>selinuxd</code> never reinstalls; the <code>spod</code> init container rebuilds them against
+the new base.</p>
 <h3 id="templates">Templates<a class="headerlink" href="#templates" title="Permanent link">&para;</a></h3>
-<p><code>selinuxd-templates.yaml</code> replaces the image's template set, which does not
-load on Flatcar: it names two Fedora attributes Flatcar lacks and a <code>proc_type</code>
-rule Flatcar's <code>neverallow</code> rules forbid. <code>base_container.cil</code> is generated
-from a node's own <code>container</code> module by the skill's <code>gen_base_template.py</code>,
-because Flatcar grants most of <code>container_t</code>'s rights to the type itself: a
-profile's type starts with all of them and adds its own.
-<code>flatcar_runtime.cil</code> lets the container runtime, which runs as <code>kernel_t</code>
-here, start an <code>spc_t</code> container that sets <code>no_new_privs</code>. The daemon reads
-the files once, so a change takes a new ConfigMap name. To test one, run the
-<code>el10</code> image's <code>semodule -n -i</code> against a copy of a node's <code>/var/lib/selinux</code>
-and <code>/etc/selinux</code>: <code>-n</code> builds without loading.</p>
+<p><code>selinuxd-templates.yaml</code> replaces the image's template set, which names
+Fedora attributes Flatcar lacks and breaks its <code>neverallow</code> rules. <code>base_container.cil</code> is generated from a node's own <code>container</code> module
+by the skill's <code>gen_base_template.py</code>, because Flatcar grants most of
+<code>container_t</code>'s rights to the type itself. <code>flatcar_runtime.cil</code> lets the
+runtime, which runs as <code>kernel_t</code> here, start an <code>spc_t</code> container that sets
+<code>no_new_privs</code>. The daemon reads the files once: a change needs a
+new ConfigMap name. To test one, run the image's <code>semodule -n -i</code> against a
+copy of a node's <code>/var/lib/selinux</code> and <code>/etc/selinux</code>; <code>-n</code> loads nothing.</p>
 <h2 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">&para;</a></h2>
-<p>After reviewing denials and checking every profile is installed, trial one
-worker with <code>uv run ansible-playbook -i ansible/inventory.yaml ansible/playbooks/selinux-canary.yaml --limit &lt;worker&gt;</code>.
-Watch SSH, Cilium, CSI, pods and AVCs. Confirm automatic rollback after ten
-minutes with <code>getenforce</code>; <code>sudo setenforce 0</code> rolls back immediately.</p>
+<p><code>profiles.yaml</code> holds the profiles; a pod uses one by setting
+<code>seLinuxOptions</code> in <code>payload/</code>.</p>
+<h3 id="adding-a-profile">Adding a profile<a class="headerlink" href="#adding-a-profile" title="Permanent link">&para;</a></h3>
 <ol>
-<li>Review Loki AVCs with <code>selinux-denials</code>. The operator rejects ARC's <code>mounton</code>, <code>relabelfrom</code> and <code>relabelto</code> despite successful dry runs.</li>
-<li>Merge <code>profiles.yaml</code>; verify <code>Installed</code> everywhere. <code>baseline</code> and <code>restricted</code> block custom types for ARC and Rex. Test kube-vip adoption: search cannot remove manifests.</li>
-<li>Merge <code>seLinuxOptions.type: &lt;name&gt;.process</code> pod-wide separately. Per-container levels can break shared volumes.</li>
+<li>
+<p>Group the AVCs in Loki (<code>rules</code> or <code>paths</code>; <code>--since</code>, <code>--comm</code>):</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>.agents/skills/selinux-denials/selinux_denials.py<span class="w"> </span>rules<span class="w"> </span>--since<span class="w"> </span>7d<span class="w"> </span>--comm<span class="w"> </span>&lt;command&gt;
+</span></code></pre></div>
+</li>
+<li>
+<p>Add a <code>SelinuxProfile</code> to <code>profiles.yaml</code>, merge, and wait until
+   <code>kubectl get selinuxprofile</code> shows <code>Installed</code>.</p>
+</li>
+<li>
+<p>In a second merge, set <code>seLinuxOptions.type: &lt;name&gt;.process</code> at pod level,
+   as Alloy does: per-container levels can break shared volumes.</p>
+</li>
+</ol>
+<h3 id="canary">Canary<a class="headerlink" href="#canary" title="Permanent link">&para;</a></h3>
+<p><code>ansible/playbooks/selinux-canary.yaml</code> trials enforcing mode on one worker
+and arms a ten-minute rollback first.</p>
+<ol>
+<li>Review the denials; every profile must be <code>Installed</code>. For ARC, the
+   skill's <code>arc_canary.py &lt;worker&gt; &lt;image&gt;</code> renders an offline smoke Job.</li>
+<li>
+<p>Run the playbook; it refuses a control plane or a non-permissive worker.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>uv<span class="w"> </span>run<span class="w"> </span>ansible-playbook<span class="w"> </span>-i<span class="w"> </span>ansible/inventory.yaml<span class="w"> </span>ansible/playbooks/selinux-canary.yaml<span class="w"> </span>--limit<span class="w"> </span>&lt;worker&gt;
+</span></code></pre></div>
+</li>
+<li>
+<p>Watch SSH, Cilium, CSI, pods and AVCs. After ten minutes <code>getenforce</code>
+   shows the rollback; <code>sudo setenforce 0</code> rolls back at once.</p>
+</li>
 </ol>
 <h3 id="seccomp">Seccomp<a class="headerlink" href="#seccomp" title="Permanent link">&para;</a></h3>
 <p><code>runtime-default-log</code> in <code>seccomp-profiles.yaml</code> is the runtime's default
-profile with the log flag: the same refusals, each now a <code>SECCOMP</code> record in
+profile with the log flag: the same refusals, each a <code>SECCOMP</code> record in
 <a href="../logging/">Loki</a>. A pod opts in with <code>localhostProfile:
-operator/runtime-default-log.json</code>, merged after the profile shows <code>Installed</code>.
-Authentik's server and worker and <a href="../logging/">Alloy</a> do.</p>
+operator/runtime-default-log.json</code>, merged after the profile shows <code>Installed</code>;
+Authentik and <a href="../logging/">Alloy</a> do. <code>arc-jobs</code> extends it for buildah, for
+the runners' <a href="../github-runners/#job-pods">job pods</a>.</p>
 <ul>
 <li><strong>Only for containers that drop every capability</strong>: the runtime adds
-  syscalls per capability, this copy has none.</li>
+  syscalls per capability; this copy has none.</li>
 <li><strong>It goes stale.</strong> After a containerd update, regenerate it with the
-  <code>selinux-denials</code> skill's <code>gen_seccomp_profile.py</code> from
-  <code>.info.runtimeSpec.linux.seccomp</code> of such a container's <code>crictl inspect</code>.</li>
+  skill's <code>gen_seccomp_profile.py</code> from <code>.info.runtimeSpec.linux.seccomp</code> of
+  such a container's <code>crictl inspect</code>.</li>
 <li><strong>A record names no pod</strong>: match <code>subj</code>'s category pair with <code>ps -eZ</code>.</li>
 <li>
 <p><strong><code>clone3</code> is missing from Loki.</strong> The profile refuses it so glibc falls
-  back to <code>clone</code>, and <a href="../logging/">Alloy</a> drops those records. Every record
-  stays in the node's journal:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>ssh<span class="w"> </span>core@&lt;node&gt;<span class="w"> </span>sudo<span class="w"> </span>journalctl<span class="w"> </span><span class="nv">_AUDIT_TYPE</span><span class="o">=</span><span class="m">1326</span><span class="w"> </span>--since<span class="w"> </span>-1h
+  back to <code>clone</code>, and <a href="../logging/">Alloy</a> drops those records; the journal
+  keeps them:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>ssh<span class="w"> </span>core@&lt;node&gt;<span class="w"> </span>sudo<span class="w"> </span>journalctl<span class="w"> </span><span class="nv">_AUDIT_TYPE</span><span class="o">=</span><span class="m">1326</span><span class="w"> </span>--since<span class="w"> </span>-1h
 </span></code></pre></div>
 </li>
 </ul>
@@ -2998,26 +3091,30 @@ Authentik's server and worker and <a href="../logging/">Alloy</a> do.</p>
 </tr>
 <tr>
 <td><code>kubectl -n security-profiles-operator get ds spod</code></td>
-<td>one pod per node, including the control planes</td>
+<td>One pod per node, control planes included</td>
 </tr>
 <tr>
 <td><code>kubectl get selinuxprofile,seccompprofile</code></td>
-<td>every profile <code>Installed</code></td>
+<td>Every profile <code>Installed</code></td>
 </tr>
 </tbody>
 </table>
 <h2 id="pitfalls">Pitfalls<a class="headerlink" href="#pitfalls" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Two policy files.</strong> <code>selinuxd</code> writes <code>policy.33</code>, the kernel's version,
-  beside the shipped <code>policy.35</code>; a <code>semodule -B</code> with the host's tools
-  rewrites only the latter, and the node then boots the stale one.</li>
-<li><strong>Upstream does not test it.</strong> Its Flatcar end-to-end job runs with
+  beside the shipped <code>policy.35</code>; a <code>semodule -B</code> with the host's tools rewrites only the
+  latter, and the node boots the stale one.</li>
+<li><strong>The operator rejects ARC's <code>mounton</code>, <code>relabelfrom</code> and <code>relabelto</code></strong>
+  despite successful dry runs, and <code>baseline</code> and <code>restricted</code> block custom
+  types for ARC and Rex. Test kube-vip adoption: search cannot remove
+  manifests.</li>
+<li><strong>Upstream does not test it:</strong> its Flatcar end-to-end job sets
   <code>E2E_TEST_SELINUX=false</code>.</li>
-<li><strong>A fresh node has no profiles</strong> until its <code>spod</code> pod runs; whatever a node
+<li><strong>A fresh node has no profiles</strong> until its <code>spod</code> pod runs; what a node
   needs to boot belongs in the node template.</li>
 <li><strong><code>keycreate: invalid argument</code> at sandbox creation</strong>: the node's store
-  lost a profile <code>selinuxd</code> records as installed; a new <code>spod</code> pod there
-  reinstalls them all.</li>
+  lost a profile <code>selinuxd</code> records as installed; a new <code>spod</code> pod reinstalls
+  them all.</li>
 </ul>
 
 

@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -1729,6 +1731,8 @@
       
         
       
+        
+      
     
     
     
@@ -2024,6 +2028,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#nas-buckets" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        NAS buckets
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#off-cluster-copy" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2058,10 +2073,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#nas-buckets" class="md-nav__link">
+  <a href="#ceph-s3-access" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        NAS buckets
+        Ceph S3 access
       </span>
     </span>
   </a>
@@ -2495,6 +2510,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -2855,6 +2897,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#nas-buckets" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        NAS buckets
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#off-cluster-copy" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2889,10 +2942,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#nas-buckets" class="md-nav__link">
+  <a href="#ceph-s3-access" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        NAS buckets
+        Ceph S3 access
       </span>
     </span>
   </a>
@@ -3098,6 +3151,8 @@
       
         
       
+        
+      
     
     
     
@@ -3170,19 +3225,14 @@
 <td><a href="#velero">Velero</a> to TrueNAS</td>
 </tr>
 <tr>
-<td>Ceph RBD volumes (PVCs)</td>
+<td>Ceph RBD volumes (PVCs), Grafana dashboards</td>
 <td>Nightly</td>
 <td>Velero moves CSI snapshots to TrueNAS</td>
 </tr>
 <tr>
 <td>PostgreSQL databases</td>
 <td>Continuous WAL, nightly base backup</td>
-<td><a href="../../platform/cloudnative-pg/#backups">Barman Cloud</a> to Ceph for point-in-time recovery; nightly <a href="../../platform/cloudnative-pg/#nas-volume-rehearsal">volume recovery</a> from TrueNAS</td>
-</tr>
-<tr>
-<td>Grafana dashboards</td>
-<td>Nightly</td>
-<td>Its PVC is covered by the above</td>
+<td><a href="../../platform/cloudnative-pg/#backups">Barman Cloud</a> to Ceph for point-in-time recovery; the instance PVCs go nightly to TrueNAS with Velero, and a <a href="../../platform/cloudnative-pg/#nas-volume-rehearsal">volume recovery</a> from those is rehearsed by hand</td>
 </tr>
 <tr>
 <td>etcd (raw)</td>
@@ -3202,12 +3252,12 @@
 <tr>
 <td>Prometheus metrics</td>
 <td><strong>No</strong></td>
-<td>Its PVC carries <code>velero.io/exclude-from-backup</code>; metrics live for the <code>retention</code> in <code>payload/platform/monitoring/application.yaml</code>, then are gone</td>
+<td>Its PVC carries <code>velero.io/exclude-from-backup</code>; they live for the <code>retention</code> in <code>payload/platform/monitoring/application.yaml</code></td>
 </tr>
 <tr>
 <td>Trivy reports and vulnerability database</td>
 <td><strong>No</strong></td>
-<td><code>trivy-system</code> is excluded; the operator rescans and the server downloads the database again</td>
+<td><code>trivy-system</code> is excluded; the operator rescans and the server downloads the database</td>
 </tr>
 <tr>
 <td>Everything in <code>payload/</code></td>
@@ -3217,9 +3267,9 @@
 </tbody>
 </table>
 <h2 id="backup-chain">Backup chain<a class="headerlink" href="#backup-chain" title="Permanent link">&para;</a></h2>
-<p>etcd, OpenBao and Velero upload to <a href="#nas-buckets">NAS buckets</a>. PostgreSQL
-archives to Ceph. With <a href="#off-cluster-copy">Cloud Sync</a> disabled, losing Ceph
-leaves each database at its last recoverable Velero snapshot.</p>
+<p>etcd, OpenBao and Velero upload to <a href="#nas-buckets">NAS buckets</a>, PostgreSQL to
+Ceph. With <a href="#off-cluster-copy">Cloud Sync</a> disabled, losing Ceph leaves each
+database at its last recoverable Velero snapshot.</p>
 <pre class="mermaid"><code>flowchart LR
     subgraph cluster["Cluster, Ceph object store"]
         offsite[("offsite")]
@@ -3235,35 +3285,10 @@ leaves each database at its last recoverable Velero snapshot.</p>
     bao --&gt; buckets
     velero --&gt; buckets
     cnpg --&gt;|"instance PVCs"| velero</code></pre>
-<table>
-<thead>
-<tr>
-<th>Step</th>
-<th>Scheduled in</th>
-<th>When</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>etcd, OpenBao, Velero, databases</td>
-<td>Their CronJobs, <code>payload/platform/velero/application.yaml</code> and each <code>ScheduledBackup</code>, in UTC</td>
-<td>Nightly</td>
-</tr>
-<tr>
-<td>Legacy <a href="#off-cluster-copy">Cloud Sync</a></td>
-<td>TrueNAS</td>
-<td>07:00 local time when enabled</td>
-</tr>
-<tr>
-<td>Periodic snapshots</td>
-<td>TrueNAS</td>
-<td>09:00 local time, bucket datasets and retained pull destination</td>
-</tr>
-</tbody>
-</table>
-<p>Update these times when changing the NAS tasks.</p>
+<p>Schedules, in UTC, live in each CronJob, <code>payload/platform/velero/application.yaml</code>
+and each <code>ScheduledBackup</code>.</p>
 <h2 id="what-is-not-covered">What is not covered<a class="headerlink" href="#what-is-not-covered" title="Permanent link">&para;</a></h2>
-<p><strong>NAS downtime</strong> interrupts direct backups and restores. PostgreSQL keeps
+<p><strong>NAS downtime</strong> interrupts direct backups and restores; PostgreSQL keeps
 archiving to Ceph. Losing the site takes both copies.</p>
 <p>Nothing backs up the deployment host's <code>output/</code> either:</p>
 <table>
@@ -3318,41 +3343,53 @@ archiving to Ceph. Losing the site takes both copies.</p>
 </thead>
 <tbody>
 <tr>
-<td>Schedule</td>
-<td><code>payload/platform/velero/application.yaml</code> sets both schedules and their <code>ttl</code></td>
-</tr>
-<tr>
 <td>Scope</td>
 <td>Excludes <a href="../../platform/velero/#pitfalls">Velero's namespace</a>, <code>kube-system</code>, <code>trivy-system</code>, events, session Secrets and objects labelled <code>velero.io/exclude-from-backup=true</code></td>
 </tr>
 <tr>
 <td>Destination</td>
-<td><a href="../../platform/velero/#configuration">Storage locations</a>: <code>nas</code> for new backups, <code>default</code> for earlier Ceph backups</td>
-</tr>
-<tr>
-<td>Volume data</td>
-<td>Kopia streams CSI snapshots to S3, then Velero deletes the snapshots</td>
+<td>The <code>nas</code> <a href="../../platform/velero/#configuration">storage location</a>; <code>default</code> holds earlier Ceph backups</td>
 </tr>
 <tr>
 <td>Encryption</td>
-<td>Volume data only, with a password from OpenBao a restore needs; Secrets in the resource backups are plain JSON — see <a href="../../platform/velero/#repository-password">Repository password</a></td>
+<td>Volume data only, with a password from OpenBao; Secrets in the resource backups are plain JSON — see <a href="../../platform/velero/#repository-password">Repository password</a></td>
 </tr>
 </tbody>
 </table>
-<p>Match completed uploads to eligible PVCs by namespace and name, including
-replicas. In the next <a href="#nas-buckets">ZFS snapshot</a>, check <code>velero/kopia/</code>
-and compare both <code>velero/backups/&lt;backup&gt;/</code> archives and <code>velero-backup.json</code>
-files with the live bucket. Run <code>gzip -t</code>. Check daily archive names with
-<code>tar -tzf</code> without extracting Secrets: expect each database's <code>&lt;cluster&gt;-app</code>
-and no <a href="../../platform/rook-ceph/#backup-writers">Ceph backup keys</a>.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>schedules.velero.io,backups.velero.io
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>datauploads.velero.io<span class="w"> </span>-l<span class="w"> </span>velero.io/backup-name<span class="o">=</span>&lt;backup&gt;
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>velero<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>backup<span class="w"> </span>create<span class="w"> </span>manual-<span class="k">$(</span>date<span class="w"> </span>+%s<span class="k">)</span><span class="w"> </span>--from-schedule<span class="w"> </span>velero-daily
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>velero<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>backup<span class="w"> </span>create<span class="w"> </span>manual-<span class="k">$(</span>date<span class="w"> </span>+%s<span class="k">)</span><span class="w"> </span>--from-schedule<span class="w"> </span>velero-daily
 </span></code></pre></div>
+<p>To verify a backup reached the NAS:</p>
+<ol>
+<li>
+<p>Every eligible PVC, replicas included, has a <code>Completed</code> <code>DataUpload</code> under
+   its namespace and name.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>datauploads.velero.io<span class="w"> </span>-l<span class="w"> </span>velero.io/backup-name<span class="o">=</span>&lt;backup&gt;
+</span></code></pre></div>
+</li>
+<li>
+<p>After the next <a href="#nas-buckets">ZFS snapshot</a>, in the <code>backup-velero</code>
+   dataset's <code>.zfs/snapshot/&lt;snapshot&gt;/s3data</code>, <code>velero/kopia/</code> has a prefix
+   per namespace from step 1, and <code>velero/backups/&lt;backup&gt;/</code> matches the live
+   bucket in names and sizes. <code>&lt;nas-endpoint&gt;</code> is <code>S3_ENDPOINT</code> in
+   <code>payload/platform/backup/nas-credentials.yaml</code>; the keys are those of
+   <a href="#nas-buckets">NAS buckets</a> step 2.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>ls<span class="w"> </span>-l<span class="w"> </span>velero/kopia/<span class="w"> </span>velero/backups/&lt;backup&gt;/
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>aws<span class="w"> </span>--endpoint-url<span class="w"> </span>&lt;nas-endpoint&gt;<span class="w"> </span>s3<span class="w"> </span>ls<span class="w"> </span>s3://backup-velero/velero/backups/&lt;backup&gt;/
+</span></code></pre></div>
+</li>
+<li>
+<p>Every archive passes <code>gzip -t</code> (no output), and the resource archive's
+   listing shows each database's <code>&lt;cluster&gt;-app</code> Secret and no
+   <a href="../../platform/rook-ceph/#backup-writers">Ceph backup keys</a>.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>gzip<span class="w"> </span>-t<span class="w"> </span>velero/backups/&lt;backup&gt;/*.gz
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>tar<span class="w"> </span>-tzf<span class="w"> </span>velero/backups/&lt;backup&gt;/&lt;backup&gt;.tar.gz<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-e<span class="w"> </span><span class="s1">'-app\.json$'</span><span class="w"> </span>-e<span class="w"> </span>rook-ceph-object-user
+</span></code></pre></div>
+</li>
+</ol>
 <h2 id="etcd">etcd<a class="headerlink" href="#etcd" title="Permanent link">&para;</a></h2>
-<p>Velero restores <em>through</em> the API server, which is no use with no API server
-left (lost quorum, a corrupted data directory). For that a CronJob snapshots
-etcd.</p>
+<p>Velero restores <em>through</em> the API server, which is no use once it is gone
+(lost quorum, a corrupted data directory), so a CronJob snapshots etcd.</p>
 <table>
 <thead>
 <tr>
@@ -3367,7 +3404,7 @@ etcd.</p>
 </tr>
 <tr>
 <td>Where it runs</td>
-<td>Any control-plane node, on the host network: etcd listens on <code>127.0.0.1</code> and its client certs are on the node. It mounts the CA certificate and the healthcheck client pair, never the directory, which also holds the CA and server keys</td>
+<td>A control-plane node, on the host network: etcd listens on <code>127.0.0.1</code>. It mounts only the CA certificate and the healthcheck client pair, since the directory also holds the CA and server keys</td>
 </tr>
 <tr>
 <td>Verification</td>
@@ -3379,17 +3416,16 @@ etcd.</p>
 </tr>
 </tbody>
 </table>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>cronjob<span class="w"> </span>etcd-backup
-</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>logs<span class="w"> </span>job/&lt;most-recent-job&gt;<span class="w"> </span>-c<span class="w"> </span>upload
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>cronjob<span class="w"> </span>etcd-backup
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>logs<span class="w"> </span>job/&lt;most-recent-job&gt;<span class="w"> </span>-c<span class="w"> </span>upload
 </span></code></pre></div>
 <h3 id="defragmentation">Defragmentation<a class="headerlink" href="#defragmentation" title="Permanent link">&para;</a></h3>
-<p>The API server compacts etcd's history (<code>--etcd-compaction-interval</code>), but compaction
-only frees pages inside the database file; the file itself never shrinks until
-a member is defragmented, and once less than half of it is in use
-<code>etcdDatabaseHighFragmentationRatio</code> fires. A second CronJob in
-<code>payload/platform/backup/etcd-defrag.yaml</code> runs <code>etcdctl defrag --cluster</code>
-nightly from the same kind of host-network pod as the backup and prints <code>endpoint status</code> before and after so the log shows the
-size reclaimed.</p>
+<p>The API server compacts etcd's history (<code>--etcd-compaction-interval</code>), but only
+a defragmentation shrinks the file, and <code>etcdDatabaseHighFragmentationRatio</code>
+fires once less than half of it is in use. <code>payload/platform/backup/etcd-defrag.yaml</code>
+runs <code>etcdctl defrag --cluster</code> nightly from a host-network pod like the
+backup's, printing <code>endpoint status</code> before and after to show the size
+reclaimed.</p>
 <table>
 <thead>
 <tr>
@@ -3400,7 +3436,7 @@ size reclaimed.</p>
 <tbody>
 <tr>
 <td>Nightly</td>
-<td>Sooner than this cluster's churn crosses the alert's ratio, so the alert firing means a run failed or did not help, not that the next one is due</td>
+<td>Sooner than churn crosses the alert's ratio, so the alert firing means a run failed or did not help</td>
 </tr>
 <tr>
 <td>One member at a time</td>
@@ -3408,19 +3444,19 @@ size reclaimed.</p>
 </tr>
 <tr>
 <td>Fails when a member is unreachable</td>
-<td><code>endpoint status --cluster</code> exits non-zero, so a cluster already short of a member is not defragmented</td>
+<td><code>endpoint status --cluster</code> exits non-zero, so a degraded cluster is not defragmented</td>
 </tr>
 </tbody>
 </table>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>cronjob<span class="w"> </span>etcd-defrag
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>create<span class="w"> </span>job<span class="w"> </span>--from<span class="o">=</span>cronjob/etcd-defrag<span class="w"> </span>etcd-defrag-manual
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>logs<span class="w"> </span>job/etcd-defrag-manual
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>cronjob<span class="w"> </span>etcd-defrag
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>create<span class="w"> </span>job<span class="w"> </span>--from<span class="o">=</span>cronjob/etcd-defrag<span class="w"> </span>etcd-defrag-manual
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>logs<span class="w"> </span>job/etcd-defrag-manual
 </span></code></pre></div>
 <h3 id="taking-one-by-hand">Taking one by hand<a class="headerlink" href="#taking-one-by-hand" title="Permanent link">&para;</a></h3>
 <p>Run the nightly job now; it uploads like any other night.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>create<span class="w"> </span>job<span class="w"> </span>--from<span class="o">=</span>cronjob/etcd-backup<span class="w"> </span>etcd-backup-manual
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span><span class="nb">wait</span><span class="w"> </span>--for<span class="o">=</span><span class="nv">condition</span><span class="o">=</span><span class="nb">complete</span><span class="w"> </span>job/etcd-backup-manual<span class="w"> </span>--timeout<span class="o">=</span>10m
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>logs<span class="w"> </span>job/etcd-backup-manual<span class="w"> </span>-c<span class="w"> </span>upload
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>create<span class="w"> </span>job<span class="w"> </span>--from<span class="o">=</span>cronjob/etcd-backup<span class="w"> </span>etcd-backup-manual
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span><span class="nb">wait</span><span class="w"> </span>--for<span class="o">=</span><span class="nv">condition</span><span class="o">=</span><span class="nb">complete</span><span class="w"> </span>job/etcd-backup-manual<span class="w"> </span>--timeout<span class="o">=</span>10m
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>logs<span class="w"> </span>job/etcd-backup-manual<span class="w"> </span>-c<span class="w"> </span>upload
 </span></code></pre></div>
 <h2 id="openbao">OpenBao<a class="headerlink" href="#openbao" title="Permanent link">&para;</a></h2>
 <p>A CronJob in <code>payload/platform/backup/openbao-snapshot.yaml</code> saves a Raft
@@ -3435,7 +3471,7 @@ snapshot nightly, between the etcd snapshot and Velero.</p>
 <tbody>
 <tr>
 <td>Login</td>
-<td>Kubernetes auth as the <code>openbao-snapshot</code> role, whose policy reads <code>sys/storage/raft/snapshot</code> and nothing else; <code>make bao-policies</code> writes it — see <a href="../../platform/openbao/#kubernetes-auth">Kubernetes auth</a>. The token is revoked when the snapshot is saved</td>
+<td>Kubernetes auth as the <code>openbao-snapshot</code> role, which may only read <code>sys/storage/raft/snapshot</code>; <code>make bao-policies</code> writes it — see <a href="../../platform/openbao/#kubernetes-auth">Kubernetes auth</a>. The token is revoked after the save</td>
 </tr>
 <tr>
 <td>Verification</td>
@@ -3445,23 +3481,63 @@ snapshot nightly, between the etcd snapshot and Velero.</p>
 <td>Destination</td>
 <td><a href="#nas-buckets">NAS bucket</a> <code>backup-openbao</code></td>
 </tr>
-<tr>
-<td>CLI version</td>
-<td>The job's image is grouped with the server's tag in Renovate, so the CLI never lags the server</td>
-</tr>
 </tbody>
 </table>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>cronjob<span class="w"> </span>openbao-snapshot
-</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>create<span class="w"> </span>job<span class="w"> </span>--from<span class="o">=</span>cronjob/openbao-snapshot<span class="w"> </span>openbao-snapshot-manual
-</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>logs<span class="w"> </span>job/openbao-snapshot-manual<span class="w"> </span>-c<span class="w"> </span>snapshot
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>cronjob<span class="w"> </span>openbao-snapshot
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>create<span class="w"> </span>job<span class="w"> </span>--from<span class="o">=</span>cronjob/openbao-snapshot<span class="w"> </span>openbao-snapshot-manual
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>logs<span class="w"> </span>job/openbao-snapshot-manual<span class="w"> </span>-c<span class="w"> </span>snapshot
 </span></code></pre></div>
 <p>By hand, with a token that may read the snapshot:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-it<span class="w"> </span>openbao-0<span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>operator<span class="w"> </span>raft<span class="w"> </span>snapshot<span class="w"> </span>save<span class="w"> </span>/tmp/snapshot.bao
-</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span>cp<span class="w"> </span>openbao-0:/tmp/snapshot.bao<span class="w"> </span>./openbao-snapshot.bao
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-it<span class="w"> </span>openbao-0<span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>operator<span class="w"> </span>raft<span class="w"> </span>snapshot<span class="w"> </span>save<span class="w"> </span>/tmp/snapshot.bao
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span>cp<span class="w"> </span>openbao-0:/tmp/snapshot.bao<span class="w"> </span>./openbao-snapshot.bao
 </span></code></pre></div>
 <p>The snapshot holds all KV data plus policies, roles and mounts. It does <strong>not</strong>
-hold the seal key and is useless without it — see
+hold the seal key, without which it is useless — see
 <a href="../../platform/openbao/#seal-key">OpenBao</a>.</p>
+<h2 id="nas-buckets">NAS buckets<a class="headerlink" href="#nas-buckets" title="Permanent link">&para;</a></h2>
+<p>The snapshot Jobs prune per <code>payload/platform/backup/nas-upload.yaml</code>; failed
+size checks or listings stop pruning. <a href="../../platform/velero/">Velero</a> manages
+its own repositories.</p>
+<ol>
+<li><a href="https://www.truenas.com/docs/scale/27/shares/s3objectstorage/configurings3objectstorage/">Configure TrueNAS S3</a>
+   with a trusted TLS listener matching <code>payload/platform/backup/nas-credentials.yaml</code>.
+   Under <strong>Shares → Object Storage (S3) Buckets → Add</strong>, create <code>backup-etcd</code>,
+   <code>backup-openbao</code> and <code>backup-velero</code> with <strong>New Dataset</strong> under an encrypted parent
+   <strong>outside the Cloud Sync destination</strong>. Existing datasets are served read-only.
+   Verify all buckets are enabled and share a recursive snapshot.</li>
+<li>Give each bucket a dedicated owner and key without <strong>Manage Buckets</strong>.
+   Keep recovery access independent of OpenBao: a copy of each key that
+   survives losing the cluster, for the <a href="#etcd-restore">etcd restore</a>. Run <code>make bao-policies</code>, then
+   <code>make bao-secrets</code> on the deployment host.</li>
+<li>
+<p>Before switching writers, require the three probes of
+   <code>scripts/nas-s3-check.py</code> to pass isolation, multipart upload, readback and
+   deletion: its Jobs <code>nas-check-{etcd,openbao,velero}-*</code> must each reach
+   <code>Complete</code>; a <code>Failed</code> one says why in its log.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span><span class="nb">wait</span><span class="w"> </span>--for<span class="o">=</span><span class="nv">condition</span><span class="o">=</span>Ready<span class="w"> </span>externalsecret/<span class="o">{</span>nas-etcd,nas-openbao,nas-velero<span class="o">}</span>
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>uv<span class="w"> </span>run<span class="w"> </span>scripts/nas-s3-check.py<span class="w"> </span><span class="p">|</span><span class="w"> </span>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>create<span class="w"> </span>-f<span class="w"> </span>-
+</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span><span class="nb">jobs</span>
+</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>logs<span class="w"> </span>job/&lt;failed-job&gt;
+</span></code></pre></div>
+<p>For <code>SignatureDoesNotMatch</code>, <a href="../../platform/openbao/#rotating-a-credential">rewrite the matching pair</a>
+before refreshing. <code>SecretSynced</code> confirms only a read; rerun the Jobs to
+verify S3 access.</p>
+</li>
+<li>
+<p>Trigger both snapshot Jobs. Match independent downloads and each bucket's
+   <code>.zfs/snapshot/&lt;snapshot&gt;/s3data/&lt;key&gt;</code> against the upload logs' SHA-256.
+   Check <code>etcdutl snapshot status</code> and OpenBao's <code>SHA256SUMS</code>.</p>
+</li>
+<li>
+<p>Rehearse both restores and monitor seven nightly runs. On failure,
+   revert the writer change; retain Ceph users and snapshots.</p>
+<p>For OpenBao, use <code>aws</code> and Apple <code>container</code> on an encrypted Mac. Enter S3
+credentials, then the seal key at the isolated server's hidden prompt.
+Restarting proves the key alone opens the restored storage.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>uv<span class="w"> </span>run<span class="w"> </span>scripts/rehearse-openbao.py<span class="w"> </span>&lt;object-name&gt;<span class="w"> </span>&lt;upload-sha256&gt;
+</span></code></pre></div>
+</li>
+</ol>
 <h2 id="off-cluster-copy">Off-cluster copy<a class="headerlink" href="#off-cluster-copy" title="Permanent link">&para;</a></h2>
 <p>The legacy <code>PULL</code> / <code>SYNC</code> mirrors <code>offsite</code>, including deletions.
 Its encrypted history ends at the last verified pull.</p>
@@ -3486,95 +3562,57 @@ rotating the owner.</p>
 <ol>
 <li>Verify the <a href="#checking-the-reader">reader</a> and source prefixes. If needed,
    restore the <strong>Amazon S3</strong> credential under <strong>Credentials → Backup Credentials</strong>
-   from the <code>backup/offsite-bucket</code> Secret using the reader endpoint and region.</li>
+   from the <code>backup/offsite-bucket</code> Secret (<a href="#ceph-s3-access">Ceph S3 access</a>).</li>
 <li>Check the encrypted destination and its latest snapshot. <strong>Dry Run</strong> the
    pull and review deletions. Stop if the source is incomplete.</li>
 <li>Enable the task, select <strong>Run Now</strong>, verify <code>SUCCESS</code> and compare
    objects before snapshotting. Reverting a writer also requires its Ceph prefix.</li>
 </ol>
-<h3 id="nas-buckets">NAS buckets<a class="headerlink" href="#nas-buckets" title="Permanent link">&para;</a></h3>
-<p>The snapshot Jobs use <code>payload/platform/backup/nas-upload.yaml</code> for retention.
-Failed size checks or listings stop pruning. <a href="../../platform/velero/">Velero</a>
-manages its own repositories.</p>
-<ol>
-<li><a href="https://www.truenas.com/docs/scale/27/shares/s3objectstorage/configurings3objectstorage/">Configure TrueNAS S3</a>
-   with a trusted TLS listener matching <code>payload/platform/backup/nas-credentials.yaml</code>.
-   Under <strong>Shares → Object Storage (S3) Buckets → Add</strong>, create <code>backup-etcd</code>,
-   <code>backup-openbao</code> and <code>backup-velero</code> with <strong>New Dataset</strong> under an encrypted parent
-   <strong>outside the Cloud Sync destination</strong>. Existing datasets are served read-only.
-   Verify all buckets are enabled and share a recursive snapshot.</li>
-<li>Give each bucket a dedicated owner and key without <strong>Manage Buckets</strong>.
-   Keep recovery access independent of OpenBao. Run <code>make bao-policies</code>, then
-   <code>make bao-secrets</code> on the deployment host.</li>
-<li>
-<p>Before switching writers, require all probes to pass isolation, multipart
-   upload, readback and deletion.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span><span class="nb">wait</span><span class="w"> </span>--for<span class="o">=</span><span class="nv">condition</span><span class="o">=</span>Ready<span class="w"> </span>externalsecret/<span class="o">{</span>nas-etcd,nas-openbao,nas-velero<span class="o">}</span>
-</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>uv<span class="w"> </span>run<span class="w"> </span>scripts/nas-s3-check.py<span class="w"> </span><span class="p">|</span><span class="w"> </span>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>create<span class="w"> </span>-f<span class="w"> </span>-
-</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span><span class="nb">jobs</span>
+<h3 id="ceph-s3-access">Ceph S3 access<a class="headerlink" href="#ceph-s3-access" title="Permanent link">&para;</a></h3>
+<p>The <code>offsite-bucket</code> Secret holds <code>offsite-reader</code>'s keys: <code>bucketOwner:
+offsite-reader</code> in <code>payload/platform/backup/buckets.yaml</code> hands the claim that
+user's keys. Every Ceph <code>aws</code> command here and in
+<a href="../../platform/velero/#recovery">Velero</a> follows this block; a writer's keys
+replace the first two exports.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">AWS_ACCESS_KEY_ID</span><span class="o">=</span><span class="k">$(</span>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>secret<span class="w"> </span>offsite-bucket<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.data.AWS_ACCESS_KEY_ID}'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>base64<span class="w"> </span>-d<span class="k">)</span>
+</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">AWS_SECRET_ACCESS_KEY</span><span class="o">=</span><span class="k">$(</span>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>secret<span class="w"> </span>offsite-bucket<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.data.AWS_SECRET_ACCESS_KEY}'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>base64<span class="w"> </span>-d<span class="k">)</span>
+</span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="nb">export</span><span class="w"> </span><span class="nv">AWS_CONFIG_FILE</span><span class="o">=</span><span class="k">$(</span>mktemp<span class="k">)</span><span class="w">    </span><span class="c1"># path-style addressing, without touching ~/.aws</span>
+</span><span id="__span-11-4"><a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="nb">printf</span><span class="w"> </span><span class="s1">'[default]\ns3 =\n    addressing_style = path\n'</span><span class="w"> </span>&gt;<span class="w"> </span><span class="s2">"</span><span class="nv">$AWS_CONFIG_FILE</span><span class="s2">"</span>
+</span><span id="__span-11-5"><a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a>ceph_s3<span class="o">()</span><span class="w"> </span><span class="o">{</span><span class="w"> </span>aws<span class="w"> </span>--endpoint-url<span class="w"> </span>https://s3.infra.k8s.wlkr.ch<span class="w"> </span>--region<span class="w"> </span>eu-central-1<span class="w"> </span><span class="s2">"</span><span class="nv">$@</span><span class="s2">"</span><span class="p">;</span><span class="w"> </span><span class="o">}</span>
 </span></code></pre></div>
-<p>For <code>SignatureDoesNotMatch</code>, <a href="../../platform/openbao/#rotating-a-credential">rewrite the matching pair</a>
-before refreshing. <code>SecretSynced</code> confirms a successful read; rerun the Jobs
-to verify S3 access.</p>
-</li>
-<li>
-<p>Trigger both snapshot Jobs. Match independent downloads and each bucket's
-   <code>.zfs/snapshot/&lt;snapshot&gt;/s3data/&lt;key&gt;</code> against the upload logs' SHA-256.
-   Check <code>etcdutl snapshot status</code> and OpenBao's <code>SHA256SUMS</code>.</p>
-</li>
-<li>
-<p>Rehearse both restores and monitor seven nightly runs. On failure,
-   revert the writer change; retain Ceph users and snapshots.</p>
-<p>For OpenBao, use <code>aws</code> and Apple <code>container</code> on an encrypted Mac. Enter S3
-credentials, then the seal key at the isolated server's hidden prompt.
-Restarting proves the key alone opens the restored storage.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>uv<span class="w"> </span>run<span class="w"> </span>scripts/rehearse-openbao.py<span class="w"> </span>&lt;object-name&gt;<span class="w"> </span>&lt;upload-sha256&gt;
-</span></code></pre></div>
-</li>
-</ol>
 <h3 id="checking-the-reader">Checking the reader<a class="headerlink" href="#checking-the-reader" title="Permanent link">&para;</a></h3>
-<p>Inspect grants without retrieving credentials:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>objectbucketclaim<span class="w"> </span>offsite-bucket<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.spec.additionalConfig.bucketPolicy}'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span>-r<span class="w"> </span><span class="s1">'.Statement[].Resource[]'</span>
-</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>cronjob<span class="w"> </span>offsite-policy
+<p>Inspect grants without credentials:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>objectbucketclaim<span class="w"> </span>offsite-bucket<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.spec.additionalConfig.bucketPolicy}'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span>-r<span class="w"> </span><span class="s1">'.Statement[].Resource[]'</span>
+</span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>cronjob<span class="w"> </span>offsite-policy
 </span></code></pre></div>
-<p>On the LAN export the reader's <code>AWS_ACCESS_KEY_ID</code> and <code>AWS_SECRET_ACCESS_KEY</code>.
-Expect only <code>offsite</code>, with one prefix per writer:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">AWS_CONFIG_FILE</span><span class="o">=</span><span class="k">$(</span>mktemp<span class="k">)</span><span class="w">    </span><span class="c1"># path-style addressing, without touching ~/.aws</span>
-</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="nb">printf</span><span class="w"> </span><span class="s1">'[default]\ns3 =\n    addressing_style = path\n'</span><span class="w"> </span>&gt;<span class="w"> </span><span class="s2">"</span><span class="nv">$AWS_CONFIG_FILE</span><span class="s2">"</span>
-</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>aws<span class="w"> </span>--endpoint-url<span class="w"> </span>https://s3.infra.k8s.wlkr.ch<span class="w"> </span>--region<span class="w"> </span>eu-central-1<span class="w"> </span>s3<span class="w"> </span>ls<span class="w">                </span><span class="c1"># offsite</span>
-</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>aws<span class="w"> </span>--endpoint-url<span class="w"> </span>https://s3.infra.k8s.wlkr.ch<span class="w"> </span>--region<span class="w"> </span>eu-central-1<span class="w"> </span>s3<span class="w"> </span>ls<span class="w"> </span>s3://offsite/<span class="w">   </span><span class="c1"># backup.velero/, &lt;namespace&gt;.db/, ...</span>
+<p>On the LAN, with <a href="#ceph-s3-access">Ceph S3 access</a>, expect only <code>offsite</code>
+with one prefix per writer:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>ceph_s3<span class="w"> </span>s3<span class="w"> </span>ls<span class="w">                </span><span class="c1"># offsite</span>
+</span><span id="__span-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>ceph_s3<span class="w"> </span>s3<span class="w"> </span>ls<span class="w"> </span>s3://offsite/<span class="w">  </span><span class="c1"># backup.velero/, &lt;namespace&gt;.db/, ...</span>
 </span></code></pre></div>
 <h3 id="copying-the-backups-off-the-cluster">Copying the backups off the cluster<a class="headerlink" href="#copying-the-backups-off-the-cluster" title="Permanent link">&para;</a></h3>
-<p>Before reinstalling, use the reader configuration above:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>aws<span class="w"> </span>--endpoint-url<span class="w"> </span>https://s3.infra.k8s.wlkr.ch<span class="w"> </span>--region<span class="w"> </span>eu-central-1<span class="w"> </span>s3<span class="w"> </span>sync<span class="w"> </span>s3://offsite<span class="w"> </span>./offsite
+<p>Before reinstalling, with <a href="#ceph-s3-access">Ceph S3 access</a>:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>ceph_s3<span class="w"> </span>s3<span class="w"> </span>sync<span class="w"> </span>s3://offsite<span class="w"> </span>./offsite
 </span></code></pre></div>
 <p>Keep the copy encrypted outside Git.</p>
 <h3 id="restoring-from-the-copy">Restoring from the copy<a class="headerlink" href="#restoring-from-the-copy" title="Permanent link">&para;</a></h3>
 <p>Restore direct uploads from their NAS buckets. Copy only verified database
-archives or older backups into a fresh <code>offsite</code>. Never overlay live WAL.</p>
+archives or older backups into a fresh <code>offsite</code>; never overlay live WAL.</p>
 <ol>
-<li>
-<p>Once Rook has bound <code>offsite-bucket</code> again, export its keys and the
-   path-style config.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">AWS_ACCESS_KEY_ID</span><span class="o">=</span><span class="k">$(</span>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>secret<span class="w"> </span>offsite-bucket<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.data.AWS_ACCESS_KEY_ID}'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>base64<span class="w"> </span>-d<span class="k">)</span>
-</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">AWS_SECRET_ACCESS_KEY</span><span class="o">=</span><span class="k">$(</span>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>secret<span class="w"> </span>offsite-bucket<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.data.AWS_SECRET_ACCESS_KEY}'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>base64<span class="w"> </span>-d<span class="k">)</span>
-</span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="nb">export</span><span class="w"> </span><span class="nv">AWS_CONFIG_FILE</span><span class="o">=</span><span class="k">$(</span>mktemp<span class="k">)</span>
-</span><span id="__span-11-4"><a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="nb">printf</span><span class="w"> </span><span class="s1">'[default]\ns3 =\n    addressing_style = path\n'</span><span class="w"> </span>&gt;<span class="w"> </span><span class="s2">"</span><span class="nv">$AWS_CONFIG_FILE</span><span class="s2">"</span>
-</span></code></pre></div>
-</li>
+<li>Once Rook has bound <code>offsite-bucket</code> again, run the
+   <a href="#ceph-s3-access">Ceph S3 access</a> block.</li>
 <li>
 <p>Push the dataset's copy of a writer's prefix, mounted or copied from the
-   NAS, back into the bucket.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>aws<span class="w"> </span>--endpoint-url<span class="w"> </span>https://s3.infra.k8s.wlkr.ch<span class="w"> </span>--region<span class="w"> </span>eu-central-1<span class="w"> </span>s3<span class="w"> </span>sync<span class="w"> </span>./&lt;user&gt;<span class="w"> </span>s3://offsite/&lt;user&gt;
+   NAS, back.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>ceph_s3<span class="w"> </span>s3<span class="w"> </span>sync<span class="w"> </span>./&lt;user&gt;<span class="w"> </span>s3://offsite/&lt;user&gt;
 </span></code></pre></div>
 </li>
 </ol>
 <h2 id="ceph-volumes">Ceph volumes<a class="headerlink" href="#ceph-volumes" title="Permanent link">&para;</a></h2>
-<p>PVCs are covered by <a href="#velero">Velero</a>. Ceph's own replication is not a backup:
-it spreads each block across OSDs, which survives a disk or node failing and
-nothing else. Almost every Application runs with <code>prune: true</code> (<code>kube-vip</code> is
-<a href="../../architecture/gitops/#sync-policy">the exception</a>), so removing a
-<code>PersistentVolumeClaim</code> from Git deletes the volume.</p>
+<p>PVCs are covered by <a href="#velero">Velero</a>. Ceph's replication is not a backup: it
+survives a disk or node failing and nothing else. Almost every Application
+prunes (<code>kube-vip</code> is <a href="../../architecture/gitops/#sync-policy">the exception</a>),
+so removing a <code>PersistentVolumeClaim</code> from Git deletes the volume.</p>
 <h2 id="restoring">Restoring<a class="headerlink" href="#restoring" title="Permanent link">&para;</a></h2>
 <p>The commands follow upstream; the etcd sequence has not been exercised here.</p>
 <h3 id="database-restore">Database restore<a class="headerlink" href="#database-restore" title="Permanent link">&para;</a></h3>
@@ -3583,26 +3621,26 @@ or rehearse <a href="../../platform/cloudnative-pg/#nas-volume-rehearsal">NAS vo
 <h3 id="velero-restore">Velero restore<a class="headerlink" href="#velero-restore" title="Permanent link">&para;</a></h3>
 <ol>
 <li>
-<p>Choose a backup that excludes Velero's namespace.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>velero<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>backup<span class="w"> </span>get
+<p>Choose a backup excluding Velero's namespace.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>velero<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>backup<span class="w"> </span>get
 </span></code></pre></div>
 </li>
 <li>
 <p>Restore from it (<code>velero-sessions-*</code> for a <code>claude-*</code> namespace), scoped to
-   what was lost; without <code>--include-namespaces</code> everything in the backup is
-   restored, and existing objects are skipped, not overwritten. A PVC Argo CD
-   has already re-created empty from Git is skipped too, and its data with it;
-   step 3 shows whether that happened.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>velero<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>restore<span class="w"> </span>create<span class="w"> </span>--from-backup<span class="w"> </span>velero-daily-&lt;timestamp&gt;<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-14-2"><a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="w">  </span>--include-namespaces<span class="w"> </span>my-app
+   what was lost; without <code>--include-namespaces</code> everything is restored, and
+   existing objects are skipped, not overwritten. A PVC Argo CD has already
+   re-created empty from Git is skipped with its data; step 3 shows whether
+   that happened.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>velero<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>restore<span class="w"> </span>create<span class="w"> </span>--from-backup<span class="w"> </span>velero-daily-&lt;timestamp&gt;<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-17-2"><a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="w">  </span>--include-namespaces<span class="w"> </span>my-app
 </span></code></pre></div>
 </li>
 <li>
-<p>Watch it finish, read the warnings, and confirm the volume data came back:
-   one <code>DataDownload</code> per restored volume, <code>Completed</code>.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>velero<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>restore<span class="w"> </span>describe<span class="w"> </span>&lt;restore-name&gt;
-</span><span id="__span-15-2"><a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>velero<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>restore<span class="w"> </span>logs<span class="w"> </span>&lt;restore-name&gt;
-</span><span id="__span-15-3"><a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>datadownloads.velero.io
+<p>Read the warnings and confirm the volume data came back: one
+   <code>DataDownload</code> per restored volume, <code>Completed</code>.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>velero<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>restore<span class="w"> </span>describe<span class="w"> </span>&lt;restore-name&gt;
+</span><span id="__span-18-2"><a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>velero<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>restore<span class="w"> </span>logs<span class="w"> </span>&lt;restore-name&gt;
+</span><span id="__span-18-3"><a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>datadownloads.velero.io
 </span></code></pre></div>
 </li>
 </ol>
@@ -3615,26 +3653,26 @@ new cluster's. It opens only with the seal key it was taken under.</p>
 <ol>
 <li>
 <p>Copy the snapshot in.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span>cp<span class="w"> </span>./openbao-snapshot.bao<span class="w"> </span>openbao-0:/tmp/snapshot.bao
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span>cp<span class="w"> </span>./openbao-snapshot.bao<span class="w"> </span>openbao-0:/tmp/snapshot.bao
 </span></code></pre></div>
 </li>
 <li>
 <p>Restore it.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-it<span class="w"> </span>openbao-0<span class="w"> </span>--<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-17-2"><a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="w">  </span>env<span class="w"> </span><span class="nv">BAO_TOKEN</span><span class="o">=</span>&lt;root-token&gt;<span class="w"> </span>bao<span class="w"> </span>operator<span class="w"> </span>raft<span class="w"> </span>snapshot<span class="w"> </span>restore<span class="w"> </span>-force<span class="w"> </span>/tmp/snapshot.bao
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-20-1"><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-it<span class="w"> </span>openbao-0<span class="w"> </span>--<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-20-2"><a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a><span class="w">  </span>env<span class="w"> </span><span class="nv">BAO_TOKEN</span><span class="o">=</span>&lt;root-token&gt;<span class="w"> </span>bao<span class="w"> </span>operator<span class="w"> </span>raft<span class="w"> </span>snapshot<span class="w"> </span>restore<span class="w"> </span>-force<span class="w"> </span>/tmp/snapshot.bao
 </span></code></pre></div>
 </li>
 <li>
 <p>Confirm it stayed unsealed; sealed, the Secret holds
    <a href="../../platform/openbao/#a-sealed-replica">another key</a>.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>openbao-0<span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>status<span class="w">   </span><span class="c1"># Sealed: false</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-21-1"><a id="__codelineno-21-1" name="__codelineno-21-1" href="#__codelineno-21-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>openbao-0<span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>status<span class="w">   </span><span class="c1"># Sealed: false</span>
 </span></code></pre></div>
 </li>
 <li>
 <p>Put the old share and operator files in place of the new ones, which
    authorise nothing any more; every later <code>make bao-*</code> reads them.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>mv<span class="w"> </span>&lt;old<span class="w"> </span>openbao-init.json&gt;<span class="w"> </span>output/credentials/openbao-init.json
-</span><span id="__span-19-2"><a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>mv<span class="w"> </span>&lt;old<span class="w"> </span>openbao-operator.json&gt;<span class="w"> </span>output/credentials/openbao-operator.json
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-22-1"><a id="__codelineno-22-1" name="__codelineno-22-1" href="#__codelineno-22-1"></a>mv<span class="w"> </span>&lt;old<span class="w"> </span>openbao-init.json&gt;<span class="w"> </span>output/credentials/openbao-init.json
+</span><span id="__span-22-2"><a id="__codelineno-22-2" name="__codelineno-22-2" href="#__codelineno-22-2"></a>mv<span class="w"> </span>&lt;old<span class="w"> </span>openbao-operator.json&gt;<span class="w"> </span>output/credentials/openbao-operator.json
 </span></code></pre></div>
 </li>
 </ol>
@@ -3644,51 +3682,63 @@ come back together. Flatcar ships no <code>etcdutl</code>, so run it from the et
 the CronJob uses. Upstream:
 <a href="https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#restoring-an-etcd-cluster">Restoring an etcd cluster</a>.</p>
 <ol>
-<li>Copy the snapshot, from the <a href="#nas-buckets">NAS bucket</a> <code>backup-etcd</code>,
-   to every control-plane node as <code>/var/lib/etcd-restore/snapshot.db</code>.</li>
+<li>
+<p>From the deployment host, copy the newest snapshot in the <a href="#nas-buckets">NAS bucket</a>
+   <code>backup-etcd</code> to every control-plane node as
+   <code>/var/lib/etcd-restore/snapshot.db</code>. Use the recovery key
+   <a href="#nas-buckets">kept independent of OpenBao</a> (step 2) and <code>S3_ENDPOINT</code> from
+   <code>payload/platform/backup/nas-credentials.yaml</code>. Keys are
+   <code>etcd-&lt;UTC timestamp&gt;.db</code>, so the last one listed is the newest.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-23-1"><a id="__codelineno-23-1" name="__codelineno-23-1" href="#__codelineno-23-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">AWS_ACCESS_KEY_ID</span><span class="o">=</span>&lt;recovery<span class="w"> </span>key<span class="w"> </span>id&gt;<span class="w"> </span><span class="nv">AWS_SECRET_ACCESS_KEY</span><span class="o">=</span>&lt;recovery<span class="w"> </span>secret&gt;
+</span><span id="__span-23-2"><a id="__codelineno-23-2" name="__codelineno-23-2" href="#__codelineno-23-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">AWS_CONFIG_FILE</span><span class="o">=</span><span class="k">$(</span>mktemp<span class="k">)</span><span class="p">;</span><span class="w"> </span><span class="nb">printf</span><span class="w"> </span><span class="s1">'[default]\ns3 =\n    addressing_style = path\n'</span><span class="w"> </span>&gt;<span class="w"> </span><span class="s2">"</span><span class="nv">$AWS_CONFIG_FILE</span><span class="s2">"</span>
+</span><span id="__span-23-3"><a id="__codelineno-23-3" name="__codelineno-23-3" href="#__codelineno-23-3"></a>aws<span class="w"> </span>--endpoint-url<span class="w"> </span>&lt;S3_ENDPOINT&gt;<span class="w"> </span>s3<span class="w"> </span>ls<span class="w"> </span>s3://backup-etcd/<span class="w">    </span><span class="c1"># last line: the newest</span>
+</span><span id="__span-23-4"><a id="__codelineno-23-4" name="__codelineno-23-4" href="#__codelineno-23-4"></a>aws<span class="w"> </span>--endpoint-url<span class="w"> </span>&lt;S3_ENDPOINT&gt;<span class="w"> </span>s3<span class="w"> </span>cp<span class="w"> </span>s3://backup-etcd/etcd-&lt;timestamp&gt;.db<span class="w"> </span>snapshot.db
+</span><span id="__span-23-5"><a id="__codelineno-23-5" name="__codelineno-23-5" href="#__codelineno-23-5"></a>scp<span class="w"> </span>snapshot.db<span class="w"> </span>core@&lt;node&gt;:/tmp/snapshot.db
+</span><span id="__span-23-6"><a id="__codelineno-23-6" name="__codelineno-23-6" href="#__codelineno-23-6"></a>ssh<span class="w"> </span>core@&lt;node&gt;<span class="w"> </span><span class="s1">'sudo mkdir -p /var/lib/etcd-restore &amp;&amp; sudo install -m 0600 /tmp/snapshot.db /var/lib/etcd-restore/snapshot.db'</span>
+</span></code></pre></div>
+<p>Repeat the last two for every control-plane node.</p>
+</li>
 <li>
 <p>On every control-plane node, stop the API server and etcd by moving their
    static pod manifests out, and wait until neither container is listed.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-20-1"><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a>sudo<span class="w"> </span>mkdir<span class="w"> </span>-p<span class="w"> </span>/root/manifests-stopped
-</span><span id="__span-20-2"><a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a>sudo<span class="w"> </span>mv<span class="w"> </span>/etc/kubernetes/manifests/<span class="o">{</span>etcd,kube-apiserver<span class="o">}</span>.yaml<span class="w"> </span>/root/manifests-stopped/
-</span><span id="__span-20-3"><a id="__codelineno-20-3" name="__codelineno-20-3" href="#__codelineno-20-3"></a>sudo<span class="w"> </span>crictl<span class="w"> </span>ps<span class="w"> </span>--name<span class="w"> </span><span class="s1">'etcd|kube-apiserver'</span><span class="w">    </span><span class="c1"># empty</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-24-1"><a id="__codelineno-24-1" name="__codelineno-24-1" href="#__codelineno-24-1"></a>sudo<span class="w"> </span>mkdir<span class="w"> </span>-p<span class="w"> </span>/root/manifests-stopped
+</span><span id="__span-24-2"><a id="__codelineno-24-2" name="__codelineno-24-2" href="#__codelineno-24-2"></a>sudo<span class="w"> </span>mv<span class="w"> </span>/etc/kubernetes/manifests/<span class="o">{</span>etcd,kube-apiserver<span class="o">}</span>.yaml<span class="w"> </span>/root/manifests-stopped/
+</span><span id="__span-24-3"><a id="__codelineno-24-3" name="__codelineno-24-3" href="#__codelineno-24-3"></a>sudo<span class="w"> </span>crictl<span class="w"> </span>ps<span class="w"> </span>--name<span class="w"> </span><span class="s1">'etcd|kube-apiserver'</span><span class="w">    </span><span class="c1"># empty</span>
 </span></code></pre></div>
 </li>
 <li>
-<p>On every control-plane node, pull the etcd image the CronJob uses (the tag
-   is in <code>payload/platform/backup/etcd-backup.yaml</code>). Only the node that last
-   ran the CronJob has it; <code>ctr run</code> does not pull.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-21-1"><a id="__codelineno-21-1" name="__codelineno-21-1" href="#__codelineno-21-1"></a>sudo<span class="w"> </span>ctr<span class="w"> </span>-n<span class="w"> </span>k8s.io<span class="w"> </span>image<span class="w"> </span>pull<span class="w"> </span>registry.k8s.io/etcd:&lt;tag&gt;
+<p>On every control-plane node, pull the etcd image the CronJob uses (tag in
+   <code>payload/platform/backup/etcd-backup.yaml</code>); <code>ctr run</code> does not pull.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-25-1"><a id="__codelineno-25-1" name="__codelineno-25-1" href="#__codelineno-25-1"></a>sudo<span class="w"> </span>ctr<span class="w"> </span>-n<span class="w"> </span>k8s.io<span class="w"> </span>image<span class="w"> </span>pull<span class="w"> </span>registry.k8s.io/etcd:&lt;tag&gt;
 </span></code></pre></div>
 </li>
 <li>
 <p>On every control-plane node, restore into a new data directory with the
    <code>--name</code>, <code>--initial-cluster</code> and <code>--initial-advertise-peer-urls</code> values
    from that node's <code>/etc/kubernetes/manifests/etcd.yaml</code>, and one
-   <code>--initial-cluster-token</code> that is the same on every node and differs from
-   the old cluster's, so a member that missed the restore cannot rejoin the new
-   one.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-22-1"><a id="__codelineno-22-1" name="__codelineno-22-1" href="#__codelineno-22-1"></a>sudo<span class="w"> </span>ctr<span class="w"> </span>-n<span class="w"> </span>k8s.io<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-22-2"><a id="__codelineno-22-2" name="__codelineno-22-2" href="#__codelineno-22-2"></a><span class="w">  </span>--mount<span class="w"> </span><span class="nv">type</span><span class="o">=</span>bind,src<span class="o">=</span>/var/lib/etcd-restore,dst<span class="o">=</span>/restore,options<span class="o">=</span>rbind:rw<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-22-3"><a id="__codelineno-22-3" name="__codelineno-22-3" href="#__codelineno-22-3"></a><span class="w">  </span>registry.k8s.io/etcd:&lt;tag&gt;<span class="w"> </span>etcd-restore<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-22-4"><a id="__codelineno-22-4" name="__codelineno-22-4" href="#__codelineno-22-4"></a><span class="w">  </span>etcdutl<span class="w"> </span>snapshot<span class="w"> </span>restore<span class="w"> </span>/restore/snapshot.db<span class="w"> </span>--data-dir<span class="w"> </span>/restore/etcd<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-22-5"><a id="__codelineno-22-5" name="__codelineno-22-5" href="#__codelineno-22-5"></a><span class="w">    </span>--name<span class="w"> </span>&lt;node&gt;<span class="w"> </span>--initial-cluster<span class="w"> </span>&lt;<span class="nv">name</span><span class="o">=</span>https://ip:2380,...&gt;<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-22-6"><a id="__codelineno-22-6" name="__codelineno-22-6" href="#__codelineno-22-6"></a><span class="w">    </span>--initial-cluster-token<span class="w"> </span>&lt;new-token&gt;<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-22-7"><a id="__codelineno-22-7" name="__codelineno-22-7" href="#__codelineno-22-7"></a><span class="w">    </span>--initial-advertise-peer-urls<span class="w"> </span>https://&lt;node-ip&gt;:2380
+   <code>--initial-cluster-token</code>, the same on every node and different from the old
+   cluster's, so a member that missed the restore cannot rejoin.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-26-1"><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a>sudo<span class="w"> </span>ctr<span class="w"> </span>-n<span class="w"> </span>k8s.io<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-26-2"><a id="__codelineno-26-2" name="__codelineno-26-2" href="#__codelineno-26-2"></a><span class="w">  </span>--mount<span class="w"> </span><span class="nv">type</span><span class="o">=</span>bind,src<span class="o">=</span>/var/lib/etcd-restore,dst<span class="o">=</span>/restore,options<span class="o">=</span>rbind:rw<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-26-3"><a id="__codelineno-26-3" name="__codelineno-26-3" href="#__codelineno-26-3"></a><span class="w">  </span>registry.k8s.io/etcd:&lt;tag&gt;<span class="w"> </span>etcd-restore<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-26-4"><a id="__codelineno-26-4" name="__codelineno-26-4" href="#__codelineno-26-4"></a><span class="w">  </span>etcdutl<span class="w"> </span>snapshot<span class="w"> </span>restore<span class="w"> </span>/restore/snapshot.db<span class="w"> </span>--data-dir<span class="w"> </span>/restore/etcd<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-26-5"><a id="__codelineno-26-5" name="__codelineno-26-5" href="#__codelineno-26-5"></a><span class="w">    </span>--name<span class="w"> </span>&lt;node&gt;<span class="w"> </span>--initial-cluster<span class="w"> </span>&lt;<span class="nv">name</span><span class="o">=</span>https://ip:2380,...&gt;<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-26-6"><a id="__codelineno-26-6" name="__codelineno-26-6" href="#__codelineno-26-6"></a><span class="w">    </span>--initial-cluster-token<span class="w"> </span>&lt;new-token&gt;<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-26-7"><a id="__codelineno-26-7" name="__codelineno-26-7" href="#__codelineno-26-7"></a><span class="w">    </span>--initial-advertise-peer-urls<span class="w"> </span>https://&lt;node-ip&gt;:2380
 </span></code></pre></div>
 </li>
 <li>
 <p>Swap the data directory in, keeping the old one and its ownership.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-23-1"><a id="__codelineno-23-1" name="__codelineno-23-1" href="#__codelineno-23-1"></a>sudo<span class="w"> </span>mv<span class="w"> </span>/var/lib/etcd<span class="w"> </span>/var/lib/etcd.bak
-</span><span id="__span-23-2"><a id="__codelineno-23-2" name="__codelineno-23-2" href="#__codelineno-23-2"></a>sudo<span class="w"> </span>mv<span class="w"> </span>/var/lib/etcd-restore/etcd<span class="w"> </span>/var/lib/etcd
-</span><span id="__span-23-3"><a id="__codelineno-23-3" name="__codelineno-23-3" href="#__codelineno-23-3"></a>sudo<span class="w"> </span>chown<span class="w"> </span>-R<span class="w"> </span>--reference<span class="o">=</span>/var/lib/etcd.bak<span class="w"> </span>/var/lib/etcd
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-27-1"><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a>sudo<span class="w"> </span>mv<span class="w"> </span>/var/lib/etcd<span class="w"> </span>/var/lib/etcd.bak
+</span><span id="__span-27-2"><a id="__codelineno-27-2" name="__codelineno-27-2" href="#__codelineno-27-2"></a>sudo<span class="w"> </span>mv<span class="w"> </span>/var/lib/etcd-restore/etcd<span class="w"> </span>/var/lib/etcd
+</span><span id="__span-27-3"><a id="__codelineno-27-3" name="__codelineno-27-3" href="#__codelineno-27-3"></a>sudo<span class="w"> </span>chown<span class="w"> </span>-R<span class="w"> </span>--reference<span class="o">=</span>/var/lib/etcd.bak<span class="w"> </span>/var/lib/etcd
 </span></code></pre></div>
 </li>
 <li>
 <p>Put the manifests back on every node, then confirm.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-24-1"><a id="__codelineno-24-1" name="__codelineno-24-1" href="#__codelineno-24-1"></a>sudo<span class="w"> </span>mv<span class="w"> </span>/root/manifests-stopped/*.yaml<span class="w"> </span>/etc/kubernetes/manifests/
-</span><span id="__span-24-2"><a id="__codelineno-24-2" name="__codelineno-24-2" href="#__codelineno-24-2"></a>kubectl<span class="w"> </span>get<span class="w"> </span>nodes
-</span><span id="__span-24-3"><a id="__codelineno-24-3" name="__codelineno-24-3" href="#__codelineno-24-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>argocd<span class="w"> </span>get<span class="w"> </span>applications<span class="w">     </span><span class="c1"># ArgoCD reconverges from Git</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-28-1"><a id="__codelineno-28-1" name="__codelineno-28-1" href="#__codelineno-28-1"></a>sudo<span class="w"> </span>mv<span class="w"> </span>/root/manifests-stopped/*.yaml<span class="w"> </span>/etc/kubernetes/manifests/
+</span><span id="__span-28-2"><a id="__codelineno-28-2" name="__codelineno-28-2" href="#__codelineno-28-2"></a>kubectl<span class="w"> </span>get<span class="w"> </span>nodes
+</span><span id="__span-28-3"><a id="__codelineno-28-3" name="__codelineno-28-3" href="#__codelineno-28-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>argocd<span class="w"> </span>get<span class="w"> </span>applications<span class="w">     </span><span class="c1"># ArgoCD reconverges from Git</span>
 </span></code></pre></div>
 </li>
 </ol>
@@ -3704,8 +3754,8 @@ the CronJob uses. Upstream:
 <li>When every <code>ExternalSecret</code> is Degraded, <code>make bao-init</code>, then either
    restore the OpenBao snapshot as above, which puts the old files back, or
    re-enter the typed secrets with <code>make bao-secrets</code> and let the
-   <code>PushSecret</code>s generate the rest anew — which loses whatever was encrypted
-   with the old keys, Velero's volume backups among them.</li>
+   <code>PushSecret</code>s generate the rest anew, losing whatever the old keys
+   encrypted, Velero's volume backups among them.</li>
 <li>Verify <code>nas</code> is Available and the original <a href="../../platform/velero/#repository-password">repository password</a>
    recovered. Wait for Velero to discover backups, then <a href="#velero-restore">restore</a>.</li>
 </ol>

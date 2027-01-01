@@ -107,7 +107,7 @@ The operator chart's ceph-csi-operator subchart deploys the RBD driver only once
 Keep CSI on `aes` until every worker supports the new key type: krbd can reject every new map while existing mounts and Ceph health look fine. Keep both ciphers allowed and monitor key fetches enabled for restarting OSDs.
 
 1. Follow [Rook's rotation guide](<https://rook.io/docs/rook/latest-release/Storage-Configuration/Advanced/cephx-key-rotation/>). Rotate daemons separately; an explicit daemon type enables emergency ciphers. Reverting a generation cannot restore keys.
-2. At each [maintenance checkpoint](<https://github.com/JanWelker/homelab/issues/2217>), save fresh JSON from `kubectl -n rook-ceph get cephcluster rook-ceph -o json`, `ceph status -f json` and `ceph mon dump -f json` in that order:
+2. At each checkpoint of a rotation (records: [cephx checkpoints](<https://homelab.wlkr.ch/operations/rollout-checkpoints-2027-01-01/index.md#cephx-checkpoints>)), save fresh JSON from `kubectl -n rook-ceph get cephcluster rook-ceph -o json`, `ceph status -f json` and `ceph mon dump -f json` in that order:
 
    ```bash
    jq -es --arg stage before -f scripts/cephx-check.jq cluster.json status.json mon.json
@@ -144,19 +144,17 @@ Add `storageClassName: rook-ceph-block` to say so explicitly. A Deployment with 
 
 See [Authentik's claim](<https://github.com/JanWelker/homelab/blob/main/payload/platform/authentik/backup.yaml>). The [apps project](<https://homelab.wlkr.ch/platform/argocd/index.md#projects>) cannot submit claims yet. Recreating a claim changes its [generated RGW user](<https://github.com/rook/rook/blob/bc13753df71b0667c2a2afa511e2d07c0ead3b69/pkg/operator/ceph/object/bucket/rgw-handlers.go#L118-L125>).
 
-1. Check `radosgw-admin bucket list` with the gateway's `--rgw-realm`, `--rgw-zonegroup` and `--rgw-zone`. Require `loki`, `offsite` and no `<namespace>-db`. Reserve `obc-<namespace>-db-archive` (`ObjectBucket`) and `db-archive` (claim, ConfigMap and Secret). Rook replaces both generated objects.
-2. Use a trusted deployment host: `kubectl` receives the Secret. Check ownership, [exclusion](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>) and the empty bucket before switching Barman:
+Before Barman switches to a new database claim, check its ownership, [exclusion](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>) and the empty bucket from a trusted deployment host, since `kubectl` receives the Secret:
 
-   ```bash
-   uv run scripts/check-db-archive.py <namespace> --context <context> --probe
-   ```
-3. Require the expected signer, denied cross-bucket listing, multipart readback and cleanup. Keep [existing writers](<#backup-writers>) through archive expiry.
+```bash
+uv run scripts/check-db-archive.py <namespace> --context <context> --probe
+```
+
+Keep [existing writers](<#backup-writers>) through archive expiry. The cutover checklist for `db-archive` is in [Database archive cutover](<https://homelab.wlkr.ch/operations/rollout-checkpoints-2027-01-01/index.md#database-archive-cutover>).
 
 ### Quotas
 
-RGW checks the bucket owner's `spec.quotas.maxSize`, so writer quotas cannot isolate `offsite` prefixes. A claim's `additionalConfig.maxSize` limits its generated user; Rook skips it with `bucketOwner`. A bucket cap needs `bucketMaxSize` enabled in the operator allowlist and tested in RGW.
-
-Record per-prefix peaks through retention, WAL bursts and restore overlap. Compare `radosgw-admin bucket stats --bucket offsite` and `ceph df detail` with recovery demand. Keep [admission](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>) advisory until limits leave recovery headroom and backups, pulls and restores succeed.
+RGW checks the bucket owner's `spec.quotas.maxSize`, so writer quotas cannot isolate `offsite` prefixes. A claim's `additionalConfig.maxSize` limits its generated user; Rook skips it with `bucketOwner`. A bucket cap needs `bucketMaxSize` enabled in the operator allowlist and tested in RGW. [Admission](<https://homelab.wlkr.ch/platform/security-policies/index.md#admission-policies>) stays advisory; the measurements that gate enforcing it are in [Quota measurements](<https://homelab.wlkr.ch/operations/rollout-checkpoints-2027-01-01/index.md#quota-measurements>).
 
 ### Dashboard login
 

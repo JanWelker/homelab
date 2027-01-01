@@ -5,19 +5,18 @@
 | Data | Backed up | How |
 | --- | --- | --- |
 | Kubernetes objects | Nightly | [Velero](<#velero>) to TrueNAS |
-| Ceph RBD volumes (PVCs) | Nightly | Velero moves CSI snapshots to TrueNAS |
-| PostgreSQL databases | Continuous WAL, nightly base backup | [Barman Cloud](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#backups>) to Ceph for point-in-time recovery; nightly [volume recovery](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#nas-volume-rehearsal>) from TrueNAS |
-| Grafana dashboards | Nightly | Its PVC is covered by the above |
+| Ceph RBD volumes (PVCs), Grafana dashboards | Nightly | Velero moves CSI snapshots to TrueNAS |
+| PostgreSQL databases | Continuous WAL, nightly base backup | [Barman Cloud](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#backups>) to Ceph for point-in-time recovery; the instance PVCs go nightly to TrueNAS with Velero, and a [volume recovery](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#nas-volume-rehearsal>) from those is rehearsed by hand |
 | etcd (raw) | Nightly | [CronJob](<#etcd>) straight to the NAS |
 | OpenBao secrets | Nightly | [Raft snapshot CronJob](<#openbao>) straight to the NAS |
 | OpenBao seal key | Manual, off-cluster | Written once to `output/credentials/openbao-seal.key` by `make bao-init` |
-| Prometheus metrics | **No** | Its PVC carries `velero.io/exclude-from-backup`; metrics live for the `retention` in `payload/platform/monitoring/application.yaml`, then are gone |
-| Trivy reports and vulnerability database | **No** | `trivy-system` is excluded; the operator rescans and the server downloads the database again |
+| Prometheus metrics | **No** | Its PVC carries `velero.io/exclude-from-backup`; they live for the `retention` in `payload/platform/monitoring/application.yaml` |
+| Trivy reports and vulnerability database | **No** | `trivy-system` is excluded; the operator rescans and the server downloads the database |
 | Everything in `payload/` | Yes | It is in Git |
 
 ## Backup chain
 
-etcd, OpenBao and Velero upload to [NAS buckets](<#nas-buckets>). PostgreSQL archives to Ceph. With [Cloud Sync](<#off-cluster-copy>) disabled, losing Ceph leaves each database at its last recoverable Velero snapshot.
+etcd, OpenBao and Velero upload to [NAS buckets](<#nas-buckets>), PostgreSQL to Ceph. With [Cloud Sync](<#off-cluster-copy>) disabled, losing Ceph leaves each database at its last recoverable Velero snapshot.
 
 ```
 flowchart LR
@@ -37,17 +36,11 @@ flowchart LR
     cnpg -->|"instance PVCs"| velero
 ```
 
-| Step | Scheduled in | When |
-| --- | --- | --- |
-| etcd, OpenBao, Velero, databases | Their CronJobs, `payload/platform/velero/application.yaml` and each `ScheduledBackup`, in UTC | Nightly |
-| Legacy [Cloud Sync](<#off-cluster-copy>) | TrueNAS | 07:00 local time when enabled |
-| Periodic snapshots | TrueNAS | 09:00 local time, bucket datasets and retained pull destination |
-
-Update these times when changing the NAS tasks.
+Schedules, in UTC, live in each CronJob, `payload/platform/velero/application.yaml` and each `ScheduledBackup`.
 
 ## What is not covered
 
-**NAS downtime** interrupts direct backups and restores. PostgreSQL keeps archiving to Ceph. Losing the site takes both copies.
+**NAS downtime** interrupts direct backups and restores; PostgreSQL keeps archiving to Ceph. Losing the site takes both copies.
 
 Nothing backs up the deployment host's `output/` either:
 
@@ -66,28 +59,43 @@ Check `BackupCronJobStale`, `CNPGBackupStale` and [Velero alerts](<https://homel
 
 | Property | Value |
 | --- | --- |
-| Schedule | `payload/platform/velero/application.yaml` sets both schedules and their `ttl` |
 | Scope | Excludes [Velero's namespace](<https://homelab.wlkr.ch/platform/velero/index.md#pitfalls>), `kube-system`, `trivy-system`, events, session Secrets and objects labelled `velero.io/exclude-from-backup=true` |
-| Destination | [Storage locations](<https://homelab.wlkr.ch/platform/velero/index.md#configuration>): `nas` for new backups, `default` for earlier Ceph backups |
-| Volume data | Kopia streams CSI snapshots to S3, then Velero deletes the snapshots |
-| Encryption | Volume data only, with a password from OpenBao a restore needs; Secrets in the resource backups are plain JSON — see [Repository password](<https://homelab.wlkr.ch/platform/velero/index.md#repository-password>) |
-
-Match completed uploads to eligible PVCs by namespace and name, including replicas. In the next [ZFS snapshot](<#nas-buckets>), check `velero/kopia/` and compare both `velero/backups/<backup>/` archives and `velero-backup.json` files with the live bucket. Run `gzip -t`. Check daily archive names with `tar -tzf` without extracting Secrets: expect each database's `<cluster>-app` and no [Ceph backup keys](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#backup-writers>).
+| Destination | The `nas` [storage location](<https://homelab.wlkr.ch/platform/velero/index.md#configuration>); `default` holds earlier Ceph backups |
+| Encryption | Volume data only, with a password from OpenBao; Secrets in the resource backups are plain JSON — see [Repository password](<https://homelab.wlkr.ch/platform/velero/index.md#repository-password>) |
 
 ```bash
 kubectl -n backup get schedules.velero.io,backups.velero.io
-kubectl -n backup get datauploads.velero.io -l velero.io/backup-name=<backup>
 velero -n backup backup create manual-$(date +%s) --from-schedule velero-daily
 ```
 
+To verify a backup reached the NAS:
+
+1. Every eligible PVC, replicas included, has a `Completed` `DataUpload` under its namespace and name.
+
+   ```bash
+   kubectl -n backup get datauploads.velero.io -l velero.io/backup-name=<backup>
+   ```
+2. After the next [ZFS snapshot](<#nas-buckets>), in the `backup-velero` dataset's `.zfs/snapshot/<snapshot>/s3data`, `velero/kopia/` has a prefix per namespace from step 1, and `velero/backups/<backup>/` matches the live bucket in names and sizes. `<nas-endpoint>` is `S3_ENDPOINT` in `payload/platform/backup/nas-credentials.yaml`; the keys are those of [NAS buckets](<#nas-buckets>) step 2.
+
+   ```bash
+   ls -l velero/kopia/ velero/backups/<backup>/
+   aws --endpoint-url <nas-endpoint> s3 ls s3://backup-velero/velero/backups/<backup>/
+   ```
+3. Every archive passes `gzip -t` (no output), and the resource archive's listing shows each database's `<cluster>-app` Secret and no [Ceph backup keys](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#backup-writers>).
+
+   ```bash
+   gzip -t velero/backups/<backup>/*.gz
+   tar -tzf velero/backups/<backup>/<backup>.tar.gz | grep -e '-app\.json$' -e rook-ceph-object-user
+   ```
+
 ## etcd
 
-Velero restores *through* the API server, which is no use with no API server left (lost quorum, a corrupted data directory). For that a CronJob snapshots etcd.
+Velero restores *through* the API server, which is no use once it is gone (lost quorum, a corrupted data directory), so a CronJob snapshots etcd.
 
 | Property | Value |
 | --- | --- |
 | Schedule | `payload/platform/backup/etcd-backup.yaml`: nightly, before Velero |
-| Where it runs | Any control-plane node, on the host network: etcd listens on `127.0.0.1` and its client certs are on the node. It mounts the CA certificate and the healthcheck client pair, never the directory, which also holds the CA and server keys |
+| Where it runs | A control-plane node, on the host network: etcd listens on `127.0.0.1`. It mounts only the CA certificate and the healthcheck client pair, since the directory also holds the CA and server keys |
 | Verification | `etcdutl snapshot status` before upload, so a truncated snapshot fails the job instead of replacing a good backup |
 | Destination | [NAS bucket](<#nas-buckets>) `backup-etcd` |
 
@@ -98,13 +106,13 @@ kubectl -n backup logs job/<most-recent-job> -c upload
 
 ### Defragmentation
 
-The API server compacts etcd's history (`--etcd-compaction-interval`), but compaction only frees pages inside the database file; the file itself never shrinks until a member is defragmented, and once less than half of it is in use `etcdDatabaseHighFragmentationRatio` fires. A second CronJob in `payload/platform/backup/etcd-defrag.yaml` runs `etcdctl defrag --cluster` nightly from the same kind of host-network pod as the backup and prints `endpoint status` before and after so the log shows the size reclaimed.
+The API server compacts etcd's history (`--etcd-compaction-interval`), but only a defragmentation shrinks the file, and `etcdDatabaseHighFragmentationRatio` fires once less than half of it is in use. `payload/platform/backup/etcd-defrag.yaml` runs `etcdctl defrag --cluster` nightly from a host-network pod like the backup's, printing `endpoint status` before and after to show the size reclaimed.
 
 | Property | Why |
 | --- | --- |
-| Nightly | Sooner than this cluster's churn crosses the alert's ratio, so the alert firing means a run failed or did not help, not that the next one is due |
+| Nightly | Sooner than churn crosses the alert's ratio, so the alert firing means a run failed or did not help |
 | One member at a time | A member blocks for seconds while it rewrites its file; the other two keep quorum |
-| Fails when a member is unreachable | `endpoint status --cluster` exits non-zero, so a cluster already short of a member is not defragmented |
+| Fails when a member is unreachable | `endpoint status --cluster` exits non-zero, so a degraded cluster is not defragmented |
 
 ```bash
 kubectl -n backup get cronjob etcd-defrag
@@ -128,10 +136,9 @@ A CronJob in `payload/platform/backup/openbao-snapshot.yaml` saves a Raft snapsh
 
 | Property | Value |
 | --- | --- |
-| Login | Kubernetes auth as the `openbao-snapshot` role, whose policy reads `sys/storage/raft/snapshot` and nothing else; `make bao-policies` writes it — see [Kubernetes auth](<https://homelab.wlkr.ch/platform/openbao/index.md#kubernetes-auth>). The token is revoked when the snapshot is saved |
+| Login | Kubernetes auth as the `openbao-snapshot` role, which may only read `sys/storage/raft/snapshot`; `make bao-policies` writes it — see [Kubernetes auth](<https://homelab.wlkr.ch/platform/openbao/index.md#kubernetes-auth>). The token is revoked after the save |
 | Verification | The archive must list its `SHA256SUMS`, so a truncated snapshot fails the job instead of replacing a good one |
 | Destination | [NAS bucket](<#nas-buckets>) `backup-openbao` |
-| CLI version | The job's image is grouped with the server's tag in Renovate, so the CLI never lags the server |
 
 ```bash
 kubectl -n backup get cronjob openbao-snapshot
@@ -146,7 +153,32 @@ kubectl -n openbao exec -it openbao-0 -- bao operator raft snapshot save /tmp/sn
 kubectl -n openbao cp openbao-0:/tmp/snapshot.bao ./openbao-snapshot.bao
 ```
 
-The snapshot holds all KV data plus policies, roles and mounts. It does **not** hold the seal key and is useless without it — see [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md#seal-key>).
+The snapshot holds all KV data plus policies, roles and mounts. It does **not** hold the seal key, without which it is useless — see [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md#seal-key>).
+
+## NAS buckets
+
+The snapshot Jobs prune per `payload/platform/backup/nas-upload.yaml`; failed size checks or listings stop pruning. [Velero](<https://homelab.wlkr.ch/platform/velero/index.md>) manages its own repositories.
+
+1. [Configure TrueNAS S3](<https://www.truenas.com/docs/scale/27/shares/s3objectstorage/configurings3objectstorage/>) with a trusted TLS listener matching `payload/platform/backup/nas-credentials.yaml`. Under **Shares → Object Storage (S3) Buckets → Add**, create `backup-etcd`, `backup-openbao` and `backup-velero` with **New Dataset** under an encrypted parent **outside the Cloud Sync destination**. Existing datasets are served read-only. Verify all buckets are enabled and share a recursive snapshot.
+2. Give each bucket a dedicated owner and key without **Manage Buckets**. Keep recovery access independent of OpenBao: a copy of each key that survives losing the cluster, for the [etcd restore](<#etcd-restore>). Run `make bao-policies`, then `make bao-secrets` on the deployment host.
+3. Before switching writers, require the three probes of `scripts/nas-s3-check.py` to pass isolation, multipart upload, readback and deletion: its Jobs `nas-check-{etcd,openbao,velero}-*` must each reach `Complete`; a `Failed` one says why in its log.
+
+   ```bash
+   kubectl -n backup wait --for=condition=Ready externalsecret/{nas-etcd,nas-openbao,nas-velero}
+   uv run scripts/nas-s3-check.py | kubectl -n backup create -f -
+   kubectl -n backup get jobs
+   kubectl -n backup logs job/<failed-job>
+   ```
+
+   For `SignatureDoesNotMatch`, [rewrite the matching pair](<https://homelab.wlkr.ch/platform/openbao/index.md#rotating-a-credential>) before refreshing. `SecretSynced` confirms only a read; rerun the Jobs to verify S3 access.
+4. Trigger both snapshot Jobs. Match independent downloads and each bucket's `.zfs/snapshot/<snapshot>/s3data/<key>` against the upload logs' SHA-256. Check `etcdutl snapshot status` and OpenBao's `SHA256SUMS`.
+5. Rehearse both restores and monitor seven nightly runs. On failure, revert the writer change; retain Ceph users and snapshots.
+
+   For OpenBao, use `aws` and Apple `container` on an encrypted Mac. Enter S3 credentials, then the seal key at the isolated server's hidden prompt. Restarting proves the key alone opens the restored storage.
+
+   ```bash
+   uv run scripts/rehearse-openbao.py <object-name> <upload-sha256>
+   ```
 
 ## Off-cluster copy
 
@@ -162,83 +194,62 @@ TrueNAS blocks deletion of credentials referenced by Cloud Sync or Cloud Backup 
 
 ### Cloud Sync rollback
 
-1. Verify the [reader](<#checking-the-reader>) and source prefixes. If needed, restore the **Amazon S3** credential under **Credentials → Backup Credentials** from the `backup/offsite-bucket` Secret using the reader endpoint and region.
+1. Verify the [reader](<#checking-the-reader>) and source prefixes. If needed, restore the **Amazon S3** credential under **Credentials → Backup Credentials** from the `backup/offsite-bucket` Secret ([Ceph S3 access](<#ceph-s3-access>)).
 2. Check the encrypted destination and its latest snapshot. **Dry Run** the pull and review deletions. Stop if the source is incomplete.
 3. Enable the task, select **Run Now**, verify `SUCCESS` and compare objects before snapshotting. Reverting a writer also requires its Ceph prefix.
 
-### NAS buckets
+### Ceph S3 access
 
-The snapshot Jobs use `payload/platform/backup/nas-upload.yaml` for retention. Failed size checks or listings stop pruning. [Velero](<https://homelab.wlkr.ch/platform/velero/index.md>) manages its own repositories.
+The `offsite-bucket` Secret holds `offsite-reader`'s keys: `bucketOwner: offsite-reader` in `payload/platform/backup/buckets.yaml` hands the claim that user's keys. Every Ceph `aws` command here and in [Velero](<https://homelab.wlkr.ch/platform/velero/index.md#recovery>) follows this block; a writer's keys replace the first two exports.
 
-1. [Configure TrueNAS S3](<https://www.truenas.com/docs/scale/27/shares/s3objectstorage/configurings3objectstorage/>) with a trusted TLS listener matching `payload/platform/backup/nas-credentials.yaml`. Under **Shares → Object Storage (S3) Buckets → Add**, create `backup-etcd`, `backup-openbao` and `backup-velero` with **New Dataset** under an encrypted parent **outside the Cloud Sync destination**. Existing datasets are served read-only. Verify all buckets are enabled and share a recursive snapshot.
-2. Give each bucket a dedicated owner and key without **Manage Buckets**. Keep recovery access independent of OpenBao. Run `make bao-policies`, then `make bao-secrets` on the deployment host.
-3. Before switching writers, require all probes to pass isolation, multipart upload, readback and deletion.
-
-   ```bash
-   kubectl -n backup wait --for=condition=Ready externalsecret/{nas-etcd,nas-openbao,nas-velero}
-   uv run scripts/nas-s3-check.py | kubectl -n backup create -f -
-   kubectl -n backup get jobs
-   ```
-
-   For `SignatureDoesNotMatch`, [rewrite the matching pair](<https://homelab.wlkr.ch/platform/openbao/index.md#rotating-a-credential>) before refreshing. `SecretSynced` confirms a successful read; rerun the Jobs to verify S3 access.
-4. Trigger both snapshot Jobs. Match independent downloads and each bucket's `.zfs/snapshot/<snapshot>/s3data/<key>` against the upload logs' SHA-256. Check `etcdutl snapshot status` and OpenBao's `SHA256SUMS`.
-5. Rehearse both restores and monitor seven nightly runs. On failure, revert the writer change; retain Ceph users and snapshots.
-
-   For OpenBao, use `aws` and Apple `container` on an encrypted Mac. Enter S3 credentials, then the seal key at the isolated server's hidden prompt. Restarting proves the key alone opens the restored storage.
-
-   ```bash
-   uv run scripts/rehearse-openbao.py <object-name> <upload-sha256>
-   ```
+```bash
+export AWS_ACCESS_KEY_ID=$(kubectl -n backup get secret offsite-bucket -o jsonpath='{.data.AWS_ACCESS_KEY_ID}' | base64 -d)
+export AWS_SECRET_ACCESS_KEY=$(kubectl -n backup get secret offsite-bucket -o jsonpath='{.data.AWS_SECRET_ACCESS_KEY}' | base64 -d)
+export AWS_CONFIG_FILE=$(mktemp)    # path-style addressing, without touching ~/.aws
+printf '[default]\ns3 =\n    addressing_style = path\n' > "$AWS_CONFIG_FILE"
+ceph_s3() { aws --endpoint-url https://s3.infra.k8s.wlkr.ch --region eu-central-1 "$@"; }
+```
 
 ### Checking the reader
 
-Inspect grants without retrieving credentials:
+Inspect grants without credentials:
 
 ```bash
 kubectl -n backup get objectbucketclaim offsite-bucket -o jsonpath='{.spec.additionalConfig.bucketPolicy}' | jq -r '.Statement[].Resource[]'
 kubectl -n backup get cronjob offsite-policy
 ```
 
-On the LAN export the reader's `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Expect only `offsite`, with one prefix per writer:
+On the LAN, with [Ceph S3 access](<#ceph-s3-access>), expect only `offsite` with one prefix per writer:
 
 ```bash
-export AWS_CONFIG_FILE=$(mktemp)    # path-style addressing, without touching ~/.aws
-printf '[default]\ns3 =\n    addressing_style = path\n' > "$AWS_CONFIG_FILE"
-aws --endpoint-url https://s3.infra.k8s.wlkr.ch --region eu-central-1 s3 ls                # offsite
-aws --endpoint-url https://s3.infra.k8s.wlkr.ch --region eu-central-1 s3 ls s3://offsite/   # backup.velero/, <namespace>.db/, ...
+ceph_s3 s3 ls                # offsite
+ceph_s3 s3 ls s3://offsite/  # backup.velero/, <namespace>.db/, ...
 ```
 
 ### Copying the backups off the cluster
 
-Before reinstalling, use the reader configuration above:
+Before reinstalling, with [Ceph S3 access](<#ceph-s3-access>):
 
 ```bash
-aws --endpoint-url https://s3.infra.k8s.wlkr.ch --region eu-central-1 s3 sync s3://offsite ./offsite
+ceph_s3 s3 sync s3://offsite ./offsite
 ```
 
 Keep the copy encrypted outside Git.
 
 ### Restoring from the copy
 
-Restore direct uploads from their NAS buckets. Copy only verified database archives or older backups into a fresh `offsite`. Never overlay live WAL.
+Restore direct uploads from their NAS buckets. Copy only verified database archives or older backups into a fresh `offsite`; never overlay live WAL.
 
-1. Once Rook has bound `offsite-bucket` again, export its keys and the path-style config.
-
-   ```bash
-   export AWS_ACCESS_KEY_ID=$(kubectl -n backup get secret offsite-bucket -o jsonpath='{.data.AWS_ACCESS_KEY_ID}' | base64 -d)
-   export AWS_SECRET_ACCESS_KEY=$(kubectl -n backup get secret offsite-bucket -o jsonpath='{.data.AWS_SECRET_ACCESS_KEY}' | base64 -d)
-   export AWS_CONFIG_FILE=$(mktemp)
-   printf '[default]\ns3 =\n    addressing_style = path\n' > "$AWS_CONFIG_FILE"
-   ```
-2. Push the dataset's copy of a writer's prefix, mounted or copied from the NAS, back into the bucket.
+1. Once Rook has bound `offsite-bucket` again, run the [Ceph S3 access](<#ceph-s3-access>) block.
+2. Push the dataset's copy of a writer's prefix, mounted or copied from the NAS, back.
 
    ```bash
-   aws --endpoint-url https://s3.infra.k8s.wlkr.ch --region eu-central-1 s3 sync ./<user> s3://offsite/<user>
+   ceph_s3 s3 sync ./<user> s3://offsite/<user>
    ```
 
 ## Ceph volumes
 
-PVCs are covered by [Velero](<#velero>). Ceph's own replication is not a backup: it spreads each block across OSDs, which survives a disk or node failing and nothing else. Almost every Application runs with `prune: true` (`kube-vip` is [the exception](<https://homelab.wlkr.ch/architecture/gitops/index.md#sync-policy>)), so removing a `PersistentVolumeClaim` from Git deletes the volume.
+PVCs are covered by [Velero](<#velero>). Ceph's replication is not a backup: it survives a disk or node failing and nothing else. Almost every Application prunes (`kube-vip` is [the exception](<https://homelab.wlkr.ch/architecture/gitops/index.md#sync-policy>)), so removing a `PersistentVolumeClaim` from Git deletes the volume.
 
 ## Restoring
 
@@ -250,18 +261,18 @@ Use [point-in-time restore](<https://homelab.wlkr.ch/platform/cloudnative-pg/ind
 
 ### Velero restore
 
-1. Choose a backup that excludes Velero's namespace.
+1. Choose a backup excluding Velero's namespace.
 
    ```bash
    velero -n backup backup get
    ```
-2. Restore from it (`velero-sessions-*` for a `claude-*` namespace), scoped to what was lost; without `--include-namespaces` everything in the backup is restored, and existing objects are skipped, not overwritten. A PVC Argo CD has already re-created empty from Git is skipped too, and its data with it; step 3 shows whether that happened.
+2. Restore from it (`velero-sessions-*` for a `claude-*` namespace), scoped to what was lost; without `--include-namespaces` everything is restored, and existing objects are skipped, not overwritten. A PVC Argo CD has already re-created empty from Git is skipped with its data; step 3 shows whether that happened.
 
    ```bash
    velero -n backup restore create --from-backup velero-daily-<timestamp> \
      --include-namespaces my-app
    ```
-3. Watch it finish, read the warnings, and confirm the volume data came back: one `DataDownload` per restored volume, `Completed`.
+3. Read the warnings and confirm the volume data came back: one `DataDownload` per restored volume, `Completed`.
 
    ```bash
    velero -n backup restore describe <restore-name>
@@ -300,7 +311,18 @@ Needs an initialised cluster and a root token from [Generating a root token](<ht
 
 Every etcd member restores from the same snapshot, then all three static pods come back together. Flatcar ships no `etcdutl`, so run it from the etcd image the CronJob uses. Upstream: [Restoring an etcd cluster](<https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#restoring-an-etcd-cluster>).
 
-1. Copy the snapshot, from the [NAS bucket](<#nas-buckets>) `backup-etcd`, to every control-plane node as `/var/lib/etcd-restore/snapshot.db`.
+1. From the deployment host, copy the newest snapshot in the [NAS bucket](<#nas-buckets>) `backup-etcd` to every control-plane node as `/var/lib/etcd-restore/snapshot.db`. Use the recovery key [kept independent of OpenBao](<#nas-buckets>) (step 2) and `S3_ENDPOINT` from `payload/platform/backup/nas-credentials.yaml`. Keys are `etcd-<UTC timestamp>.db`, so the last one listed is the newest.
+
+   ```bash
+   export AWS_ACCESS_KEY_ID=<recovery key id> AWS_SECRET_ACCESS_KEY=<recovery secret>
+   export AWS_CONFIG_FILE=$(mktemp); printf '[default]\ns3 =\n    addressing_style = path\n' > "$AWS_CONFIG_FILE"
+   aws --endpoint-url <S3_ENDPOINT> s3 ls s3://backup-etcd/    # last line: the newest
+   aws --endpoint-url <S3_ENDPOINT> s3 cp s3://backup-etcd/etcd-<timestamp>.db snapshot.db
+   scp snapshot.db core@<node>:/tmp/snapshot.db
+   ssh core@<node> 'sudo mkdir -p /var/lib/etcd-restore && sudo install -m 0600 /tmp/snapshot.db /var/lib/etcd-restore/snapshot.db'
+   ```
+
+   Repeat the last two for every control-plane node.
 2. On every control-plane node, stop the API server and etcd by moving their static pod manifests out, and wait until neither container is listed.
 
    ```bash
@@ -308,12 +330,12 @@ Every etcd member restores from the same snapshot, then all three static pods co
    sudo mv /etc/kubernetes/manifests/{etcd,kube-apiserver}.yaml /root/manifests-stopped/
    sudo crictl ps --name 'etcd|kube-apiserver'    # empty
    ```
-3. On every control-plane node, pull the etcd image the CronJob uses (the tag is in `payload/platform/backup/etcd-backup.yaml`). Only the node that last ran the CronJob has it; `ctr run` does not pull.
+3. On every control-plane node, pull the etcd image the CronJob uses (tag in `payload/platform/backup/etcd-backup.yaml`); `ctr run` does not pull.
 
    ```bash
    sudo ctr -n k8s.io image pull registry.k8s.io/etcd:<tag>
    ```
-4. On every control-plane node, restore into a new data directory with the `--name`, `--initial-cluster` and `--initial-advertise-peer-urls` values from that node's `/etc/kubernetes/manifests/etcd.yaml`, and one `--initial-cluster-token` that is the same on every node and differs from the old cluster's, so a member that missed the restore cannot rejoin the new one.
+4. On every control-plane node, restore into a new data directory with the `--name`, `--initial-cluster` and `--initial-advertise-peer-urls` values from that node's `/etc/kubernetes/manifests/etcd.yaml`, and one `--initial-cluster-token`, the same on every node and different from the old cluster's, so a member that missed the restore cannot rejoin.
 
    ```bash
    sudo ctr -n k8s.io run --rm \
@@ -344,5 +366,5 @@ Every etcd member restores from the same snapshot, then all three static pods co
 1. Have Git, the OpenBao seal key, recovery shares and operator login, the latest Raft snapshot and independent [NAS access](<#nas-buckets>). An etcd snapshot saves reissuing certificates.
 2. Put the old `openbao-seal.key` into `output/credentials/`, the key the snapshot needs, and move the old `openbao-init.json` and `openbao-operator.json` out: `make bao-init` refuses while either exists.
 3. Provision the cluster per the [Quickstart](<https://homelab.wlkr.ch/quickstart/index.md>) from step 1.
-4. When every `ExternalSecret` is Degraded, `make bao-init`, then either restore the OpenBao snapshot as above, which puts the old files back, or re-enter the typed secrets with `make bao-secrets` and let the `PushSecret`s generate the rest anew — which loses whatever was encrypted with the old keys, Velero's volume backups among them.
+4. When every `ExternalSecret` is Degraded, `make bao-init`, then either restore the OpenBao snapshot as above, which puts the old files back, or re-enter the typed secrets with `make bao-secrets` and let the `PushSecret`s generate the rest anew, losing whatever the old keys encrypted, Velero's volume backups among them.
 5. Verify `nas` is Available and the original [repository password](<https://homelab.wlkr.ch/platform/velero/index.md#repository-password>) recovered. Wait for Velero to discover backups, then [restore](<#velero-restore>).

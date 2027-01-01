@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -1911,6 +1913,8 @@
       
         
       
+        
+      
     
     
     
@@ -2355,6 +2359,33 @@
     
   
   Host Firewall Rollout 2026-11-18
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operations/rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
 
     
   </span>
@@ -2951,7 +2982,7 @@ KMS is a dependency outside the house, Shamir an operator at every restart.</p>
 <p>Either would work. ArgoCD's UI makes sync state and drift legible,
 worth more to an operator re-learning the system after months away than Flux's
 smaller footprint.</p>
-<p>After a bootstrap of two <code>kubectl apply</code>s an ApplicationSet discovers
+<p>After <code>make bootstrap</code> an ApplicationSet discovers
 everything else; see <a href="../gitops/">GitOps Strategy</a>.</p>
 <h2 id="cloudnativepg-for-every-database-not-the-charts-bundled-one">CloudNativePG for every database, not the chart's bundled one<a class="headerlink" href="#cloudnativepg-for-every-database-not-the-charts-bundled-one" title="Permanent link">&para;</a></h2>
 <p>Each chart's PostgreSQL subchart would mean four Postgres versions from four

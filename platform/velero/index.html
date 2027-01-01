@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -1890,6 +1892,8 @@
       
         
       
+        
+      
     
     
     
@@ -2334,6 +2338,33 @@
     
   
   Host Firewall Rollout 2026-11-18
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operations/rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
 
     
   </span>
@@ -2956,7 +2987,7 @@ See <a href="../../operations/backups/">coverage and restores</a>.</p>
 </tr>
 <tr>
 <td><code>schedules.daily</code></td>
-<td><a href="../../operations/backups/#velero">Scope</a>. Match <code>ttl</code> to <a href="../cloudnative-pg/#backups">CloudNativePG</a>'s retention</td>
+<td><a href="../../operations/backups/#velero">Scope</a>. <code>ttl</code> sets the recovery window; <a href="../cloudnative-pg/#backups">CloudNativePG</a>'s retention follows it</td>
 </tr>
 <tr>
 <td><code>schedules.sessions</code></td>
@@ -3079,12 +3110,12 @@ backups</strong>. Never run during a migration or with recoverable backups.</p>
 </span></code></pre></div>
 </li>
 <li>
-<p>Empty the Ceph prefix with its own keys through the infra Gateway.</p>
+<p>Empty the Ceph prefix with its own keys through the infra Gateway: run
+   the <a href="../../operations/backups/#ceph-s3-access">Ceph S3 access</a> block, then
+   replace its two key exports with the writer's.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">AWS_ACCESS_KEY_ID</span><span class="o">=</span><span class="k">$(</span>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>secret<span class="w"> </span>rook-ceph-object-user-object-store-backup.velero<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.data.AccessKey}'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>base64<span class="w"> </span>-d<span class="k">)</span>
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">AWS_SECRET_ACCESS_KEY</span><span class="o">=</span><span class="k">$(</span>kubectl<span class="w"> </span>-n<span class="w"> </span>backup<span class="w"> </span>get<span class="w"> </span>secret<span class="w"> </span>rook-ceph-object-user-object-store-backup.velero<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.data.SecretKey}'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>base64<span class="w"> </span>-d<span class="k">)</span>
-</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="nb">export</span><span class="w"> </span><span class="nv">AWS_CONFIG_FILE</span><span class="o">=</span><span class="k">$(</span>mktemp<span class="k">)</span><span class="w">    </span><span class="c1"># path-style addressing, without touching ~/.aws</span>
-</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="nb">printf</span><span class="w"> </span><span class="s1">'[default]\ns3 =\n    addressing_style = path\n'</span><span class="w"> </span>&gt;<span class="w"> </span><span class="s2">"</span><span class="nv">$AWS_CONFIG_FILE</span><span class="s2">"</span>
-</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>aws<span class="w"> </span>--endpoint-url<span class="w"> </span>https://s3.infra.k8s.wlkr.ch<span class="w"> </span>--region<span class="w"> </span>eu-central-1<span class="w"> </span>s3<span class="w"> </span>rm<span class="w"> </span>s3://offsite/backup.velero<span class="w"> </span>--recursive
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>ceph_s3<span class="w"> </span>s3<span class="w"> </span>rm<span class="w"> </span>s3://offsite/backup.velero<span class="w"> </span>--recursive
 </span></code></pre></div>
 </li>
 <li>
@@ -3112,8 +3143,8 @@ backups to expire. These commands cover Ceph only.</p>
 </li>
 <li>
 <p>List, then remove, its Kopia data with <a href="#re-initialising-the-repositories">step 3's exports</a>.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>aws<span class="w"> </span>--endpoint-url<span class="w"> </span>https://s3.infra.k8s.wlkr.ch<span class="w"> </span>--region<span class="w"> </span>eu-central-1<span class="w"> </span>s3<span class="w"> </span>ls<span class="w"> </span>s3://offsite/backup.velero/kopia/&lt;namespace&gt;/<span class="w"> </span>--recursive
-</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>aws<span class="w"> </span>--endpoint-url<span class="w"> </span>https://s3.infra.k8s.wlkr.ch<span class="w"> </span>--region<span class="w"> </span>eu-central-1<span class="w"> </span>s3<span class="w"> </span>rm<span class="w"> </span>s3://offsite/backup.velero/kopia/&lt;namespace&gt;/<span class="w"> </span>--recursive
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>ceph_s3<span class="w"> </span>s3<span class="w"> </span>ls<span class="w"> </span>s3://offsite/backup.velero/kopia/&lt;namespace&gt;/<span class="w"> </span>--recursive
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>ceph_s3<span class="w"> </span>s3<span class="w"> </span>rm<span class="w"> </span>s3://offsite/backup.velero/kopia/&lt;namespace&gt;/<span class="w"> </span>--recursive
 </span></code></pre></div>
 </li>
 </ol>

@@ -48,7 +48,7 @@ The cost is a [seal key](<https://homelab.wlkr.ch/platform/openbao/index.md#seal
 
 Either would work. ArgoCD's UI makes sync state and drift legible, worth more to an operator re-learning the system after months away than Flux's smaller footprint.
 
-After a bootstrap of two `kubectl apply`s an ApplicationSet discovers everything else; see [GitOps Strategy](<https://homelab.wlkr.ch/architecture/gitops/index.md>).
+After `make bootstrap` an ApplicationSet discovers everything else; see [GitOps Strategy](<https://homelab.wlkr.ch/architecture/gitops/index.md>).
 
 ## CloudNativePG for every database, not the chart's bundled one
 

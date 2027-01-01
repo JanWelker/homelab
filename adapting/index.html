@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -763,10 +765,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#6-provisioning-access" class="md-nav__link">
+  <a href="#6-backups" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        6. Provisioning access
+        6. Backups
       </span>
     </span>
   </a>
@@ -774,10 +776,21 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#7-the-documentation-site" class="md-nav__link">
+  <a href="#7-provisioning-access" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        7. The documentation site
+        7. Provisioning access
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-the-documentation-site" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        8. The documentation site
       </span>
     </span>
   </a>
@@ -1867,6 +1880,8 @@
       
         
       
+        
+      
     
     
     
@@ -2323,6 +2338,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../operations/rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -2644,10 +2686,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#6-provisioning-access" class="md-nav__link">
+  <a href="#6-backups" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        6. Provisioning access
+        6. Backups
       </span>
     </span>
   </a>
@@ -2655,10 +2697,21 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#7-the-documentation-site" class="md-nav__link">
+  <a href="#7-provisioning-access" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        7. The documentation site
+        7. Provisioning access
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8-the-documentation-site" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        8. The documentation site
       </span>
     </span>
   </a>
@@ -2794,10 +2847,9 @@ repository is left alone:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>git<span class="w"> </span>grep<span class="w"> </span>-lz<span class="w"> </span><span class="s1">'github.com/JanWelker/homelab.git'</span><span class="w"> </span>--<span class="w"> </span>payload/<span class="w"> </span><span class="p">|</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">  </span>xargs<span class="w"> </span>-0<span class="w"> </span>perl<span class="w"> </span>-pi<span class="w"> </span>-e<span class="w"> </span><span class="s1">'s|github\.com/JanWelker/homelab\.git|github.com/YOUR_USER/YOUR_REPO.git|g'</span>
 </span></code></pre></div>
-<p>The workloads repository is a second URL, in
-<code>payload/platform/argocd-projects/projects.yaml</code> (the projects'
-<code>sourceRepos</code>) and <code>payload/workloads/applicationset.yaml</code>. Point both at your
-fork of <a href="https://github.com/JanWelker/homelab-apps">homelab-apps</a>, and change
+<p>The workloads repository is a second URL;
+<code>git grep -l 'JanWelker/homelab-apps' -- payload/</code> lists the three files that
+name it. Point them at your fork of <a href="https://github.com/JanWelker/homelab-apps">homelab-apps</a>, and change
 the <code>repoURL</code> in every <code>*/application.yaml</code> of that fork too, or your cluster
 deploys the author's applications. Delete the application directories you
 will not run, with their prompts in <code>scripts/bao-secrets.sh</code>; what the
@@ -2807,7 +2859,7 @@ platform names per workload is in
 <a href="https://argo-cd.readthedocs.io/en/stable/operator-manual/declarative-setup/#repositories">repository credentials</a>
 in ArgoCD.</p>
 <h2 id="2-choose-your-domain">2. Choose your domain<a class="headerlink" href="#2-choose-your-domain" title="Permanent link">&para;</a></h2>
-<p>Four hostname patterns carry traffic, each a listener in
+<p>Five hostname patterns carry traffic, each a listener in
 <code>gateway-api/gateways.yaml</code>, a zone in external-dns's <code>domainFilters</code> and,
 for HTTPS, a wildcard <code>Certificate</code> in <code>certificates/certificates.yaml</code>, all
 under <code>payload/platform/</code>:</p>
@@ -2836,13 +2888,19 @@ under <code>payload/platform/</code>:</p>
 <td>rename, or delete the listener and the zone</td>
 </tr>
 <tr>
+<td><code>wlkr.ch</code></td>
+<td>the apex landing page on <code>apps-gateway</code>: the <code>https-apex</code> listener and its exact-name certificate</td>
+<td>rename, or delete both and the apex entries in the route-hostname admission policy</td>
+</tr>
+<tr>
 <td><code>*.wollbi.ch</code></td>
 <td>a second site family on <code>apps-gateway</code>, with its own listener and certificate</td>
 <td>delete <code>payload/platform/authentik/secrets-*-wollbi.yaml</code>, and the <code>wollbi</code> entries in the other files <code>git grep -l wollbi -- payload/</code> lists</td>
 </tr>
 </tbody>
 </table>
-<p>Replace the first three in one pass. It rewrites hostnames only, so label and
+<p>Replace the first three in one pass. The apex is not in the pattern, and
+<code>git grep -nE "[\"' ]wlkr\.ch[\"' ,]" -- payload/</code> finds its literals. The pass rewrites hostnames only, so label and
 annotation keys such as <code>homelab.wlkr.ch/backup-exempt</code> and
 <code>host-firewall.wlkr.ch/exempt</code> keep the names the workloads and the
 <a href="../platform/security-policies/#host-firewall-lockout">lockout runbook</a> use:</p>
@@ -2879,8 +2937,7 @@ DHCP range, so the router never hands one out, then create the two wildcard
 <code>external-dns.kubernetes.io/target</code> annotation, the public address
 external-dns publishes for its names: set your own, or delete it to publish
 the LAN address — see <a href="../platform/external-dns/#configuration">external-dns</a>
-and <a href="../platform/gateway-api/#configuration">Gateway API</a>. Two more things
-decide whether anything answers on those addresses:</p>
+and <a href="../platform/gateway-api/#configuration">Gateway API</a>. Two more settings decide whether anything answers:</p>
 <ul>
 <li>The <code>CiliumL2AnnouncementPolicy</code> in <code>lb-pools.yaml</code> answers ARP for them
   from the control planes only, on interfaces matching a pattern: change its
@@ -2909,59 +2966,50 @@ the credential prompts included.</p>
 <p>Switch <code>issuerRef</code> in <code>certificates.yaml</code> to <code>letsencrypt-staging</code> while iterating: production allows 5 duplicate certificates per week, and a broken solver burns through that in minutes.</p>
 </div>
 <h2 id="5-describe-your-hardware">5. Describe your hardware<a class="headerlink" href="#5-describe-your-hardware" title="Permanent link">&para;</a></h2>
-<p>Edit <code>ansible/inventory.yaml</code>; every variable is listed under
-<a href="../quickstart/#setup">Quickstart &rarr; step 2</a>. The ones a fork must choose
-rather than copy, and the payload settings that repeat them:</p>
+<p>Edit <code>ansible/inventory.yaml</code>; every variable is in the
+<a href="../quickstart/#setup">Quickstart table</a>. Pick <code>control_plane_vip</code> on the nodes'
+subnet, outside DHCP and distinct from the LoadBalancer pools, and give each
+host <code>ansible_host</code> and <code>mac_address</code> with a matching DHCP reservation — see
+<a href="../quickstart/#other-requirements">Quickstart &rarr; Other requirements</a>. The
+payload cannot read the inventory, so these files repeat it and must agree:</p>
 <table>
 <thead>
 <tr>
+<th>File under <code>payload/platform/</code></th>
 <th>Setting</th>
-<th>Notes</th>
+<th>Must equal</th>
 </tr>
 </thead>
 <tbody>
 <tr>
+<td><code>kube-vip/daemonset.yaml</code></td>
+<td><code>address</code>, <code>vip_interface</code></td>
+<td><code>control_plane_vip</code>, <code>control_plane_vip_interface</code></td>
+</tr>
+<tr>
+<td><code>cilium/values.yaml</code></td>
+<td><code>k8sServiceHost</code>, a literal, since Cilium replaces <code>kube-proxy</code>; see <a href="../architecture/decisions/#cilium-as-cni-replacing-kube-proxy">Design Decisions &rarr; Cilium</a></td>
 <td><code>control_plane_vip</code></td>
-<td>Free address on the nodes' subnet, outside DHCP and distinct from the LoadBalancer pools. Becomes the API endpoint in the cluster certificates.</td>
 </tr>
 <tr>
-<td><code>control_plane_vip_interface</code></td>
-<td>The NIC kube-vip advertises on; before provisioning, <code>ip -br link</code> on any live Linux booted on the machine usually shows the name Flatcar gives it.</td>
+<td><code>cilium/values.yaml</code></td>
+<td><code>devices</code>, the interface prefix Cilium binds to</td>
+<td>the nodes' NIC name; <code>ip -br link</code> on any live Linux booted on the machine usually shows it</td>
 </tr>
 <tr>
-<td><code>control_plane_endpoint_host</code></td>
-<td>Set a name on a fresh build, see <a href="../operations/control-plane-vip/#endpoint-name">Endpoint name</a>; a running cluster keeps the VIP.</td>
-</tr>
-<tr>
-<td>host entries</td>
-<td>Each needs <code>ansible_host</code>, <code>mac_address</code> (the NIC that PXE boots) and a matching DHCP reservation — see <a href="../quickstart/#other-requirements">Quickstart &rarr; Other requirements</a>.</td>
-</tr>
-<tr>
+<td><code>cilium/bgp.yaml</code></td>
+<td>peer and ASNs; see <a href="../platform/cilium/#configuration">Cilium</a></td>
 <td><code>router_ip</code>, <code>router_asn</code>, <code>cluster_asn</code></td>
-<td><code>payload/platform/cilium/bgp.yaml</code> must name the same values, since the payload cannot read the inventory — see <a href="../platform/cilium/#configuration">Cilium</a>.</td>
 </tr>
 <tr>
-<td><code>providerRegex</code>, <code>providerIpPrefixes</code> in <code>payload/platform/kubelet-csr-approver/application.yaml</code></td>
-<td>Your node names and subnet, or every kubelet serving certificate is denied — see <a href="../platform/metrics-server/#verifying-the-kubelet-instead-of-trusting-it">metrics-server</a>.</td>
+<td><code>kubelet-csr-approver/application.yaml</code></td>
+<td><code>providerRegex</code>, <code>providerIpPrefixes</code>: your node names and subnet, or every kubelet certificate is denied; see <a href="../platform/metrics-server/#verifying-the-kubelet-instead-of-trusting-it">metrics-server</a></td>
+<td>host names, subnet</td>
 </tr>
 </tbody>
 </table>
-<p>Then update <code>payload/platform/cilium/values.yaml</code>:</p>
-<ul>
-<li><code>k8sServiceHost</code> — <code>control_plane_vip</code>, from the start on a new build,
-  where the bootstrap static pod holds it; a literal, because Cilium replaces
-  <code>kube-proxy</code> and cannot reach the API through a Service — see
-  <a href="../architecture/decisions/#cilium-as-cni-replacing-kube-proxy">Design Decisions &rarr; Cilium</a>.</li>
-<li><code>devices</code> — the interface prefix Cilium binds to, found the same way.</li>
-</ul>
-<p>And <code>payload/platform/kube-vip/daemonset.yaml</code>, which cannot read the
-inventory either:</p>
-<ul>
-<li><code>address</code> — the same value as <code>control_plane_vip</code>.</li>
-<li><code>vip_interface</code> — the same value as <code>control_plane_vip_interface</code>.</li>
-</ul>
-<p>A mismatch fails only at the first sync, when the DaemonSet replaces the
-static pods and advertises somewhere else.</p>
+<p>A <code>kube-vip</code> mismatch fails only at the first sync, when the DaemonSet
+replaces the static pods.</p>
 <p>Two more places carry the author's network and mail:</p>
 <ul>
 <li><code>git grep -nE '10\.[0-9]+\.[0-9]+\.[0-9]+' -- payload/</code> lists the address
@@ -2973,11 +3021,17 @@ static pods and advertises somewhere else.</p>
   <code>toFQDNs</code> entry in <code>network-policies/monitoring.yaml</code> — see
   <a href="../platform/monitoring/#alerting">Alerting</a>.</li>
 </ul>
-<h2 id="6-provisioning-access">6. Provisioning access<a class="headerlink" href="#6-provisioning-access" title="Permanent link">&para;</a></h2>
+<h2 id="6-backups">6. Backups<a class="headerlink" href="#6-backups" title="Permanent link">&para;</a></h2>
+<p>The etcd, OpenBao and Velero backups write to three NAS S3 buckets — see
+<a href="../operations/backups/#nas-buckets">NAS buckets</a>. Without a NAS, set the
+<code>WRITE_NAS_*</code> <code>decide</code> lines in <code>scripts/bao-secrets.sh</code> to <code>=0</code> as in
+<a href="../quickstart/#setup">Quickstart step 11</a>, and point those writers at other
+storage.</p>
+<h2 id="7-provisioning-access">7. Provisioning access<a class="headerlink" href="#7-provisioning-access" title="Permanent link">&para;</a></h2>
 <p>The SSH key in <a href="../quickstart/#other-requirements">Quickstart &rarr; Other requirements</a>
 is the only way into the nodes: there is no password, no console login and no
 rescue path short of reprovisioning.</p>
-<h2 id="7-the-documentation-site">7. The documentation site<a class="headerlink" href="#7-the-documentation-site" title="Permanent link">&para;</a></h2>
+<h2 id="8-the-documentation-site">8. The documentation site<a class="headerlink" href="#8-the-documentation-site" title="Permanent link">&para;</a></h2>
 <p>To publish your own copy, set <code>site_url</code>, <code>repo_url</code>, <code>repo_name</code>, <code>copyright</code>
 and <a href="../development/site-search/#configuration"><code>federated_search</code></a> in
 <code>zensical.toml</code> and your domain in <code>docs/CNAME</code> (or delete it); <code>docs.yaml</code>

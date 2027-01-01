@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -1912,6 +1914,8 @@
       
         
       
+        
+      
     
     
     
@@ -2356,6 +2360,33 @@
     
   
   Host Firewall Rollout 2026-11-18
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operations/rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
 
     
   </span>
@@ -2936,7 +2967,7 @@ stay on GitHub.</p>
 </tr>
 <tr>
 <td>Workflow label</td>
-<td><code>homelab</code> normally; <code>ARC_BUILDAH_ENABLED=true</code> routes image jobs to <code>homelab-buildah</code></td>
+<td><code>runs-on</code> names the scale set: <code>homelab</code>, or <code>homelab-buildah</code> for image builds; what switches a repository's image jobs over is set in that repository</td>
 </tr>
 <tr>
 <td>Depends on</td>
@@ -3061,8 +3092,6 @@ configuration.</p>
 Buildah job from <code>arc-image-builder</code> with runner initialization, scratch
 volumes and public HTTPS. Its Role excludes <code>arc-jobs</code>. Baseline blocks
 custom SELinux types. Repository scope permits multiple workflows.</p>
-<p>Before changing budgets compare quota requests with actual scratch use
-during concurrent jobs, service startup and cleanup.</p>
 <h3 id="controller">Controller<a class="headerlink" href="#controller" title="Permanent link">&para;</a></h3>
 <p>The <code>arc-controller</code> values:</p>
 <table>

@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -1884,6 +1886,8 @@
       
         
       
+        
+      
     
     
     
@@ -2328,6 +2332,33 @@
     
   
   Host Firewall Rollout 2026-11-18
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../operations/rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
 
     
   </span>
@@ -2829,7 +2860,7 @@ step 7 depends on your DHCP server behaving.</p>
 three different hosts and puts no OSD on a control plane, and one control
 plane, or three for an etcd that survives losing one — see
 <a href="../architecture/#cluster-layout">Cluster layout</a>. Size their memory by
-the <a href="../platform/#components">platform's limits rule</a>. Each node must have:</p>
+the <a href="../platform/#resource-sizing">platform's limits rule</a>. Each node must have:</p>
 <ul>
 <li>A NIC that supports PXE booting, with network boot first in the firmware's
   <a href="../architecture/boot-process/#boot-order">boot order</a></li>
@@ -2912,9 +2943,10 @@ the same L2 network segment as the nodes.</p>
 </li>
 <li><strong>Outside accounts</strong>: <code>make bao-secrets</code> (step 11) asks for what the cluster
   cannot generate: DNS provider keys for cert-manager and external-dns, an
-  SMTP login for alert mail, the BGP session password, and the logins some
-  workloads need. The list is at the top of <code>scripts/bao-secrets.sh</code>; what a
-  fork drops is in <a href="../adapting/">Adapting</a>.</li>
+  SMTP login for alert mail, the BGP session password, the logins some
+  workloads need, and three S3 key pairs from a NAS, one per backup bucket —
+  see <a href="../operations/backups/#nas-buckets">NAS buckets</a>. The list is at the top
+  of <code>scripts/bao-secrets.sh</code>; what a fork drops is in <a href="../adapting/">Adapting</a>.</li>
 </ul>
 <div class="admonition tip">
 <p class="admonition-title">Consumer routers and PXE</p>
@@ -2924,7 +2956,7 @@ the same L2 network segment as the nodes.</p>
 <ol>
 <li>
 <p><strong>Clone Repository</strong>:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/JanWelker/homelab.git<span class="w"> </span>homelab
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/&lt;your-user&gt;/&lt;your-fork&gt;.git<span class="w"> </span>homelab
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="nb">cd</span><span class="w"> </span>homelab
 </span></code></pre></div>
 </li>
@@ -3057,13 +3089,14 @@ first, or TFTP cannot bind — see
 <a href="../architecture/boot-process/#boot-server">Boot server</a>. Leave this
 running through step 7 and keep the window visible: it names each node and
 logs one line per request. Its opening lines say what each node will do
-when powered on: a boxed <code>ARMED TO INSTALL</code> warning names the nodes that
-will wipe and install, and a node under <em>booting from disk</em> will not,
-however often you reboot it.</p>
-<div class="language-console highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="go">  ⚠  ARMED TO INSTALL: odin, thor</span>
-</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="go">20:33:04  server                                                    booting from disk: freya, heimdall, loki, valkyrie</span>
-</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="go">20:34:17  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  collecting its boot menu -- armed, so it will install</span>
+when powered on. On a first run nothing is armed, so every node is under
+<em>booting from disk</em> and will stay there, however often you reboot it, until
+step 7:</p>
+<div class="language-console highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="go">20:33:04  server                                                    nothing is armed -- every menu says local boot, make reinstall arms one</span>
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="go">20:33:04  server                                                    booting from disk: freya, heimdall, loki, odin, thor, valkyrie</span>
 </span></code></pre></div>
+<p>A boxed <code>ARMED TO INSTALL</code> warning names the nodes that will wipe and
+install instead; it appears when some were armed before the server started.</p>
 </li>
 <li>
 <p><strong>Arm the install, then boot the machines</strong>:</p>
@@ -3076,7 +3109,7 @@ the OS image, so the reboot at the end of the install lands on the disk —
 see <a href="../architecture/boot-process/#switching-back-to-local-boot">Switching back to local boot</a>.</p>
 <p>Then power on the nodes. No menu appears; each node does what it was armed
 to do, and the boot server log walks it through the fetches, then
-<code>switching to local boot</code>, then after the reboot the Ignition config again
+<code>OS image delivered -- &lt;menu&gt; switched to local boot</code>, then after the reboot the Ignition config again
 plus the sysext images. A node still shown by bare IP has not fetched a
 menu the server recognises.</p>
 <ul>
@@ -3096,10 +3129,8 @@ menu the server recognises.</p>
     Once the first control plane has run <code>kubeadm init</code>, which this checks:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>ssh<span class="w"> </span>core@&lt;node&gt;<span class="w"> </span>sudo<span class="w"> </span><span class="nb">test</span><span class="w"> </span>-f<span class="w"> </span>/etc/kubernetes/admin.conf<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>make<span class="w"> </span>kubeconfig
 </span></code></pre></div>
-<p>Every <code>make</code> target that touches the cluster reads <code>output/kubeconfig</code>
-(<code>make KUBECONFIG=&lt;file&gt; &lt;target&gt;</code> picks another); only <code>kubectl</code> in
-your own shell needs the export. Verify the cluster answers. <code>NotReady</code>
-is expected at this point:</p>
+<p>The <code>make</code> targets read <code>output/kubeconfig</code> themselves; only <code>kubectl</code> in
+your own shell needs the export. <code>NotReady</code> is expected at this point:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">KUBECONFIG</span><span class="o">=</span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/output/kubeconfig"</span>
 </span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>kubectl<span class="w"> </span>get<span class="w"> </span>nodes
 </span></code></pre></div>
@@ -3116,8 +3147,7 @@ needs in order to run; everything else arrives through ArgoCD, at the
 versions pinned in each component's <code>application.yaml</code> (see
 <a href="../architecture/gitops/#version-pins">GitOps Strategy &rarr; Version pins</a>
 and <a href="../platform/cilium/#installation">Cilium &rarr; Installation</a>).
-<code>make bootstrap</code> runs this step, <code>make install-argo</code> and
-<code>make bootstrap-apps</code> in one go.</p>
+<code>make bootstrap</code> runs this step and the next two in one go.</p>
 <p>Nodes reach <code>Ready</code> once Cilium is up:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kube-system<span class="w"> </span>rollout<span class="w"> </span>status<span class="w"> </span>ds/cilium
 </span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>kubectl<span class="w"> </span>get<span class="w"> </span>nodes<span class="w">                  </span><span class="c1"># all Ready</span>
@@ -3133,7 +3163,7 @@ and <a href="../platform/cilium/#installation">Cilium &rarr; Installation</a>).
 <p>There is no way into the UI yet: the local admin is disabled in
 <code>payload/argocd/values.yaml</code> and Authentik arrives later through
 GitOps. Follow the bootstrap with <code>kubectl</code> instead.</p>
-<p><strong>Tip — the UI before Authentik exists:</strong> re-enable the local admin with a patch. It holds only until the next step: right now ArgoCD is the plain Helm release <code>make install-argo</code> made, and <code>make bootstrap-apps</code> hands it to the self-healing <code>argocd</code> Application, whose first sync puts <code>admin.enabled</code> back to what <code>payload/argocd/values.yaml</code> says. After that the only way in is the pull request in <a href="../platform/authentik/#when-authentik-is-down">Authentik &rarr; When Authentik is down</a>. The restart is what generates the password Secret:</p>
+<p><strong>Tip — the UI before Authentik exists:</strong> re-enable the local admin with a patch. It holds only until the next step: <code>make bootstrap-apps</code> hands ArgoCD to the self-healing <code>argocd</code> Application, whose first sync restores <code>admin.enabled</code> from <code>payload/argocd/values.yaml</code>. After that the only way in is the pull request in <a href="../platform/authentik/#when-authentik-is-down">Authentik &rarr; When Authentik is down</a>. The restart is what generates the password Secret:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>argocd<span class="w"> </span>patch<span class="w"> </span>cm<span class="w"> </span>argocd-cm<span class="w"> </span>--type<span class="w"> </span>merge<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="w">  </span>-p<span class="w"> </span><span class="s1">'{"data":{"admin.enabled":"true"}}'</span>
 </span><span id="__span-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>argocd<span class="w"> </span>rollout<span class="w"> </span>restart<span class="w"> </span>deploy/argocd-server
@@ -3206,8 +3236,8 @@ On a running cluster it asks per path before overwriting — see
 Paste values at the prompt: on a command line a <code>#</code> or <code>!</code> in one is
 silently mangled.</p>
 <p>Once the store validates, every <code>ExternalSecret</code> resolves, <code>certificates</code>
-issues the gateway certificates and the Gateways come up. The store is
-re-checked every few minutes, so that can take that long to start.</p>
+issues the gateway certificates and the Gateways come up, after the
+store's next re-check.</p>
 </li>
 <li>
 <p><strong>Create the first administrator</strong>:
@@ -3273,7 +3303,7 @@ Read the <code>make serve</code> log instead of the node and ask how far it got.
 </tr>
 <tr>
 <td><code>PXE-E32: TFTP open timeout</code></td>
-<td><code>make serve</code> isn't running, or a firewall is blocking UDP/69. On macOS, allow the Python interpreter through the firewall; on Linux, lower the <a href="../architecture/boot-process/#boot-server">unprivileged port start</a>.</td>
+<td><code>make serve</code> isn't running, or a firewall is blocking TFTP. On macOS, allow the Python interpreter through the firewall; on Linux, lower the unprivileged port start — see the <a href="../architecture/boot-process/#boot-server">boot server</a>.</td>
 </tr>
 <tr>
 <td>Bootloader loads, then "Could not find kernel image" or a hang at the menu</td>
@@ -3289,7 +3319,7 @@ Read the <code>make serve</code> log instead of the node and ask how far it got.
 </tr>
 <tr>
 <td>Kernel boots, then Ignition fails</td>
-<td>The node couldn't fetch <code>ignition-&lt;host&gt;-install.json</code> over HTTP (port 8000), or the Butane template references an SSH key path that doesn't exist.</td>
+<td>The node couldn't fetch <code>ignition-&lt;host&gt;-install.json</code> over HTTP — see the <a href="../architecture/boot-process/#boot-server">boot server</a>.</td>
 </tr>
 <tr>
 <td><code>refusing to wipe active disk</code> on the first boot after an install</td>

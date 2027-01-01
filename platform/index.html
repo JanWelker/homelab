@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -1732,6 +1734,8 @@
       
         
       
+        
+      
     
     
     
@@ -2188,6 +2192,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../operations/rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -2465,6 +2496,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#resource-sizing" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Resource sizing
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#priority-classes" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2733,7 +2775,7 @@ applications</code> shows — and the namespace it lands in.</p>
 <tr>
 <td>backup</td>
 <td><code>backup</code></td>
-<td>Velero's buckets and repository password, the <code>VolumeSnapshotClass</code>, the etcd snapshot and defrag and OpenBao snapshot CronJobs, the offsite bucket's policy job and writers, and the backup alerts — see <a href="../operations/backups/">Backups &amp; Recovery</a></td>
+<td>What Velero and the snapshot jobs need, and the backup alerts — see <a href="../operations/backups/">Backups &amp; Recovery</a></td>
 </tr>
 <tr>
 <td><a href="cert-manager/">cert-manager</a></td>
@@ -2877,13 +2919,14 @@ applications</code> shows — and the namespace it lands in.</p>
 </tr>
 </tbody>
 </table>
+<h2 id="resource-sizing">Resource sizing<a class="headerlink" href="#resource-sizing" title="Permanent link">&para;</a></h2>
 <p>Across the platform, memory limits are set at roughly 2.5x the measured peak
-working set and requests at steady state; CPU is requested but never limited.
-The control-plane static pods take their requests, and the API server a soft
-<code>GOMEMLIMIT</code> so its heap collects before it fills the node, from the kubeadm
-patches in <code>ansible/templates/butane_node_config.yaml.j2</code>; they carry no
-limits, because a limit on the API server or etcd would OOM-kill the control
-plane. CoreDNS is <a href="coredns/">its own component</a>.</p>
+working set and requests at steady state; CPU is requested but never limited,
+because a CPU limit throttles even on an idle node while memory is not
+compressible. The control-plane static pods take their requests, and the API
+server a soft <code>GOMEMLIMIT</code>, from the kubeadm patches in
+<code>ansible/templates/butane_node_config.yaml.j2</code>; they carry no limits, because
+a limit on the API server or etcd would OOM-kill the control plane.</p>
 <h2 id="priority-classes">Priority classes<a class="headerlink" href="#priority-classes" title="Permanent link">&para;</a></h2>
 <p>Under memory pressure the kubelet evicts pods over their request first, then
 the lowest priority; at scheduling, a pod may preempt lower ones unless its
@@ -2902,19 +2945,19 @@ class says <code>Never</code>. The tiers, the three custom ones in
 <tr>
 <td><code>system-node-critical</code></td>
 <td>yes</td>
-<td>DaemonSets a node needs: CNI, API VIP, storage, Tetragon</td>
+<td>DaemonSets a node needs</td>
 <td>The node is useless without them</td>
 </tr>
 <tr>
 <td><code>system-cluster-critical</code></td>
 <td>yes</td>
-<td>CoreDNS, webhooks, certificate and secret chain, the CSR approver, Ceph and Rook</td>
+<td>DNS, webhooks, the certificate and secret chain, storage</td>
 <td>Nothing else starts without them</td>
 </tr>
 <tr>
 <td><code>platform-core</code></td>
 <td>yes</td>
-<td>OpenBao, Authentik and its database, Argo CD, Prometheus, Alertmanager</td>
+<td>Secrets, sign-in, deploys and alerting</td>
 <td>Every app loses its secrets, sign-in or deploys with them; Kured reboots only while Prometheus answers, and alerts need both</td>
 </tr>
 <tr>
@@ -2926,17 +2969,18 @@ class says <code>Never</code>. The tiers, the three custom ones in
 <tr>
 <td><code>observability</code></td>
 <td>no</td>
-<td>Metrics, logs, backups, Kured, external-dns, the scanner and runner controllers</td>
+<td>Metrics, logs, backups and controllers that can wait</td>
 <td>The largest memory users go before an app, and come back without killing one</td>
 </tr>
 <tr>
 <td><code>batch</code></td>
 <td>no</td>
-<td>Scan jobs, CI runners, CronJobs, agent sessions</td>
+<td>Jobs, CI runners, agent sessions</td>
 <td>Retried on the next run</td>
 </tr>
 </tbody>
 </table>
+<p>A component's own class is in its values or manifest.</p>
 <p>The kernel OOM killer ignores priority and goes by QoS class, so a request at
 steady state matters as much as the class. Outside the platform namespaces the
 <code>priority-class-scope</code> <a href="security-policies/#admission-policies">admission policy</a>
@@ -2966,64 +3010,48 @@ does the <code>HTTPRoute</code> still say <code>Accepted</code>, does the Servic
 endpoints.</p>
 <h2 id="httproute-locations">HTTPRoute Locations<a class="headerlink" href="#httproute-locations" title="Permanent link">&para;</a></h2>
 <p>Routes sit with the component they expose, as a manifest where the component
-is plain YAML and as chart values where the chart renders its own:</p>
+is plain YAML and as chart values where the chart renders its own. The
+hostnames and their owning namespaces are the <code>owners</code> map of
+<a href="https://github.com/JanWelker/homelab/blob/main/payload/platform/security/admission-policies.yaml"><code>route-hostnames-reserved</code></a>;
+see <a href="gateway-api/#route-hostnames">Route hostnames</a>.</p>
 <table>
 <thead>
 <tr>
 <th>Service</th>
-<th>URL</th>
 <th>Route</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>ArgoCD</td>
-<td><code>argo.infra.k8s.wlkr.ch</code></td>
 <td><code>server.httproute</code> in <code>payload/argocd/values.yaml</code></td>
 </tr>
 <tr>
 <td>ArgoCD CLI (gRPC)</td>
-<td><code>argo-grpc.infra.k8s.wlkr.ch</code></td>
 <td><code>server.grpcroute</code> in <code>payload/argocd/values.yaml</code></td>
 </tr>
 <tr>
 <td>Authentik</td>
-<td><code>auth.k8s.wlkr.ch</code></td>
 <td><code>payload/platform/authentik/httproute.yaml</code></td>
 </tr>
 <tr>
-<td>Prometheus</td>
-<td><code>prometheus.infra.k8s.wlkr.ch</code></td>
-<td><code>payload/platform/monitoring/httproute.yaml</code></td>
-</tr>
-<tr>
-<td>Alertmanager</td>
-<td><code>alertmanager.infra.k8s.wlkr.ch</code></td>
+<td>Prometheus, Alertmanager</td>
 <td><code>payload/platform/monitoring/httproute.yaml</code></td>
 </tr>
 <tr>
 <td>Grafana</td>
-<td><code>monitoring.infra.k8s.wlkr.ch</code></td>
 <td><code>grafana.route.main</code> in <code>payload/platform/monitoring/application.yaml</code></td>
 </tr>
 <tr>
 <td>Hubble</td>
-<td><code>hubble.infra.k8s.wlkr.ch</code></td>
 <td><code>payload/platform/cilium/httproute.yaml</code></td>
 </tr>
 <tr>
 <td>OpenBao UI</td>
-<td><code>vault.infra.k8s.wlkr.ch</code></td>
 <td><code>server.gateway.httpRoute</code> in <code>payload/platform/openbao/application.yaml</code></td>
 </tr>
 <tr>
-<td>Rook dashboard</td>
-<td><code>rook.infra.k8s.wlkr.ch</code></td>
-<td><code>payload/platform/rook-ceph/httproute.yaml</code></td>
-</tr>
-<tr>
-<td>Ceph object store</td>
-<td><code>s3.infra.k8s.wlkr.ch</code></td>
+<td>Rook dashboard, Ceph object store</td>
 <td><code>payload/platform/rook-ceph/httproute.yaml</code></td>
 </tr>
 </tbody>
@@ -3076,7 +3104,8 @@ them back only if its evictor is allowed to touch them.</p>
 converges by retry and health, as <a href="../architecture/gitops/#bootstrap-convergence">GitOps
 Strategy</a> explains. This is
 the order a fresh cluster settles in, and what each layer is waiting for
-while it is not yet Healthy.</p>
+while it is not yet Healthy. <code>argocd</code> is installed by <code>make bootstrap</code>, so no
+layer waits for it to appear.</p>
 <table>
 <thead>
 <tr>
@@ -3093,8 +3122,8 @@ while it is not yet Healthy.</p>
 </tr>
 <tr>
 <td>Network</td>
-<td><code>cilium</code>, <code>kube-vip</code></td>
-<td>the Gateway API CRDs, see <a href="cilium/#pitfalls">Cilium</a></td>
+<td><code>cilium</code>, <code>coredns</code>, <code>kube-vip</code></td>
+<td>for <code>cilium</code>, the Gateway API CRDs, see <a href="cilium/#pitfalls">Cilium</a>; <code>coredns</code> adopts kubeadm's Deployment and needs nothing, see <a href="coredns/">CoreDNS</a></td>
 </tr>
 <tr>
 <td>Controllers</td>

@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -2017,6 +2019,8 @@
       
         
       
+        
+      
     
     
     
@@ -2461,6 +2465,33 @@
     
   
   Host Firewall Rollout 2026-11-18
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operations/rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
 
     
   </span>
@@ -3241,14 +3272,10 @@ which secret is recorded nowhere; with only one, a full PVC would make OpenBao
 refuse every request, because a request no enabled device can log is refused.
 Values are HMACed in both; paths and identities are not. The config is read at
 start-up and the StatefulSet updates <code>OnDelete</code>, so a change lands at each pod's next restart — see <a href="#rolling-out-a-new-revision">Rolling out a new revision</a>.</p>
-<p><code>OpenBaoSecretReadOutsideEso</code> in <a href="../logging/#alerting"><code>loki-rules.yaml</code></a>
-fires on a <code>kv/data/</code> read by anything but the External Secrets Operator's
-roles: the operator, a root token, or a token that should not exist. A
-standby audits a request before it resolves the token, so its
-<code>please forward to the active node</code> rejections carry no identity; the rule
-drops them, and every <code>ClusterSecretStore</code> targets <code>openbao-active</code>.</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>{namespace="openbao", container="openbao"} |= `"type":"response"` |= `kv/data/` | json | __error__=""
-</span></code></pre></div>
+<p><code>OpenBaoSecretReadOutsideEso</code> alerts on a <code>kv/data/</code> read by anything but
+the External Secrets Operator (<a href="../logging/#alerting">logging</a>). A standby's
+forwarded rejections carry no identity, so every <code>ClusterSecretStore</code> targets
+<code>openbao-active</code>.</p>
 <h3 id="seal-key">Seal key<a class="headerlink" href="#seal-key" title="Permanent link">&para;</a></h3>
 <p>One key opens the storage and every <a href="#backups">snapshot</a>. The recovery
 shares, counted in <code>scripts/bao-init.sh</code>, only authorise a
@@ -3280,9 +3307,11 @@ shares, counted in <code>scripts/bao-init.sh</code>, only authorise a
 </tbody>
 </table>
 <h3 id="kv-layout">KV layout<a class="headerlink" href="#kv-layout" title="Permanent link">&para;</a></h3>
-<p>One KV v2 engine at <code>kv/</code>; every leaf is <code>&lt;workload&gt;/&lt;purpose&gt;</code>, where a
-workload's prefix is its namespace, the only one
-<a href="#kubernetes-auth">its store</a> reaches. ExternalSecrets omit ESO's <code>data/</code> prefix. A path is written by exactly one of two things: a <code>PushSecret</code>
+<p>One KV v2 engine at <code>kv/</code>. A workload's leaves are <code>&lt;workload&gt;/&lt;purpose&gt;</code>,
+where the prefix is its namespace, the only one <a href="#kubernetes-auth">its store</a>
+reaches. Platform paths (<code>cilium/bgp</code>, <code>backup/nas-*</code>, <code>velero/repository</code>)
+are named for what they hold and read by one platform namespace through the
+<code>openbao</code> store. ExternalSecrets omit ESO's <code>data/</code> prefix. A path is written by exactly one of two things: a <code>PushSecret</code>
 beside the <code>ExternalSecret</code> that reads it, when every value is random — see
 <a href="#generated-secrets">Generated secrets</a> — or <code>make bao-secrets</code>, when a value belongs to an account
 outside the cluster. A path never mixes the two, because
@@ -3329,7 +3358,7 @@ a <code>bao kv put</code> replaces the whole path.</p>
 <tr>
 <td><code>kneadtime/config</code></td>
 <td><code>vapid-private-key</code></td>
-<td>The Knead Time reminder service — a P-256 key in PEM that signs every push; rotating it retires every subscription taken with the old one</td>
+<td>The Knead Time reminder service: a P-256 PEM key signing every push; rotating it retires every subscription</td>
 </tr>
 <tr>
 <td><code>claude-homelab/argocd</code></td>
@@ -3339,7 +3368,7 @@ a <code>bao kv put</code> replaces the whole path.</p>
 <tr>
 <td><code>shot-bridge/accounts</code></td>
 <td><code>lm-username</code>, <code>lm-password</code>, <code>apns-key-id</code>, <code>apns-key-p8</code></td>
-<td>The Shot Timer bridge's La Marzocco login and APNs key — <a href="https://homelab-apps.wlkr.ch/shot-bridge/#secrets">Shot Timer bridge</a>; the APNs keys are empty until the key is created</td>
+<td><a href="https://homelab-apps.wlkr.ch/shot-bridge/#secrets">Shot Timer bridge</a></td>
 </tr>
 <tr>
 <td><code>arc-runners/github-app</code></td>
@@ -3349,7 +3378,7 @@ a <code>bao kv put</code> replaces the whole path.</p>
 <tr>
 <td><code>claude-&lt;session&gt;/github</code></td>
 <td><code>token</code></td>
-<td>One agent session's GitHub PAT, for any session name: <code>make claude-session-pat SESSION=&lt;session&gt;</code> stores it, adding <code>DELETE=1</code> removes the path. Not part of <code>make bao-secrets</code>; write it before the session's first sync. Empty until typed in</td>
+<td>One agent session's GitHub PAT: <code>make claude-session-pat SESSION=&lt;session&gt;</code> stores it, adding <code>DELETE=1</code> removes the path. Not part of <code>make bao-secrets</code>; write it before the session's first sync</td>
 </tr>
 <tr>
 <td><code>backup/nas-etcd</code>, <code>backup/nas-openbao</code>, <code>backup/nas-velero</code></td>
@@ -3421,7 +3450,7 @@ repository.</p>
 external-secrets</code>), which keeps it away from everything <code>make bao-secrets</code>
 wrote. Reading a generated value, such as the <code>akadmin</code> password, after
 <a href="#authenticating-locally">Authenticating locally</a>:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>bao<span class="w"> </span>kv<span class="w"> </span>get<span class="w"> </span>-mount<span class="o">=</span>kv<span class="w"> </span>-field<span class="o">=</span>bootstrap-password<span class="w"> </span>authentik/config
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>bao<span class="w"> </span>kv<span class="w"> </span>get<span class="w"> </span>-mount<span class="o">=</span>kv<span class="w"> </span>-field<span class="o">=</span>bootstrap-password<span class="w"> </span>authentik/config
 </span></code></pre></div>
 <h3 id="operator-credential">Operator credential<a class="headerlink" href="#operator-credential" title="Permanent link">&para;</a></h3>
 <p>No root token outlives the command that needs it. <code>make bao-init</code> ends by
@@ -3537,7 +3566,7 @@ Check the publishing <code>PushSecret</code> and Authentik's <code>ExternalSecre
 <p>Create the seal key, initialise and configure the engine and ESO's auth.
    Safe to re-run: each configuration step is skipped if already in place, and
    an initialised cluster is left alone.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>make<span class="w"> </span>bao-init
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>make<span class="w"> </span>bao-init
 </span></code></pre></div>
 <div class="admonition danger">
 <p class="admonition-title">Move the seal key before you do anything else</p>
@@ -3548,25 +3577,25 @@ Check the publishing <code>PushSecret</code> and Authentik's <code>ExternalSecre
 <p>Write the values that belong to outside accounts — the prompts follow
    <a href="../../quickstart/">Quickstart step 11</a>. The generated paths need nothing:
    their <code>PushSecret</code>s write them once the store validates.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>make<span class="w"> </span>bao-secrets
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>make<span class="w"> </span>bao-secrets
 </span></code></pre></div>
 </li>
 <li>
 <p>Confirm the stores validate:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>kubectl<span class="w"> </span>get<span class="w"> </span>clustersecretstore
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>kubectl<span class="w"> </span>get<span class="w"> </span>clustersecretstore
 </span></code></pre></div>
 </li>
 </ol>
 <h3 id="authenticating-locally">Authenticating locally<a class="headerlink" href="#authenticating-locally" title="Permanent link">&para;</a></h3>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span>port-forward<span class="w"> </span>svc/openbao-active<span class="w"> </span><span class="m">8200</span>:8200<span class="w"> </span><span class="p">&amp;</span><span class="w">   </span><span class="c1"># a standby rejects requests</span>
-</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">BAO_ADDR</span><span class="o">=</span>http://127.0.0.1:8200
-</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>bao<span class="w"> </span>login<span class="w"> </span>-method<span class="o">=</span>userpass<span class="w"> </span><span class="nv">username</span><span class="o">=</span>operator<span class="w">   </span><span class="c1"># password from openbao-operator.json</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span>port-forward<span class="w"> </span>svc/openbao-active<span class="w"> </span><span class="m">8200</span>:8200<span class="w"> </span><span class="p">&amp;</span><span class="w">   </span><span class="c1"># a standby rejects requests</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">BAO_ADDR</span><span class="o">=</span>http://127.0.0.1:8200
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>bao<span class="w"> </span>login<span class="w"> </span>-method<span class="o">=</span>userpass<span class="w"> </span><span class="nv">username</span><span class="o">=</span>operator<span class="w">   </span><span class="c1"># password from openbao-operator.json</span>
 </span></code></pre></div>
 <h3 id="storing-and-reading-a-secret">Storing and reading a secret<a class="headerlink" href="#storing-and-reading-a-secret" title="Permanent link">&para;</a></h3>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>bao<span class="w"> </span>kv<span class="w"> </span>put<span class="w"> </span>kv/cert-manager/route53<span class="w"> </span>access-key-id<span class="o">=</span><span class="s1">'AKIA...'</span><span class="w"> </span>secret-access-key<span class="o">=</span><span class="s1">'...'</span>
-</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="nb">printf</span><span class="w"> </span><span class="s1">'%s'</span><span class="w"> </span><span class="s1">'{"access-key-id":"AKIA...","secret-access-key":"..."}'</span><span class="w"> </span><span class="se">\</span>
-</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="w">  </span><span class="p">|</span><span class="w"> </span>bao<span class="w"> </span>kv<span class="w"> </span>put<span class="w"> </span>-mount<span class="o">=</span>kv<span class="w"> </span>cert-manager/route53<span class="w"> </span>-<span class="w">     </span><span class="c1"># what make bao-secrets does: JSON on stdin</span>
-</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>bao<span class="w"> </span>kv<span class="w"> </span>get<span class="w"> </span>kv/cert-manager/route53
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>bao<span class="w"> </span>kv<span class="w"> </span>put<span class="w"> </span>kv/cert-manager/route53<span class="w"> </span>access-key-id<span class="o">=</span><span class="s1">'AKIA...'</span><span class="w"> </span>secret-access-key<span class="o">=</span><span class="s1">'...'</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="nb">printf</span><span class="w"> </span><span class="s1">'%s'</span><span class="w"> </span><span class="s1">'{"access-key-id":"AKIA...","secret-access-key":"..."}'</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="w">  </span><span class="p">|</span><span class="w"> </span>bao<span class="w"> </span>kv<span class="w"> </span>put<span class="w"> </span>-mount<span class="o">=</span>kv<span class="w"> </span>cert-manager/route53<span class="w"> </span>-<span class="w">     </span><span class="c1"># what make bao-secrets does: JSON on stdin</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>bao<span class="w"> </span>kv<span class="w"> </span>get<span class="w"> </span>kv/cert-manager/route53
 </span></code></pre></div>
 <h3 id="rotating-a-credential">Rotating a credential<a class="headerlink" href="#rotating-a-credential" title="Permanent link">&para;</a></h3>
 <p>A typed value is rotated with <code>make bao-secrets</code>, which asks per existing path
@@ -3578,13 +3607,13 @@ whether to overwrite it; a generated one by deleting its path, after which the
    are left alone. <code>FORCE=1 make bao-secrets</code> overwrites every ordinary path
    without asking; <code>kneadtime/config</code> still wants a typed <code>OVERWRITE</code>, and
    without a terminal every existing path is left alone.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>make<span class="w"> </span>bao-secrets
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>make<span class="w"> </span>bao-secrets
 </span></code></pre></div>
 <p>For a generated path, delete it, <a href="#authenticating-locally">authenticated locally</a>.
 Every key in it changes, with the consequences the reading component's
 page lists — for <code>authentik/config</code> that is every session, token and
 platform OIDC client at once:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>bao<span class="w"> </span>kv<span class="w"> </span>metadata<span class="w"> </span>delete<span class="w"> </span>-mount<span class="o">=</span>kv<span class="w"> </span>&lt;path&gt;
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>bao<span class="w"> </span>kv<span class="w"> </span>metadata<span class="w"> </span>delete<span class="w"> </span>-mount<span class="o">=</span>kv<span class="w"> </span>&lt;path&gt;
 </span></code></pre></div>
 </li>
 <li>
@@ -3598,16 +3627,16 @@ platform OIDC client at once:</p>
 </li>
 </ol>
 <h2 id="health-check">Health check<a class="headerlink" href="#health-check" title="Permanent link">&para;</a></h2>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="k">for</span><span class="w"> </span>pod<span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="k">$(</span>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span>get<span class="w"> </span>pods<span class="w"> </span>-l<span class="w"> </span>app.kubernetes.io/name<span class="o">=</span>openbao<span class="w"> </span>-o<span class="w"> </span>name<span class="k">)</span><span class="p">;</span><span class="w"> </span><span class="k">do</span>
-</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">  </span>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span><span class="s2">"</span><span class="nv">$pod</span><span class="s2">"</span><span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>status
-</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="k">done</span>
-</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>kubectl<span class="w"> </span>get<span class="w"> </span>clustersecretstore
-</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>kubectl<span class="w"> </span>get<span class="w"> </span>externalsecret<span class="w"> </span>-A
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="k">for</span><span class="w"> </span>pod<span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="k">$(</span>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span>get<span class="w"> </span>pods<span class="w"> </span>-l<span class="w"> </span>app.kubernetes.io/name<span class="o">=</span>openbao<span class="w"> </span>-o<span class="w"> </span>name<span class="k">)</span><span class="p">;</span><span class="w"> </span><span class="k">do</span>
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="w">  </span>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span><span class="s2">"</span><span class="nv">$pod</span><span class="s2">"</span><span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>status
+</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="k">done</span>
+</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>kubectl<span class="w"> </span>get<span class="w"> </span>clustersecretstore
+</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>kubectl<span class="w"> </span>get<span class="w"> </span>externalsecret<span class="w"> </span>-A
 </span></code></pre></div>
 <p><code>bao status</code> should show <code>Initialized: true</code>, <code>Sealed: false</code>, and
 <code>HA Mode: active</code> on one pod with <code>standby</code> on the others; it exits <code>0</code>
-unsealed, <code>2</code> sealed and <code>1</code> unreachable. Every <code>ClusterSecretStore</code> should
-report <code>Ready=True</code>.</p>
+unsealed, <code>2</code> sealed and <code>1</code> unreachable. For the stores, see the
+<a href="../external-secrets/#health-check">External Secrets health check</a>.</p>
 <p><code>prometheusrule.yaml</code> mails <code>OpenBaoSealed</code> per pod sealed past the
 rule's <code>for</code>, read from the <code>openbao-sealed</code> pod label, as a sealed pod
 reports Ready, and <code>OpenBaoNoActiveNode</code> when no unsealed active pod is
@@ -3615,7 +3644,7 @@ scraped. Both <a href="../kured/#configuration">hold Kured</a>.</p>
 <h2 id="pitfalls">Pitfalls<a class="headerlink" href="#pitfalls" title="Permanent link">&para;</a></h2>
 <div class="admonition warning">
 <p class="admonition-title">Ready does not mean unsealed</p>
-<p>The readiness and liveness probes answer healthy while sealed (<code>sealedcode=204</code>), so the StatefulSet still creates the next pod; only <code>bao status</code> and <code>OpenBaoSealed</code> tell you OpenBao is usable. While sealed no <code>ExternalSecret</code> resolves, so cert-manager loses its Route53 credentials and nothing breaks until a certificate expires up to sixty days later.</p>
+<p>The readiness and liveness probes answer healthy while sealed (<code>sealedcode=204</code>), so the StatefulSet still creates the next pod; only <code>bao status</code> and <code>OpenBaoSealed</code> tell you OpenBao is usable. While sealed no <code>ExternalSecret</code> resolves, so cert-manager loses its Route53 credentials and nothing breaks until a certificate expires.</p>
 </div>
 <div class="admonition warning">
 <p class="admonition-title">A <code>PushSecret</code> cannot add a key to a path <code>make bao-secrets</code> wrote</p>
@@ -3654,8 +3683,8 @@ scraped. Both <a href="../kured/#configuration">hold Kured</a>.</p>
 </tr>
 </tbody>
 </table>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>openbao-1<span class="w"> </span>--<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="w">  </span>bao<span class="w"> </span>operator<span class="w"> </span>raft<span class="w"> </span>join<span class="w"> </span>http://openbao-0.openbao-internal:8200
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>openbao-1<span class="w"> </span>--<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">  </span>bao<span class="w"> </span>operator<span class="w"> </span>raft<span class="w"> </span>join<span class="w"> </span>http://openbao-0.openbao-internal:8200
 </span></code></pre></div>
 <h3 id="rolling-out-a-new-revision">Rolling out a new revision<a class="headerlink" href="#rolling-out-a-new-revision" title="Permanent link">&para;</a></h3>
 <p><code>OnDelete</code> leaves a chart or config change's new <code>updateRevision</code> unapplied,
@@ -3667,14 +3696,14 @@ Standbys first, the active replica last, so leadership moves once:</p>
    first; downgrading does not undo a data-store change.</p>
 </li>
 <li>
-<p>Find the active replica and confirm all three are unsealed.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="k">for</span><span class="w"> </span>p<span class="w"> </span><span class="k">in</span><span class="w"> </span>openbao-0<span class="w"> </span>openbao-1<span class="w"> </span>openbao-2<span class="p">;</span><span class="w"> </span><span class="k">do</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"</span><span class="nv">$p</span><span class="s2">: </span><span class="k">$(</span>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span><span class="nv">$p</span><span class="w"> </span>-c<span class="w"> </span>openbao<span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>status<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-E<span class="w"> </span><span class="s1">'^(Sealed|HA Mode)'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>tr<span class="w"> </span>-s<span class="w"> </span><span class="s1">' '</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>paste<span class="w"> </span>-sd<span class="w"> </span><span class="s1">' '</span><span class="w"> </span>-<span class="k">)</span><span class="s2">"</span><span class="p">;</span><span class="w"> </span><span class="k">done</span>
+<p>Find the active replica and confirm every replica is unsealed.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="k">for</span><span class="w"> </span>p<span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="k">$(</span>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span>get<span class="w"> </span>pods<span class="w"> </span>-l<span class="w"> </span>app.kubernetes.io/name<span class="o">=</span>openbao<span class="w"> </span>-o<span class="w"> </span>name<span class="k">)</span><span class="p">;</span><span class="w"> </span><span class="k">do</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"</span><span class="nv">$p</span><span class="s2">: </span><span class="k">$(</span>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span><span class="nv">$p</span><span class="w"> </span>-c<span class="w"> </span>openbao<span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>status<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-E<span class="w"> </span><span class="s1">'^(Sealed|HA Mode)'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>tr<span class="w"> </span>-s<span class="w"> </span><span class="s1">' '</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>paste<span class="w"> </span>-sd<span class="w"> </span><span class="s1">' '</span><span class="w"> </span>-<span class="k">)</span><span class="s2">"</span><span class="p">;</span><span class="w"> </span><span class="k">done</span>
 </span></code></pre></div>
 </li>
 <li>
 <p>Each standby in turn: delete the pod, wait for Ready, and check it
    rejoined unsealed as a standby.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span>delete<span class="w"> </span>pod<span class="w"> </span>openbao-0<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">wait</span><span class="w"> </span>--for<span class="o">=</span><span class="nv">condition</span><span class="o">=</span>Ready<span class="w"> </span>pod/openbao-0<span class="w"> </span>--timeout<span class="o">=</span>5m
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span>delete<span class="w"> </span>pod<span class="w"> </span>openbao-0<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">wait</span><span class="w"> </span>--for<span class="o">=</span><span class="nv">condition</span><span class="o">=</span>Ready<span class="w"> </span>pod/openbao-0<span class="w"> </span>--timeout<span class="o">=</span>5m
 </span></code></pre></div>
 </li>
 <li>
@@ -3682,7 +3711,7 @@ Standbys first, the active replica last, so leadership moves once:</p>
 </li>
 <li>
 <p>Confirm the rollout.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span>get<span class="w"> </span>sts<span class="w"> </span>openbao<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.status.currentRevision} {.status.updateRevision}{"\n"}'</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span>get<span class="w"> </span>sts<span class="w"> </span>openbao<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.status.currentRevision} {.status.updateRevision}{"\n"}'</span>
 </span></code></pre></div>
 </li>
 </ol>
@@ -3693,30 +3722,30 @@ login and a threshold of recovery shares; each step runs in the pod.</p>
 <ol>
 <li>
 <p>Log in as the operator; it prompts for the password from <code>openbao-operator.json</code>.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-it<span class="w"> </span>openbao-0<span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>login<span class="w"> </span>-method<span class="o">=</span>userpass<span class="w"> </span><span class="nv">username</span><span class="o">=</span>operator
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-it<span class="w"> </span>openbao-0<span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>login<span class="w"> </span>-method<span class="o">=</span>userpass<span class="w"> </span><span class="nv">username</span><span class="o">=</span>operator
 </span></code></pre></div>
 </li>
 <li>
 <p>Generate a one-time password and start the attempt with it; note both the OTP and the nonce.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>openbao-0<span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>operator<span class="w"> </span>generate-root<span class="w"> </span>-generate-otp
-</span><span id="__span-15-2"><a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>openbao-0<span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>operator<span class="w"> </span>generate-root<span class="w"> </span>-init<span class="w"> </span>-otp<span class="o">=</span>&lt;otp&gt;
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>openbao-0<span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>operator<span class="w"> </span>generate-root<span class="w"> </span>-generate-otp
+</span><span id="__span-14-2"><a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>openbao-0<span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>operator<span class="w"> </span>generate-root<span class="w"> </span>-init<span class="w"> </span>-otp<span class="o">=</span>&lt;otp&gt;
 </span></code></pre></div>
 </li>
 <li>
 <p>Enter one share per run until the threshold is met; the last prints <code>Encoded Token</code>.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-it<span class="w"> </span>openbao-0<span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>operator<span class="w"> </span>generate-root<span class="w"> </span>-nonce<span class="o">=</span>&lt;nonce&gt;
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-it<span class="w"> </span>openbao-0<span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>operator<span class="w"> </span>generate-root<span class="w"> </span>-nonce<span class="o">=</span>&lt;nonce&gt;
 </span></code></pre></div>
 </li>
 <li>
 <p>Decode it into the root token.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>openbao-0<span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>operator<span class="w"> </span>generate-root<span class="w"> </span>-decode<span class="o">=</span>&lt;encoded-token&gt;<span class="w"> </span>-otp<span class="o">=</span>&lt;otp&gt;
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>openbao-0<span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>operator<span class="w"> </span>generate-root<span class="w"> </span>-decode<span class="o">=</span>&lt;encoded-token&gt;<span class="w"> </span>-otp<span class="o">=</span>&lt;otp&gt;
 </span></code></pre></div>
 </li>
 <li>
 <p>Do the one job with it, then revoke it and clear the pod's token cache.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-i<span class="w"> </span>openbao-0<span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>login<span class="w"> </span>-<span class="w">     </span><span class="c1"># paste the root token, then Ctrl-D</span>
-</span><span id="__span-18-2"><a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>openbao-0<span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>token<span class="w"> </span>revoke<span class="w"> </span>-self
-</span><span id="__span-18-3"><a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>openbao-0<span class="w"> </span>--<span class="w"> </span>sh<span class="w"> </span>-c<span class="w"> </span><span class="s1">'rm -f "$HOME/.bao-token"'</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-i<span class="w"> </span>openbao-0<span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>login<span class="w"> </span>-<span class="w">     </span><span class="c1"># paste the root token, then Ctrl-D</span>
+</span><span id="__span-17-2"><a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>openbao-0<span class="w"> </span>--<span class="w"> </span>bao<span class="w"> </span>token<span class="w"> </span>revoke<span class="w"> </span>-self
+</span><span id="__span-17-3"><a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>openbao<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>openbao-0<span class="w"> </span>--<span class="w"> </span>sh<span class="w"> </span>-c<span class="w"> </span><span class="s1">'rm -f "$HOME/.bao-token"'</span>
 </span></code></pre></div>
 </li>
 </ol>

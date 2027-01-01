@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -1729,6 +1731,8 @@
       
         
       
+        
+      
     
     
     
@@ -2257,6 +2261,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -2622,6 +2653,8 @@
       
         
       
+        
+      
     
     
     
@@ -2705,7 +2738,7 @@
 </tr>
 <tr>
 <td><code>kubectl</code>: certificate expired</td>
-<td><a href="../upgrades/#control-plane-certificates">Control-plane certificates</a></td>
+<td><a href="../upgrades/#already-expired">Already expired</a></td>
 </tr>
 <tr>
 <td>A node down or not rejoining</td>
@@ -2737,7 +2770,7 @@
 </tr>
 <tr>
 <td>A hostname stopped resolving to the cluster</td>
-<td>Gateway lost its LoadBalancer IP; check the Cilium L2 pool</td>
+<td><code>kubectl -n kube-system get gateway</code> shows no address: <a href="../../platform/cilium/#health-check">Cilium</a></td>
 </tr>
 <tr>
 <td>A node will not install, or hangs at a blinking cursor</td>

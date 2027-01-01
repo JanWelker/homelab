@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -1879,6 +1881,8 @@
       
         
       
+        
+      
     
     
     
@@ -2323,6 +2327,33 @@
     
   
   Host Firewall Rollout 2026-11-18
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operations/rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
 
     
   </span>
@@ -2867,7 +2898,7 @@ to what; <a href="../../architecture/decisions/#cilium-as-cni-replacing-kube-pro
 </tr>
 <tr>
 <td>Depends on</td>
-<td>The Gateway API and Prometheus operator CRDs it renders against, and a <code>k8sServiceHost</code> that answers</td>
+<td>The Gateway API CRDs it renders against, and a <code>k8sServiceHost</code> that answers</td>
 </tr>
 <tr>
 <td>If it is down</td>
@@ -2966,7 +2997,7 @@ to what; <a href="../../architecture/decisions/#cilium-as-cni-replacing-kube-pro
 </tr>
 <tr>
 <td><code>cilium-agent</code> memory limit</td>
-<td>It is the one process whose death takes pod networking with it; sized by the <a href="../">platform rule</a></td>
+<td>It is the one process whose death takes pod networking with it; sized by the <a href="../#resource-sizing">platform rule</a></td>
 </tr>
 <tr>
 <td><code>trustCRDsExist: true</code></td>
@@ -3027,10 +3058,10 @@ Relay through a port-forward on its default port:</p>
 <li>Find fresh events in Relay (<code>hubble observe --since 2m --protocol http -o jsonpb</code>),
    the <a href="../logging/#sources">node export and Loki</a>. Each must show <code>GET</code> and the
    path in <code>flow.l7.http</code>, with neither query nor marker. Missing samples fail.</li>
-<li>Record counts, cutover, historical read access and expiry for rotated files,
-   <a href="../logging/#storage">Loki</a> and downstream copies in <a href="https://github.com/JanWelker/homelab/issues/2069">#2069</a>.
-   Source redaction does not change older records.</li>
 </ol>
+<p>Source redaction does not change older records. The counts recorded at the
+cutover are in
+<a href="../../operations/rollout-checkpoints-2027-01-01/#hubble-query-redaction">Hubble query redaction</a>.</p>
 <h2 id="pitfalls">Pitfalls<a class="headerlink" href="#pitfalls" title="Permanent link">&para;</a></h2>
 <div class="admonition danger">
 <p class="admonition-title"><code>k8sServiceHost</code> pointed at an address that does not answer takes the cluster down</p>

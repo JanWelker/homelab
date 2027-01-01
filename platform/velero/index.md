@@ -28,7 +28,7 @@ In `application.yaml`'s `valuesObject` unless a file is named:
 | `VolumeSnapshotClass` in `payload/platform/backup/volumesnapshotclass.yaml` | Check `velero.io/csi-volumesnapshot-class` for skipped volumes. `deletionPolicy: Delete` discards temporary snapshots after transfer |
 | `snapshot-controller` Application | Installs [external-snapshotter](<https://github.com/kubernetes-csi/external-snapshotter>) and its CRDs. Patches harden it, match the image to the tag and restart a leader unable to renew its lease. [Renovate](<https://homelab.wlkr.ch/development/maintenance/index.md#automerge-policy>) moves both pins together; `pdb.yaml` protects drains |
 | `rbac.clusterAdministrator` at the chart default | A restore re-creates any kind, RBAC included, and the API server refuses bindings granting rights the caller lacks |
-| `schedules.daily` | [Scope](<https://homelab.wlkr.ch/operations/backups/index.md#velero>). Match `ttl` to [CloudNativePG](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#backups>)'s retention |
+| `schedules.daily` | [Scope](<https://homelab.wlkr.ch/operations/backups/index.md#velero>). `ttl` sets the recovery window; [CloudNativePG](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#backups>)'s retention follows it |
 | `schedules.sessions` | `claude-*`, which `daily` excludes, without Secrets: their `ExternalSecret`s and `Certificate` recreate them. Velero cannot exclude a kind per namespace |
 | Node agent `containerSecurityContext` | Root and capabilities stay: kopia reads every pod volume. Escalation is off, seccomp on |
 | `configMaps.node-agent-config`, `--node-agent-configmap` | Data mover pods ignore `nodeAgent.priorityClassName`; this puts them in the backup [tier](<https://homelab.wlkr.ch/platform/index.md#priority-classes>) |
@@ -134,14 +134,12 @@ Last resort after permanent password loss: discards **all Ceph Velero backups**.
    kubectl -n backup get backuprepositories.velero.io
    kubectl -n backup delete backuprepositories.velero.io <namespace>-default-kopia
    ```
-3. Empty the Ceph prefix with its own keys through the infra Gateway.
+3. Empty the Ceph prefix with its own keys through the infra Gateway: run the [Ceph S3 access](<https://homelab.wlkr.ch/operations/backups/index.md#ceph-s3-access>) block, then replace its two key exports with the writer's.
 
    ```bash
    export AWS_ACCESS_KEY_ID=$(kubectl -n backup get secret rook-ceph-object-user-object-store-backup.velero -o jsonpath='{.data.AccessKey}' | base64 -d)
    export AWS_SECRET_ACCESS_KEY=$(kubectl -n backup get secret rook-ceph-object-user-object-store-backup.velero -o jsonpath='{.data.SecretKey}' | base64 -d)
-   export AWS_CONFIG_FILE=$(mktemp)    # path-style addressing, without touching ~/.aws
-   printf '[default]\ns3 =\n    addressing_style = path\n' > "$AWS_CONFIG_FILE"
-   aws --endpoint-url https://s3.infra.k8s.wlkr.ch --region eu-central-1 s3 rm s3://offsite/backup.velero --recursive
+   ceph_s3 s3 rm s3://offsite/backup.velero --recursive
    ```
 4. Restart Velero and the node agents to drop cached repository connections.
 
@@ -169,6 +167,6 @@ A removed namespace leaves Kopia data in each location. Wait for dependent backu
 2. List, then remove, its Kopia data with [step 3's exports](<#re-initialising-the-repositories>).
 
    ```bash
-   aws --endpoint-url https://s3.infra.k8s.wlkr.ch --region eu-central-1 s3 ls s3://offsite/backup.velero/kopia/<namespace>/ --recursive
-   aws --endpoint-url https://s3.infra.k8s.wlkr.ch --region eu-central-1 s3 rm s3://offsite/backup.velero/kopia/<namespace>/ --recursive
+   ceph_s3 s3 ls s3://offsite/backup.velero/kopia/<namespace>/ --recursive
+   ceph_s3 s3 rm s3://offsite/backup.velero/kopia/<namespace>/ --recursive
    ```

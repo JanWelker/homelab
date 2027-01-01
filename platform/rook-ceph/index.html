@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -2034,6 +2036,8 @@
       
         
       
+        
+      
     
     
     
@@ -2478,6 +2482,33 @@
     
   
   Host Firewall Rollout 2026-11-18
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operations/rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
 
     
   </span>
@@ -3426,7 +3457,8 @@ Keep both ciphers allowed and monitor key fetches enabled for restarting OSDs.</
    Rotate daemons separately; an explicit daemon type enables emergency
    ciphers. Reverting a generation cannot restore keys.</li>
 <li>
-<p>At each <a href="https://github.com/JanWelker/homelab/issues/2217">maintenance checkpoint</a>,
+<p>At each checkpoint of a rotation (records:
+   <a href="../../operations/rollout-checkpoints-2027-01-01/#cephx-checkpoints">cephx checkpoints</a>),
    save fresh JSON from <code>kubectl -n rook-ceph get cephcluster rook-ceph -o json</code>,
    <code>ceph status -f json</code> and <code>ceph mon dump -f json</code> in that order:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>jq<span class="w"> </span>-es<span class="w"> </span>--arg<span class="w"> </span>stage<span class="w"> </span>before<span class="w"> </span>-f<span class="w"> </span>scripts/cephx-check.jq<span class="w"> </span>cluster.json<span class="w"> </span>status.json<span class="w"> </span>mon.json
@@ -3465,32 +3497,22 @@ with two replicas sharing one RWO PVC schedules one pod and leaves the other in
 <p>See <a href="https://github.com/JanWelker/homelab/blob/main/payload/platform/authentik/backup.yaml">Authentik's claim</a>.
 The <a href="../argocd/#projects">apps project</a> cannot submit claims yet.
 Recreating a claim changes its <a href="https://github.com/rook/rook/blob/bc13753df71b0667c2a2afa511e2d07c0ead3b69/pkg/operator/ceph/object/bucket/rgw-handlers.go#L118-L125">generated RGW user</a>.</p>
-<ol>
-<li>Check <code>radosgw-admin bucket list</code> with the gateway's <code>--rgw-realm</code>, <code>--rgw-zonegroup</code>
-   and <code>--rgw-zone</code>. Require <code>loki</code>, <code>offsite</code> and no <code>&lt;namespace&gt;-db</code>. Reserve
-   <code>obc-&lt;namespace&gt;-db-archive</code> (<code>ObjectBucket</code>) and <code>db-archive</code> (claim, ConfigMap
-   and Secret). Rook replaces both generated objects.</li>
-<li>
-<p>Use a trusted deployment host: <code>kubectl</code> receives the Secret. Check ownership,
-   <a href="../security-policies/#admission-policies">exclusion</a> and the empty bucket before switching Barman:</p>
+<p>Before Barman switches to a new database claim, check its ownership,
+<a href="../security-policies/#admission-policies">exclusion</a> and the empty bucket from
+a trusted deployment host, since <code>kubectl</code> receives the Secret:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>uv<span class="w"> </span>run<span class="w"> </span>scripts/check-db-archive.py<span class="w"> </span>&lt;namespace&gt;<span class="w"> </span>--context<span class="w"> </span>&lt;context&gt;<span class="w"> </span>--probe
 </span></code></pre></div>
-</li>
-<li>
-<p>Require the expected signer, denied cross-bucket listing, multipart readback and cleanup.
-   Keep <a href="#backup-writers">existing writers</a> through archive expiry.</p>
-</li>
-</ol>
+<p>Keep <a href="#backup-writers">existing writers</a> through archive expiry. The cutover
+checklist for <code>db-archive</code> is in
+<a href="../../operations/rollout-checkpoints-2027-01-01/#database-archive-cutover">Database archive cutover</a>.</p>
 <h3 id="quotas">Quotas<a class="headerlink" href="#quotas" title="Permanent link">&para;</a></h3>
 <p>RGW checks the bucket owner's <code>spec.quotas.maxSize</code>, so writer quotas cannot
 isolate <code>offsite</code> prefixes. A claim's <code>additionalConfig.maxSize</code> limits its
 generated user; Rook skips it with <code>bucketOwner</code>. A bucket cap needs
-<code>bucketMaxSize</code> enabled in the operator allowlist and tested in RGW.</p>
-<p>Record per-prefix peaks through retention, WAL bursts and restore overlap.
-Compare <code>radosgw-admin bucket stats --bucket offsite</code> and <code>ceph df detail</code>
-with recovery demand. Keep <a href="../security-policies/#admission-policies">admission</a>
-advisory until limits leave recovery headroom and backups, pulls and restores
-succeed.</p>
+<code>bucketMaxSize</code> enabled in the operator allowlist and tested in RGW.
+<a href="../security-policies/#admission-policies">Admission</a> stays advisory; the
+measurements that gate enforcing it are in
+<a href="../../operations/rollout-checkpoints-2027-01-01/#quota-measurements">Quota measurements</a>.</p>
 <h3 id="dashboard-login">Dashboard login<a class="headerlink" href="#dashboard-login" title="Permanent link">&para;</a></h3>
 <p>After Authentik (<code>infra-users</code>), log in as <code>admin</code>. Rook restores
 <code>rook-ceph-dashboard-password</code> on restart; create a second user for a

@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -1729,6 +1731,8 @@
       
         
       
+        
+      
     
     
     
@@ -2279,6 +2283,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -2666,6 +2697,8 @@
       
         
       
+        
+      
     
     
     
@@ -2870,7 +2903,7 @@ homelab-apps #26 and #28. The two exposed-secret findings are artifacts:
 <td>KCV-0001 and the other API server flags</td>
 <td>static pod args</td>
 <td></td>
-<td><strong>Tracked in #660.</strong> Anonymous auth cannot simply go: the kubelet's probes rely on it (#678)</td>
+<td><strong>Closed</strong> (#660). Anonymous auth could not simply go, because the kubelet's probes rely on it (#678); <code>--authentication-config</code> now limits anonymous requests to the probe and <code>cluster-info</code> paths, see <a href="../../architecture/security/#node-hardening">Node hardening</a></td>
 </tr>
 </tbody>
 </table>
@@ -2904,7 +2937,7 @@ this pass:</p>
 </tr>
 <tr>
 <td>Velero</td>
-<td><strong>Node agent and plugin init container confined</strong> (#794); the <code>velero</code> container is unchanged pending a real backup — see <a href="../../platform/velero/#configuration">Velero</a></td>
+<td><strong>Node agent and plugin init container confined</strong> (#794); the <code>velero</code> container has since been confined too: no escalation, all capabilities dropped and <code>RuntimeDefault</code> seccomp, with <code>runAsNonRoot</code> left unset as unverified (<code>containerSecurityContext</code> in <a href="https://github.com/JanWelker/homelab/blob/main/payload/platform/velero/application.yaml"><code>application.yaml</code></a>)</td>
 </tr>
 <tr>
 <td>trivy-server, nextcloud-exporter</td>

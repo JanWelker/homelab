@@ -35,5 +35,5 @@ kubectl -n kube-system get endpointslices -l kubernetes.io/service-name=kube-dns
 
 ## Pitfalls
 
-- **A CoreDNS bump may need a Corefile change.** kubeadm migrated the Corefile between releases; now the Renovate PR waits for a human, who reads the release notes for removed or renamed plugins first.
+- **A CoreDNS bump may need a Corefile change.** A human merges every CoreDNS update and reads the release notes for removed or renamed plugins first; the rule is in `renovate.json`.
 - **`kubeadm upgrade` without `addon/coredns` in `--skip-phases`** rewrites the Deployment to kubeadm's spec; Argo CD's self-heal reverts it, but the pods roll twice. `make kube-upgrade` and the [minor runbook](<https://homelab.wlkr.ch/operations/upgrades/index.md#upgrading-a-minor-version-deliberately>) pass it.

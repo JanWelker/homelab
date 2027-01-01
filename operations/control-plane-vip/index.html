@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -1729,6 +1731,8 @@
       
         
       
+        
+      
     
     
     
@@ -2318,6 +2322,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -2744,6 +2775,8 @@
       
         
       
+        
+      
     
     
     
@@ -2801,8 +2834,8 @@
 
 <h1 id="control-plane-vip">Control Plane VIP<a class="headerlink" href="#control-plane-vip" title="Permanent link">&para;</a></h1>
 <p>The API server is reached through a virtual IP held by
-<a href="https://kube-vip.io/">kube-vip</a>, not through one named node: whichever
-control-plane node wins the leader election answers on <code>control_plane_vip</code>
+<a href="https://kube-vip.io/">kube-vip</a>, not through one named node: the
+control-plane node that wins the leader election answers on <code>control_plane_vip</code>
 from <code>ansible/inventory.yaml</code>, and another takes over if it goes away. The
 address is fixed at <code>kubeadm init</code> — see
 <a href="../../architecture/limitations/">Known Limitations</a>.</p>
@@ -2821,7 +2854,7 @@ address is fixed at <code>kubeadm init</code> — see
 </tr>
 <tr>
 <td>Bootstrap static pod</td>
-<td>Written by Ignition to <code>/etc/kubernetes/manifests/kube-vip.yaml</code> on control-plane nodes, at <code>kube_vip_version</code>, because it must run before <code>kubeadm init</code> writes the endpoint into the certificates</td>
+<td>Written by Ignition to <code>/etc/kubernetes/manifests/kube-vip.yaml</code> at <code>kube_vip_version</code>, because it must run before <code>kubeadm init</code> writes the endpoint into the certificates</td>
 </tr>
 <tr>
 <td>Running kube-vip</td>
@@ -2843,23 +2876,22 @@ address is fixed at <code>kubeadm init</code> — see
 </table>
 <p>kube-vip runs in ARP mode with leader election, advertising a <code>/32</code>, with
 <code>svc_enable: "false"</code>: LoadBalancer services belong to Cilium's L2
-announcements, and two components answering ARP for the same range produces
-intermittent, host-dependent failures.</p>
+announcements, and two components answering ARP for one range fail
+intermittently, by host.</p>
 <h2 id="design">Design<a class="headerlink" href="#design" title="Permanent link">&para;</a></h2>
 <p>The static pod is only the bootstrap: once ArgoCD syncs
 <code>payload/platform/kube-vip/</code>, a DaemonSet takes over, so upgrading kube-vip is
-a merged PR rather than a file rewritten on each node. kube-vip's chart is
-not used: it has no hook for the <code>adopt</code> init container below. A DaemonSet
-can hold the VIP here because the control-plane kubelets use their own node's API server
-(<code>server:</code> in <code>/etc/kubernetes/kubelet.conf</code>) and so does kube-vip
-(<code>KUBERNETES_SERVICE_HOST</code> is the host IP, which is in the certificate SANs),
-so both start after a full power loss without the VIP or Cilium.
-<code>kube_vip_version</code> in the inventory is therefore the bootstrap version only,
-and the VIP settings in the inventory and <code>daemonset.yaml</code> must be kept in
-step. kube-vip's
-ServiceAccount may only get and update its own Lease, and the Application does
-not prune and its objects carry <code>Delete=false</code>, because removing them takes
-the API away from the workers and from every kubeconfig.</p>
+a merged PR, not a file rewritten on each node. The chart is not used: it has
+no hook for the <code>adopt</code> init container below. A DaemonSet can hold the VIP
+because the control-plane kubelets use their own node's API server (<code>server:</code>
+in <code>/etc/kubernetes/kubelet.conf</code>) and so does kube-vip
+(<code>KUBERNETES_SERVICE_HOST</code> is the host IP, in the certificate SANs), so both
+start after a full power loss without the VIP or Cilium. <code>kube_vip_version</code> is
+therefore the bootstrap version only, and the VIP settings in the inventory and
+<code>daemonset.yaml</code> must be kept in step. kube-vip's ServiceAccount may only get
+and update its own Lease, and the Application does not prune and its objects
+carry <code>Delete=false</code>, because removing them takes the API away from the
+workers and from every kubeconfig.</p>
 <h3 id="the-handover">The handover<a class="headerlink" href="#the-handover" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
@@ -2882,8 +2914,8 @@ the API away from the workers and from every kubeconfig.</p>
 <td>A hostPath mounted as a single file is a bind mount and cannot be removed</td>
 </tr>
 <tr>
-<td>120 s timeout in <code>adopt</code></td>
-<td>The kubelet rescans manifests every 20 s; giving up leaves a visible stuck <code>Init</code> rather than a second kube-vip on the port</td>
+<td>Timeout in <code>adopt</code></td>
+<td>Giving up leaves a visible stuck <code>Init</code> rather than a second kube-vip on the port</td>
 </tr>
 <tr>
 <td><code>maxUnavailable: 1</code>, no surge</td>
@@ -2899,30 +2931,45 @@ the API away from the workers and from every kubeconfig.</p>
 </tr>
 <tr>
 <td>Liveness probe on <code>/metrics</code></td>
-<td>Every kube-vip serves it, leader or not, so a hung process holding the Lease is restarted instead of keeping the VIP dead until another node's renew fails too; the long failure window keeps a slow API server from recycling a healthy pod</td>
+<td>Every kube-vip serves it, leader or not, so a hung Lease holder is restarted, not left holding a dead VIP; the long failure window keeps a slow API server from recycling a healthy pod</td>
 </tr>
 </tbody>
 </table>
 <h3 id="the-adopt-trade-off">The <code>adopt</code> trade-off<a class="headerlink" href="#the-adopt-trade-off" title="Permanent link">&para;</a></h3>
-<p><code>adopt</code> and its writable hostPath stay after the handover: they do nothing on
-an adopted node, but a reinstalled control plane gets the static manifest back
-from Ignition and needs adoption again, or two kube-vips contend for the VIP.
-The cost is a container on every pod start that can delete the static pod
-manifests, limited to the pinned image.</p>
+<p><code>adopt</code> and its writable hostPath stay: they do nothing on an adopted node,
+but a reinstalled control plane gets the static manifest back from Ignition and
+needs adoption again, or two kube-vips contend for the VIP. The cost is a
+container on every pod start that can delete the static pod manifests, limited
+to the pinned image.</p>
 <div class="admonition danger">
 <p class="admonition-title">If the DaemonSet pods do not come up</p>
-<p>The static manifests are already gone, so nothing holds the VIP, and every kubeconfig and Cilium's <code>k8sServiceHost</code> point at it. Running pods keep their networking, but no Cilium agent sees the API server until the VIP is back. Point <code>kubectl</code> at a control-plane node's <code>ansible_host</code> from <code>ansible/inventory.yaml</code> with <code>--server https://&lt;address&gt;:6443</code>, write <code>/etc/kubernetes/manifests/kube-vip.yaml</code> back onto one control-plane node from <code>ansible/templates/butane_node_config.yaml.j2</code> so that the VIP answers again, then read <code>kubectl -n kube-system logs ds/kube-vip -c kube-vip</code> and fix the DaemonSet in Git. The static pod holds the VIP only while the broken DaemonSet pod merely restarts; if that pod is deleted or recreated, <code>adopt</code> removes the file again.</p>
+<p>The static manifests are gone, so nothing holds the VIP, and every kubeconfig and Cilium's <code>k8sServiceHost</code> point at it. Running pods keep their networking, but no Cilium agent sees the API server.</p>
 </div>
+<p>To bring the VIP back:</p>
+<ol>
+<li>Point <code>kubectl</code> at a control-plane node's <code>ansible_host</code> from <code>ansible/inventory.yaml</code>, with <code>--server https://&lt;address&gt;:6443</code>.</li>
+<li>Copy the Pod under <code>inline: |</code> of the <code>/etc/kubernetes/manifests/kube-vip.yaml</code> file in <code>ansible/templates/butane_node_config.yaml.j2</code>, dedented, into <code>kube-vip.yaml</code>, and fill its three <code>{{ }}</code> values from <code>kube_vip_version</code>, <code>control_plane_vip</code> and <code>control_plane_vip_interface</code> in the inventory. <code>make config</code> only embeds it in the Ignition configs.</li>
+<li>
+<p>Write it onto one control-plane node; the VIP answers again.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>scp<span class="w"> </span>kube-vip.yaml<span class="w"> </span>core@&lt;node&gt;:/tmp/kube-vip.yaml
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>ssh<span class="w"> </span>core@&lt;node&gt;<span class="w"> </span>sudo<span class="w"> </span>install<span class="w"> </span>-m<span class="w"> </span><span class="m">0644</span><span class="w"> </span>/tmp/kube-vip.yaml<span class="w"> </span>/etc/kubernetes/manifests/kube-vip.yaml
+</span></code></pre></div>
+</li>
+<li>
+<p>Read the DaemonSet's log and fix it in Git. The file holds the VIP only while the broken pod merely restarts; a recreated pod makes <code>adopt</code> remove it again.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kube-system<span class="w"> </span>logs<span class="w"> </span>ds/kube-vip<span class="w"> </span>-c<span class="w"> </span>kube-vip
+</span></code></pre></div>
+</li>
+</ol>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p>Since Kubernetes 1.29, <code>admin.conf</code> is not usable until <code>kubeadm init</code> finishes, so the bootstrap unit points kube-vip's <code>hostPath</code> at <code>super-admin.conf</code> during init and moves it back afterwards. Inside the container the file stays at <code>/etc/kubernetes/admin.conf</code>.</p>
 </div>
 <h2 id="endpoint-name">Endpoint name<a class="headerlink" href="#endpoint-name" title="Permanent link">&para;</a></h2>
-<p>The next cluster build uses a DNS name as <code>controlPlaneEndpoint</code>, so moving the
-VIP later no longer means rewriting every node's kubeconfig; <code>certSANs</code> still
-needs regenerating for the new address. The running cluster keeps
-the bare VIP: there is no migration, because its certificates and stored
-configuration do not carry a name.</p>
+<p>A new build can use a DNS name as <code>controlPlaneEndpoint</code>, so moving the VIP
+later does not mean rewriting every node's kubeconfig; <code>certSANs</code> still needs
+regenerating. The running cluster keeps the bare VIP: there is no migration,
+because its certificates and stored configuration do not carry a name.</p>
 <table>
 <thead>
 <tr>
@@ -2959,32 +3006,31 @@ configuration do not carry a name.</p>
 <li>
 <p>Set <code>control_plane_endpoint_host</code> in <code>ansible/inventory.yaml</code> to the name,
    before the first <code>make config</code> of the build, and keep it there.</p>
-<div class="language-yaml highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nt">control_plane_endpoint_host</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">k8s-api.&lt;lan domain&gt;</span>
+<div class="language-yaml highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nt">control_plane_endpoint_host</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">k8s-api.&lt;lan domain&gt;</span>
 </span></code></pre></div>
 </li>
 <li>
-<p>Continue with the <a href="../../quickstart/">Quickstart</a>. Everything else follows
+<p>Continue with the <a href="../../quickstart/">Quickstart</a>; everything else follows
    from that variable.</p>
 </li>
 </ol>
-<p>Once the first control plane is up, check the nodes and the cluster agree.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kube-public<span class="w"> </span>get<span class="w"> </span>configmap<span class="w"> </span>cluster-info<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.data.kubeconfig}'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>server
+<p>Once the first control plane is up, check the cluster agrees.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kube-public<span class="w"> </span>get<span class="w"> </span>configmap<span class="w"> </span>cluster-info<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.data.kubeconfig}'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>server
 </span></code></pre></div>
 <h2 id="choosing-the-address">Choosing the address<a class="headerlink" href="#choosing-the-address" title="Permanent link">&para;</a></h2>
-<p>A free address on the nodes' subnet, outside any DHCP range, and distinct from
-the Cilium LoadBalancer pools. Nothing validates this: a collision leaves the
-API server unreachable, or reachable only from some machines.</p>
+<p>A free address on the nodes' subnet, outside any DHCP range and the Cilium
+LoadBalancer pools. Nothing validates this: a collision leaves the API server
+unreachable, or reachable only from some machines.</p>
 <h2 id="verifying">Verifying<a class="headerlink" href="#verifying" title="Permanent link">&para;</a></h2>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="c1"># which node currently holds the VIP</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kube-system<span class="w"> </span>get<span class="w"> </span>lease<span class="w"> </span>plndr-cp-lock<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.spec.holderIdentity}'</span><span class="p">;</span><span class="w"> </span><span class="nb">echo</span>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kube-system<span class="w"> </span>get<span class="w"> </span>pods<span class="w"> </span>-l<span class="w"> </span>app.kubernetes.io/name<span class="o">=</span>kube-vip<span class="w"> </span>-o<span class="w"> </span>wide
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="c1"># the endpoint your kubeconfig actually uses</span>
-</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>kubectl<span class="w"> </span>config<span class="w"> </span>view<span class="w"> </span>--minify<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.clusters[0].cluster.server}'</span><span class="p">;</span><span class="w"> </span><span class="nb">echo</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="c1"># which node currently holds the VIP</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kube-system<span class="w"> </span>get<span class="w"> </span>lease<span class="w"> </span>plndr-cp-lock<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.spec.holderIdentity}'</span><span class="p">;</span><span class="w"> </span><span class="nb">echo</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kube-system<span class="w"> </span>get<span class="w"> </span>pods<span class="w"> </span>-l<span class="w"> </span>app.kubernetes.io/name<span class="o">=</span>kube-vip<span class="w"> </span>-o<span class="w"> </span>wide
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="c1"># the endpoint your kubeconfig actually uses</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>kubectl<span class="w"> </span>config<span class="w"> </span>view<span class="w"> </span>--minify<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.clusters[0].cluster.server}'</span><span class="p">;</span><span class="w"> </span><span class="nb">echo</span>
 </span></code></pre></div>
-<p>Test failover once: have Kured reboot the leader per
-<a href="../nodes/#rebooting-a-node">Rebooting a node</a> and confirm <code>kubectl</code> keeps
-working after a few seconds.</p>
+<p>Test failover once: <a href="../nodes/#rebooting-a-node">reboot the leader</a> and
+confirm <code>kubectl</code> keeps working.</p>
 
 
 

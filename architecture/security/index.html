@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -1895,6 +1897,8 @@
       
         
       
+        
+      
     
     
     
@@ -2339,6 +2343,33 @@
     
   
   Host Firewall Rollout 2026-11-18
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operations/rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
 
     
   </span>
@@ -3085,115 +3116,75 @@ inventory changes and a rewrite of every Secret — see
 provider would remove the key file, at the cost of a dependency the cluster
 must reach before it can serve Secrets.</p>
 <h2 id="runtime">Runtime<a class="headerlink" href="#runtime" title="Permanent link">&para;</a></h2>
-<p><a href="../../platform/tetragon/">Tetragon</a> records every exec in every pod and
-alerts when anything but the control plane reads the cluster's key material.
-It detects; the one exception kills a container that creates an unprivileged
-user namespace — see <a href="../../platform/tetragon/#enforcement">Enforcement</a>. A
-policy that fails to load on a new kernel watches nothing until its alert fires.</p>
+<p><a href="../../platform/tetragon/">Tetragon</a> records every exec in every pod and alerts
+when anything but the control plane reads the cluster's key material. It
+detects, with one enforced exception — see
+<a href="../../platform/tetragon/#enforcement">Enforcement</a>.</p>
 <h2 id="audit-logging">Audit logging<a class="headerlink" href="#audit-logging" title="Permanent link">&para;</a></h2>
 <p>The API server records who did what, to which object, and whether it was
 allowed; the <code>audit</code> labels of Pod Security Admission need it. Policy,
 retention and queries are in <a href="../audit-logging/">Audit Logging</a>.</p>
 <h2 id="authorization">Authorization<a class="headerlink" href="#authorization" title="Permanent link">&para;</a></h2>
-<p><strong>AppProjects constrain the workloads, not the platform.</strong>
-<code>payload/platform/argocd-projects/projects.yaml</code> defines them. <code>infra</code> allows
-<code>sourceRepos: "*"</code> and every group and kind in every namespace: it is this
-repository deploying this repository, so a restriction guards against nothing
-PR review does not. <code>system</code> is confined to the <code>argocd</code> namespace.
-<code>apps</code> has the boundary to draw, because its Applications come from a second
-repository with a lighter review: it accepts only the workloads repository and
-the chart repositories the workloads use, may not write into any platform
-namespace (<code>authentik</code> included, by an admission policy), and at cluster scope may create nothing
-but namespaces, never at the <code>privileged</code> Pod Security level — see
+<p><strong>AppProjects constrain the workloads, not the platform.</strong> <code>infra</code> and
+<code>system</code> allow <code>sourceRepos: "*"</code>: <code>infra</code> is this repository deploying this
+repository, so a restriction guards against nothing PR review does not, and
+<code>system</code> is confined to the <code>argocd</code> namespace. <code>apps</code> and <code>sessions</code> take
+their Applications from a second repository with a lighter review, so they
+name their sources, and <code>apps</code> may not write into a platform namespace — see
+<a href="../../platform/argocd/#projects">ArgoCD &rarr; Projects</a> and
 <a href="../../platform/security-policies/#admission-policies">Security Policies</a>.</p>
-<p><strong>Every platform namespace is default-deny in both directions</strong>, one
-<code>CiliumNetworkPolicy</code> file per namespace plus the cluster-wide rules, and
-Cilium enforces them: <code>policyAuditMode</code> is off, so a flow no rule allows is
-dropped — see
-<a href="../../platform/security-policies/#network-policies">Security Policies</a> and
-<a href="../../platform/security-policies/#rollout">Rollout</a>.</p>
-<p><strong>Pod Security Admission enforces in every namespace but <code>kube-system</code>.</strong> Each
-carries <code>enforce</code> at the level it needs and <code>warn</code>/<code>audit</code> at a stricter one —
-see <a href="../../platform/security-policies/#pod-security-admission">Pod Security Admission</a>.</p>
-<p><strong>Image references are checked at admission.</strong> An untagged or <code>latest</code> image
-is refused, and so is a registry outside the allowlist. Signatures are not verified: few of the upstreams sign, so a
-verifier would exempt nearly everything. See
-<a href="../../platform/security-policies/#admission-policies">Security Policies</a>.</p>
+<p><strong>Every platform namespace is default-deny in both directions</strong>, and Cilium
+enforces it — see <a href="../../platform/security-policies/#network-policies">Network policies</a>.</p>
+<p><strong>Pod Security Admission enforces everywhere except <code>kube-system</code>,</strong> an
+exemption in <code>ansible/templates/admission.yaml.j2</code>; several platform namespaces
+are labelled <code>privileged</code> in <code>payload/platform/security/pod-security.yaml</code>, and
+the rest carry <code>enforce</code> at the level they need — see
+<a href="../../platform/security-policies/#pod-security-admission">Pod Security Admission</a>.</p>
+<p><strong>Image references are checked at admission,</strong> but signatures are not: few of
+the upstreams sign, so a verifier would exempt nearly everything — see
+<a href="../../platform/security-policies/#admission-policies">Admission policies</a>.</p>
 <p><strong><code>apps-gateway</code> admits routes from every namespace</strong>
 (<code>allowedRoutes.namespaces.from: All</code>), so a policy reserves the platform
 names — see <a href="../../platform/gateway-api/#route-hostnames">Route hostnames</a>.</p>
 <h2 id="exposed-interfaces">Exposed interfaces<a class="headerlink" href="#exposed-interfaces" title="Permanent link">&para;</a></h2>
 <p>Every platform UI on the infra gateway is behind
 <a href="../../platform/authentik/">Authentik</a>, and only accounts in <code>infra-users</code> get
-past it. The applications on the apps gateway, some of them public and
-without Authentik, are listed with their authentication on the
-<a href="https://homelab-apps.wlkr.ch/">applications repository's pages</a>. The last two
-rows are not behind Authentik:</p>
+past it; the groups are in
+<a href="../../platform/authentik/#groups-and-roles">Groups and roles</a>. The applications
+on the apps gateway, some of them public and without Authentik, are listed with
+their authentication on the
+<a href="https://homelab-apps.wlkr.ch/">applications repository's pages</a>. Two
+surfaces are not behind Authentik:</p>
 <table>
 <thead>
 <tr>
 <th>Service</th>
 <th>Authentication</th>
-<th>Group required</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>ArgoCD</td>
-<td>Authentik OIDC; local admin disabled. The server runs with <code>--insecure</code> because TLS terminates at the Gateway</td>
-<td><code>infra-users</code>, then <code>argocd-admins</code> or <code>argocd-viewers</code> for any access</td>
-</tr>
-<tr>
-<td>Grafana</td>
-<td>Authentik OIDC; login form disabled</td>
-<td><code>infra-users</code>; refused without <code>grafana-admins</code>, <code>grafana-editors</code> or direct <code>infra-users</code></td>
-</tr>
-<tr>
-<td>Hubble UI</td>
-<td>Authentik proxy outpost</td>
-<td><code>infra-users</code></td>
-</tr>
-<tr>
-<td>Rook dashboard</td>
-<td>Authentik proxy outpost</td>
-<td><code>infra-users</code></td>
-</tr>
-<tr>
-<td>Prometheus</td>
-<td>Authentik proxy outpost</td>
-<td><code>infra-users</code></td>
-</tr>
-<tr>
-<td>Alertmanager</td>
-<td>Authentik proxy outpost</td>
-<td><code>infra-users</code></td>
-</tr>
-<tr>
 <td>OpenBao UI</td>
-<td>Token or configured auth method — not behind Authentik</td>
-<td>—</td>
+<td>Token or configured auth method</td>
 </tr>
 <tr>
 <td>Agent SSH, <code>*.ssh.wlkr.ch</code></td>
 <td>The <code>ssh</code> TLS-passthrough listener on <code>apps-gateway</code>, which external-dns publishes on the public address. Nothing in front authenticates it: <code>sshd</code> in each agent pod admits the user <code>agent</code> with public keys only — see <a href="../../platform/gateway-api/#ssh-listener">SSH listener</a> and the workloads repository's <a href="https://github.com/JanWelker/homelab-apps/blob/main/docs/claude-agents.md">Claude agents</a> page</td>
-<td>—</td>
 </tr>
 </tbody>
 </table>
-<p>The groups and how they nest are in
-<a href="../../platform/authentik/#groups-and-roles">Groups and roles</a>.</p>
 <p>Authentik is a dependency of reaching any of them; the break-glass paths are in
 <a href="../../platform/authentik/#when-authentik-is-down">When Authentik is down</a>.
 OpenBao stays out: it holds Authentik's own database password, a loop.</p>
 <h2 id="what-would-tighten-this-up">What would tighten this up<a class="headerlink" href="#what-would-tighten-this-up" title="Permanent link">&para;</a></h2>
 <p>Roughly in order of value against effort:</p>
 <ol>
-<li>Narrow <code>sourceRepos</code> on the AppProjects to this repository and the Helm
-   repositories actually in use.</li>
+<li>Narrow <code>sourceRepos</code> on the <code>infra</code> and <code>system</code> AppProjects to this
+   repository and the Helm repositories actually in use.</li>
 <li>Add a second Alertmanager receiver on a different transport, so a failure of
    the mail path is not itself unmonitored.</li>
 <li>Move etcd encryption to a KMS provider, removing the static
-   <code>encryption_key</code> in <code>output/credentials/</code>.</li>
+   <code>encryption_keys</code> in <code>output/credentials/</code>.</li>
 <li>Store a <a href="../../operations/backups/#backup-chain">backup</a> off site. Ceph and
    TrueNAS share the same site.</li>
 </ol>

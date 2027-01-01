@@ -12,7 +12,7 @@ Bring up the bare metal Kubernetes cluster from scratch, using [Flatcar Containe
 
 ## Hardware Requirements
 
-At least four machines: three workers, because Ceph keeps three copies on three different hosts and puts no OSD on a control plane, and one control plane, or three for an etcd that survives losing one — see [Cluster layout](<https://homelab.wlkr.ch/architecture/index.md#cluster-layout>). Size their memory by the [platform's limits rule](<https://homelab.wlkr.ch/platform/index.md#components>). Each node must have:
+At least four machines: three workers, because Ceph keeps three copies on three different hosts and puts no OSD on a control plane, and one control plane, or three for an etcd that survives losing one — see [Cluster layout](<https://homelab.wlkr.ch/architecture/index.md#cluster-layout>). Size their memory by the [platform's limits rule](<https://homelab.wlkr.ch/platform/index.md#resource-sizing>). Each node must have:
 
 - A NIC that supports PXE booting, with network boot first in the firmware's [boot order](<https://homelab.wlkr.ch/architecture/boot-process/index.md#boot-order>)
 - An NVMe drive, or a different `install_disk` in `inventory.yaml`
@@ -44,7 +44,7 @@ The deployment host (the machine running Ansible and the boot server) must be on
   - Option 66 (`next-server`): IP of the machine running `make serve`
   - Option 67 (`filename`): `lpxelinux.0` for BIOS, `syslinux.efi` for UEFI
   - A reservation per `mac_address` handing out exactly that host's `ansible_host`. Nothing in the node config sets a static address; the API server's `advertiseAddress`, the etcd peer URLs kubeadm derives from it and the metrics listeners are all rendered from `ansible_host`, so a node that leases a different address joins with the wrong one or not at all.
-- **Outside accounts**: `make bao-secrets` (step 11) asks for what the cluster cannot generate: DNS provider keys for cert-manager and external-dns, an SMTP login for alert mail, the BGP session password, and the logins some workloads need. The list is at the top of `scripts/bao-secrets.sh`; what a fork drops is in [Adapting](<https://homelab.wlkr.ch/adapting/index.md>).
+- **Outside accounts**: `make bao-secrets` (step 11) asks for what the cluster cannot generate: DNS provider keys for cert-manager and external-dns, an SMTP login for alert mail, the BGP session password, the logins some workloads need, and three S3 key pairs from a NAS, one per backup bucket — see [NAS buckets](<https://homelab.wlkr.ch/operations/backups/index.md#nas-buckets>). The list is at the top of `scripts/bao-secrets.sh`; what a fork drops is in [Adapting](<https://homelab.wlkr.ch/adapting/index.md>).
 
 > [!TIP]
 >
@@ -57,7 +57,7 @@ The deployment host (the machine running Ansible and the boot server) must be on
 1. **Clone Repository**:
 
    ```bash
-   git clone https://github.com/JanWelker/homelab.git homelab
+   git clone https://github.com/<your-user>/<your-fork>.git homelab
    cd homelab
    ```
 2. **Configure Inventory**: Edit `ansible/inventory.yaml` to define your target nodes and settings.
@@ -110,13 +110,14 @@ The deployment host (the machine running Ansible and the boot server) must be on
    make serve
    ```
 
-   On a Linux deployment host, lower `net.ipv4.ip_unprivileged_port_start` first, or TFTP cannot bind — see [Boot server](<https://homelab.wlkr.ch/architecture/boot-process/index.md#boot-server>). Leave this running through step 7 and keep the window visible: it names each node and logs one line per request. Its opening lines say what each node will do when powered on: a boxed `ARMED TO INSTALL` warning names the nodes that will wipe and install, and a node under *booting from disk* will not, however often you reboot it.
+   On a Linux deployment host, lower `net.ipv4.ip_unprivileged_port_start` first, or TFTP cannot bind — see [Boot server](<https://homelab.wlkr.ch/architecture/boot-process/index.md#boot-server>). Leave this running through step 7 and keep the window visible: it names each node and logs one line per request. Its opening lines say what each node will do when powered on. On a first run nothing is armed, so every node is under *booting from disk* and will stay there, however often you reboot it, until step 7:
 
    ```console
-     ⚠  ARMED TO INSTALL: odin, thor
-   20:33:04  server                                                    booting from disk: freya, heimdall, loki, valkyrie
-   20:34:17  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  collecting its boot menu -- armed, so it will install
+   20:33:04  server                                                    nothing is armed -- every menu says local boot, make reinstall arms one
+   20:33:04  server                                                    booting from disk: freya, heimdall, loki, odin, thor, valkyrie
    ```
+
+   A boxed `ARMED TO INSTALL` warning names the nodes that will wipe and install instead; it appears when some were armed before the server started.
 7. **Arm the install, then boot the machines**:
 
    ```bash
@@ -125,7 +126,7 @@ The deployment host (the machine running Ansible and the boot server) must be on
 
    The generated PXE configs default to booting the local disk; `make reinstall` flips them to `Install`, for `LIMIT=<node>` or, after a typed confirmation, for every host. The boot server disarms a node itself once it has delivered the OS image, so the reboot at the end of the install lands on the disk — see [Switching back to local boot](<https://homelab.wlkr.ch/architecture/boot-process/index.md#switching-back-to-local-boot>).
 
-   Then power on the nodes. No menu appears; each node does what it was armed to do, and the boot server log walks it through the fetches, then `switching to local boot`, then after the reboot the Ignition config again plus the sysext images. A node still shown by bare IP has not fetched a menu the server recognises.
+   Then power on the nodes. No menu appears; each node does what it was armed to do, and the boot server log walks it through the fetches, then `OS image delivered -- <menu> switched to local boot`, then after the reboot the Ignition config again plus the sysext images. A node still shown by bare IP has not fetched a menu the server recognises.
 
    - **Leave the boot server running until every node is up.** The sysexts are fetched on the first boot from disk.
    - The nodes come up `NotReady`, as `kubectl get nodes` in step 8 shows, because no CNI is installed. This is correct; do not fix it yet.
@@ -140,7 +141,7 @@ The deployment host (the machine running Ansible and the boot server) must be on
    ssh core@<node> sudo test -f /etc/kubernetes/admin.conf && make kubeconfig
    ```
 
-   Every `make` target that touches the cluster reads `output/kubeconfig` (`make KUBECONFIG=<file> <target>` picks another); only `kubectl` in your own shell needs the export. Verify the cluster answers. `NotReady` is expected at this point:
+   The `make` targets read `output/kubeconfig` themselves; only `kubectl` in your own shell needs the export. `NotReady` is expected at this point:
 
    ```bash
    export KUBECONFIG="$PWD/output/kubeconfig"
@@ -154,7 +155,7 @@ The deployment host (the machine running Ansible and the boot server) must be on
    make install-cilium
    ```
 
-   Installs the Gateway API CRDs, then Cilium via Helm — only what ArgoCD needs in order to run; everything else arrives through ArgoCD, at the versions pinned in each component's `application.yaml` (see [GitOps Strategy → Version pins](<https://homelab.wlkr.ch/architecture/gitops/index.md#version-pins>) and [Cilium → Installation](<https://homelab.wlkr.ch/platform/cilium/index.md#installation>)). `make bootstrap` runs this step, `make install-argo` and `make bootstrap-apps` in one go.
+   Installs the Gateway API CRDs, then Cilium via Helm — only what ArgoCD needs in order to run; everything else arrives through ArgoCD, at the versions pinned in each component's `application.yaml` (see [GitOps Strategy → Version pins](<https://homelab.wlkr.ch/architecture/gitops/index.md#version-pins>) and [Cilium → Installation](<https://homelab.wlkr.ch/platform/cilium/index.md#installation>)). `make bootstrap` runs this step and the next two in one go.
 
    Nodes reach `Ready` once Cilium is up:
 
@@ -172,7 +173,7 @@ The deployment host (the machine running Ansible and the boot server) must be on
 
       There is no way into the UI yet: the local admin is disabled in `payload/argocd/values.yaml` and Authentik arrives later through GitOps. Follow the bootstrap with `kubectl` instead.
 
-      **Tip — the UI before Authentik exists:** re-enable the local admin with a patch. It holds only until the next step: right now ArgoCD is the plain Helm release `make install-argo` made, and `make bootstrap-apps` hands it to the self-healing `argocd` Application, whose first sync puts `admin.enabled` back to what `payload/argocd/values.yaml` says. After that the only way in is the pull request in [Authentik → When Authentik is down](<https://homelab.wlkr.ch/platform/authentik/index.md#when-authentik-is-down>). The restart is what generates the password Secret:
+      **Tip — the UI before Authentik exists:** re-enable the local admin with a patch. It holds only until the next step: `make bootstrap-apps` hands ArgoCD to the self-healing `argocd` Application, whose first sync restores `admin.enabled` from `payload/argocd/values.yaml`. After that the only way in is the pull request in [Authentik → When Authentik is down](<https://homelab.wlkr.ch/platform/authentik/index.md#when-authentik-is-down>). The restart is what generates the password Secret:
 
       ```bash
       kubectl -n argocd patch cm argocd-cm --type merge \
@@ -226,7 +227,7 @@ The deployment host (the machine running Ansible and the boot server) must be on
 
     It prompts, with input hidden, for every value that belongs to an account outside the cluster: the DNS, mail and other third-party logins listed at the top of `scripts/bao-secrets.sh`, each against a path in [OpenBao → KV layout](<https://homelab.wlkr.ch/platform/openbao/index.md#kv-layout>). A required value has no skip; an optional one is issued by something that runs on the cluster and takes Enter until it exists. A fork without one of those accounts replaces that path's `decide` line with `WRITE_<NAME>=0`, which skips its prompt and its write; deleting the line fails the script, which runs under `set -u` and reads every flag. Everything random — `kv/authentik/config` with the OIDC client credentials ArgoCD and Grafana read back, Grafana's break-glass admin password — is not prompted for: a `PushSecret` writes it once the store validates, see [Generated secrets](<https://homelab.wlkr.ch/platform/openbao/index.md#generated-secrets>). On a running cluster it asks per path before overwriting — see [Rotating a credential](<https://homelab.wlkr.ch/platform/openbao/index.md#rotating-a-credential>). Paste values at the prompt: on a command line a `#` or `!` in one is silently mangled.
 
-    Once the store validates, every `ExternalSecret` resolves, `certificates` issues the gateway certificates and the Gateways come up. The store is re-checked every few minutes, so that can take that long to start.
+    Once the store validates, every `ExternalSecret` resolves, `certificates` issues the gateway certificates and the Gateways come up, after the store's next re-check.
 12. **Create the first administrator**: Authentik ships the built-in `akadmin` account, and the blueprints switch it off as soon as it exists — see [Bootstrap credentials](<https://homelab.wlkr.ch/platform/authentik/index.md#bootstrap-credentials>). Log in to OpenBao inside the pod with the operator password `make bao-init` wrote, read the `akadmin` password, and switch the account on:
 
     ```bash
@@ -262,11 +263,11 @@ Step 7 fails as a black screen with a blinking cursor and no error message. Read
 | --- | --- |
 | Nothing after the startup lines; the node never appears | DHCP isn't handing out options 66/67, or the node isn't on the same L2 segment. Check the DHCP lease and that PXE is enabled in firmware. |
 | Node comes up on an address other than its `ansible_host` | No per-MAC DHCP reservation, or one for the wrong NIC. The join uses the rendered address, not the leased one. |
-| `PXE-E32: TFTP open timeout` | `make serve` isn't running, or a firewall is blocking UDP/69. On macOS, allow the Python interpreter through the firewall; on Linux, lower the [unprivileged port start](<https://homelab.wlkr.ch/architecture/boot-process/index.md#boot-server>). |
+| `PXE-E32: TFTP open timeout` | `make serve` isn't running, or a firewall is blocking TFTP. On macOS, allow the Python interpreter through the firewall; on Linux, lower the unprivileged port start — see the [boot server](<https://homelab.wlkr.ch/architecture/boot-process/index.md#boot-server>). |
 | Bootloader loads, then "Could not find kernel image" or a hang at the menu | `boot_server_ip` in `inventory.yaml` is wrong. It is baked into the menu's kernel/initrd URLs. Fix it, re-run `make config`, and reboot the node. |
 | `no generated menu has that MAC` in the boot server log | The node's `mac_address` in `inventory.yaml` doesn't match its actual NIC. The log prints the MAC the node actually asked for; put that in the inventory and re-run `make config`. |
 | `collecting its boot menu -- booting from its local disk` | The node is not armed. `make reinstall LIMIT=<node>` and boot it again. Expected after an install: the boot server disarms a node once it has the OS image. |
-| Kernel boots, then Ignition fails | The node couldn't fetch `ignition-<host>-install.json` over HTTP (port 8000), or the Butane template references an SSH key path that doesn't exist. |
+| Kernel boots, then Ignition fails | The node couldn't fetch `ignition-<host>-install.json` over HTTP — see the [boot server](<https://homelab.wlkr.ch/architecture/boot-process/index.md#boot-server>). |
 | `refusing to wipe active disk` on the first boot after an install | The installer's disk stanza reached the installed system. `wipe_table` belongs in `ignition-<host>-install.json` only — see [Wiping the disk](<https://homelab.wlkr.ch/architecture/boot-process/index.md#wiping-the-disk>). |
 | Node installs but never joins the cluster | Sysext download failed, or the join unit errored. SSH in as `core` and check `journalctl -u bootstrap-k8s`. |
 

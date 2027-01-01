@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -1628,6 +1630,34 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#recovery" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Recovery
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Recovery">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#lost-or-stuck-lock" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Lost or stuck lock
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1791,6 +1821,8 @@
       
         
           
+        
+      
         
       
         
@@ -2279,6 +2311,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operations/rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -2588,6 +2647,34 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#recovery" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Recovery
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Recovery">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#lost-or-stuck-lock" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Lost or stuck lock
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -2774,7 +2861,8 @@ without draining, on a cluster where every node is a storage node.</p>
 </table>
 <h2 id="configuration">Configuration<a class="headerlink" href="#configuration" title="Permanent link">&para;</a></h2>
 <p>An update stages on disk and signals it by touching <code>/run/reboot-required</code>,
-Kured's default sentinel, on tmpfs so a reboot clears it.</p>
+on tmpfs so a reboot clears it. <code>rebootSentinel</code> in <code>application.yaml</code> names
+the same file as <code>/var/run/reboot-required</code>, through the <code>/var/run</code> symlink.</p>
 <table>
 <thead>
 <tr>
@@ -2867,19 +2955,20 @@ Kured blocks on query errors. <code>maintenance-rules.yaml</code> requires susta
 <li>All expected OpenBao replicas Ready and unsealed, plus an unsealed active scrape.</li>
 </ul>
 <p>Update the expected identities with changes to etcd membership or OpenBao
-replicas. Check <a href="../monitoring/#prometheus-placement-after-worker-loss">Prometheus placement</a>
+replicas. Check <a href="../monitoring/#prometheus-placement">Prometheus placement</a>
 before rolling workers.</p>
 <h2 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">&para;</a></h2>
 <p>To pause reboots, take the free lock by hand; the Flatcar timer recreates
-cleared sentinels. Before releasing a real node's stuck lock, verify that
-its reboot and cordon state are resolved and the cluster has recovered.</p>
+cleared sentinels.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kured<span class="w"> </span>annotate<span class="w"> </span>ds<span class="w"> </span>kured<span class="w"> </span>weave.works/kured-node-lock<span class="o">=</span><span class="s1">'{"nodeID":"manual"}'</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kured<span class="w"> </span>annotate<span class="w"> </span>ds<span class="w"> </span>kured<span class="w"> </span>weave.works/kured-node-lock-<span class="w">    </span><span class="c1"># release the manual lock</span>
 </span></code></pre></div>
 <p>To reboot nodes on Kured's next pass:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>make<span class="w"> </span>reboot-all<span class="w"> </span><span class="nv">LIMIT</span><span class="o">=</span>&lt;node&gt;<span class="w">         </span><span class="c1"># no LIMIT: all nodes</span>
 </span></code></pre></div>
-<p><code>NodeRebootPending</code> fires when a sentinel outlasts its rule's <code>for</code>.</p>
+<p><code>NodeRebootPending</code> fires when a sentinel outlasts its rule's <code>for</code>. For the
+order to reboot several nodes in, see
+<a href="../../operations/nodes/#rolling-out-to-several-nodes">Rolling out to several nodes</a>.</p>
 <h2 id="health-check">Health check<a class="headerlink" href="#health-check" title="Permanent link">&para;</a></h2>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kured<span class="w"> </span>get<span class="w"> </span>ds<span class="w"> </span>kured<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.metadata.annotations.weave\.works/kured-node-lock}'</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>kubectl<span class="w"> </span>-n<span class="w"> </span>kured<span class="w"> </span>logs<span class="w"> </span>-l<span class="w"> </span>app.kubernetes.io/name<span class="o">=</span>kured<span class="w"> </span>-c<span class="w"> </span>kured<span class="w"> </span>--tail<span class="o">=</span><span class="m">50</span>
@@ -2892,19 +2981,21 @@ its reboot and cordon state are resolved and the cluster has recovered.</p>
 A missing check means inspect scrape targets and the rule group, not assume
 health. A missing readiness sample with green checks means the recovery
 window is incomplete. For OpenBao, <a href="../openbao/#a-sealed-replica">a sealed replica</a>;
-for storage, check <code>ceph status</code>; for etcd, check every endpoint's health.</p>
-<p>Pause reboots during the gate rollout. Verify the DaemonSet has rolled
-and the rules are evaluating. Port-forward a new Kured pod on <code>9091</code> and
-query what Kured actually sees before releasing the manual lock:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>curl<span class="w"> </span>-fsS<span class="w"> </span>localhost:9091/api/v1/query<span class="w"> </span>--data-urlencode<span class="w"> </span><span class="s1">'query=ALERTS'</span><span class="w"> </span><span class="se">\</span>
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="p">|</span><span class="w"> </span>jq<span class="w"> </span>-r<span class="w"> </span><span class="s1">'.data.result[] | select(.metric.alertstate=="firing") | .metric.alertname'</span>
-</span></code></pre></div>
-<p>In a controlled exercise, queue a second node while the first recovers.
-Verify that <code>KuredMaintenanceNotReady</code> (or an upstream query error) holds
-the second drain until telemetry and component health recover, then watch
-the next sentinel proceed. The proxy relies on exporters to report current
-state; a fresh scrape timestamp cannot detect an exporter silently replaying
-cached health.</p>
+for storage, check <code>ceph status</code>; for etcd, check every endpoint's health. The
+gate's own rollout test is in
+<a href="../../operations/rollout-checkpoints-2027-01-01/#kured-maintenance-gate-rollout">Kured maintenance gate rollout</a>.</p>
+<h2 id="recovery">Recovery<a class="headerlink" href="#recovery" title="Permanent link">&para;</a></h2>
+<h3 id="lost-or-stuck-lock">Lost or stuck lock<a class="headerlink" href="#lost-or-stuck-lock" title="Permanent link">&para;</a></h3>
+<p>The lock has no TTL, so a holder that died mid-reboot blocks every other node.</p>
+<ol>
+<li>Read the holder from the annotation in the <a href="#health-check">Health check</a>.
+   It is <code>manual</code> only if you took it under <a href="#usage">Usage</a>.</li>
+<li>Confirm the holder's reboot and cordon state are resolved: <code>Ready</code> and not
+   <code>SchedulingDisabled</code> (<code>kubectl uncordon &lt;node&gt;</code> if the reboot finished),
+   and every gate in the <a href="#health-check">Health check</a> clear.</li>
+<li>Release it with the annotation removal shown under <a href="#usage">Usage</a>. Kured
+   then picks the next queued node at its next <code>period</code>.</li>
+</ol>
 
 
 

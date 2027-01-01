@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -1729,6 +1731,8 @@
       
         
       
+        
+      
     
     
     
@@ -1982,6 +1986,23 @@
       </span>
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Control-plane certificates">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#already-expired" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Already expired
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -2306,6 +2327,33 @@
     
   
   Host Firewall Rollout 2026-11-18
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
 
     
   </span>
@@ -2664,6 +2712,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Control-plane certificates">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#already-expired" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Already expired
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
     </ul>
@@ -2712,6 +2777,8 @@
       
         
           
+        
+      
         
       
         
@@ -2800,49 +2867,45 @@
 
 
 <h1 id="updates-upgrades">Updates &amp; Upgrades<a class="headerlink" href="#updates-upgrades" title="Permanent link">&para;</a></h1>
-<p>Three mechanisms update a node, and all three land their changes on disk and
-wait for a reboot. A node can be four patch releases behind while reporting
-that everything is up to date.</p>
+<p>OS updates and the Kubernetes sysext land their changes on disk and wait for a
+reboot; platform components need none. A node can be patch releases behind while reporting
+everything up to date.</p>
 <h2 id="os-updates">OS updates<a class="headerlink" href="#os-updates" title="Permanent link">&para;</a></h2>
 <p>Flatcar downloads OS updates in the background into the passive half of its
-A/B partition pair. <code>locksmithd</code>, which would normally coordinate the reboot,
-is masked in <code>ansible/templates/butane_node_config.yaml.j2</code>, because a reboot
-must drain the node first. In its place <code>flatcar-reboot-sentinel.timer</code> polls
-<code>update_engine_client -status</code> and touches <code>/run/reboot-required</code> once an
-update is staged. <a href="../../platform/kured/">Kured</a> consumes that marker: it
-drains, reboots and uncordons, one node at a time and only while Ceph and etcd
-are healthy. To move sooner, see <a href="../nodes/#rebooting-a-node">Rebooting a node</a>.</p>
-<p>The alerts in <code>payload/platform/monitoring/node-update-rules.yaml</code> watch
-that this happens, because Trivy scans containers and not the host:
-<code>NodeRebootPending</code> when a node carries the marker too long,
-<code>NodeOsVersionDrift</code> and <code>NodeKubeletVersionDrift</code> when the nodes disagree, and
-<code>ControlPlaneVersionLag</code> when the kubelets run a version no API server runs.</p>
+A/B partition pair. <code>locksmithd</code> is masked in
+<code>ansible/templates/butane_node_config.yaml.j2</code>, because a reboot must drain the
+node first; <code>flatcar-reboot-sentinel.timer</code> polls <code>update_engine_client
+-status</code> and touches <code>/run/reboot-required</code> once an update is staged.
+<a href="../../platform/kured/">Kured</a> consumes that marker. To move sooner, see
+<a href="../nodes/#rebooting-a-node">Rebooting a node</a>.</p>
+<p><code>payload/platform/monitoring/node-update-rules.yaml</code> alerts on a node that
+carries the marker too long and on nodes that disagree on OS, kubelet or
+control-plane version, because Trivy scans containers and not the host.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>make<span class="w"> </span>os-release<span class="w"> </span>uptime
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>ssh<span class="w"> </span>core@&lt;node&gt;<span class="w"> </span>systemctl<span class="w"> </span>status<span class="w"> </span>update-engine<span class="w"> </span>--no-pager
 </span></code></pre></div>
 <h2 id="kubernetes">Kubernetes<a class="headerlink" href="#kubernetes" title="Permanent link">&para;</a></h2>
 <p>Kubernetes is a <a href="../../concepts/#systemd-sysexts">systemd sysext</a>.
-<code>systemd-sysupdate.timer</code> runs an update for it on every fire and touches
-the same <code>/run/reboot-required</code> when a new image is fetched. containerd is
+<code>systemd-sysupdate.timer</code> touches the same <code>/run/reboot-required</code> when a new
+image is fetched. containerd is
 part of the OS image and updates with it.</p>
 <h3 id="nodes-are-pinned-to-a-minor-series">Nodes are pinned to a minor series<a class="headerlink" href="#nodes-are-pinned-to-a-minor-series" title="Permanent link">&para;</a></h3>
 <p>The sysupdate config points at <code>https://extensions.flatcar.org/extensions/</code>,
-not at the boot server, and its <code>MatchPattern</code> names the major.minor from
-<code>kubernetes_version</code> in <code>ansible/inventory.yaml</code> with only the patch left as
-the <code>@v</code> wildcard — see <code>ansible/templates/sysupdate_kubernetes.conf.j2</code>.</p>
+not the boot server, and its <code>MatchPattern</code> names the major.minor from
+<code>kubernetes_version</code> with only the patch left as the <code>@v</code> wildcard — see
+<code>ansible/templates/sysupdate_kubernetes.conf.j2</code>.</p>
 <p>Patch releases inside the series are picked up automatically; the next minor is
 not, because an unattended minor jump leaves kubelets ahead of a control plane
-that refuses to talk to them. sysext-bakery's floating
-<code>kubernetes.conf</code> would stage that minor on whichever node checks first.
-The Ignition config inlines the rendered file; a running node gets a new one
-by <a href="../nodes/#reprovisioning-a-node">reprovision</a>.</p>
+that refuses to talk to them: sysext-bakery's floating <code>kubernetes.conf</code> would
+stage it on whichever node checks first. A running node gets a new config by
+<a href="../nodes/#reprovisioning-a-node">reprovision</a>.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>ssh<span class="w"> </span>core@&lt;node&gt;<span class="w"> </span><span class="s1">'ls -l /etc/extensions/ /opt/extensions/kubernetes/'</span>
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>ssh<span class="w"> </span>core@&lt;node&gt;<span class="w"> </span>cat<span class="w"> </span>/etc/sysupdate.kubernetes.d/kubernetes.conf<span class="w">   </span><span class="c1"># confirm the MatchPattern is pinned</span>
 </span></code></pre></div>
 <h3 id="patch-releases">Patch releases<a class="headerlink" href="#patch-releases" title="Permanent link">&para;</a></h3>
 <p>A patch sysext swaps only kubelet and kubeadm. The control-plane static pods
-keep their images until kubeadm moves them; workers Kured reboots
-first run the newer kubelet meanwhile, which the skew policy allows within a minor.</p>
+keep their images until kubeadm moves them; workers Kured reboots first run the
+newer kubelet meanwhile, which the skew policy allows.</p>
 <ol>
 <li>
 <p>Wait until every control plane reports the new kubelet.</p>
@@ -2852,9 +2915,8 @@ first run the newer kubelet meanwhile, which the skew policy allows within a min
 <li>
 <p>Upgrade the control plane. <code>ansible/playbooks/kube-upgrade.yaml</code> refuses a
    minor or a control plane still on the old sysext, runs <code>upgrade apply</code> on
-   the first node ahead of the version stored in <code>kubeadm-config</code>,
-   <code>upgrade node</code> on the rest, and renews the control-plane certificates on
-   the way.</p>
+   the first node ahead of the version in <code>kubeadm-config</code>, <code>upgrade node</code> on
+   the rest, and renews the control-plane certificates on the way.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>make<span class="w"> </span>kube-upgrade
 </span></code></pre></div>
 </li>
@@ -2864,71 +2926,70 @@ first run the newer kubelet meanwhile, which the skew policy allows within a min
 </li>
 </ol>
 <h2 id="upgrading-a-minor-version-deliberately">Upgrading a minor version deliberately<a class="headerlink" href="#upgrading-a-minor-version-deliberately" title="Permanent link">&para;</a></h2>
-<p><strong>kubeadm allows one minor at a time.</strong> v1.34 to v1.37 is three passes through
-this procedure, each with its release notes read. A newly provisioned node
-installs <code>kubernetes_version</code> directly.</p>
+<p><strong>kubeadm allows one minor at a time.</strong> Each pass through this procedure
+moves one, with its release notes read; a newly provisioned node installs
+<code>kubernetes_version</code> directly.</p>
 <p>The order is upstream's: the first control plane, the other control planes,
 then the workers, because a kubelet may run older than the API server but never
 newer. The new sysupdate config goes to one node at a time, since Kured
-reboots in no particular order.</p>
+reboots in no set order.</p>
 <ol>
 <li>Update <code>kubernetes_version</code> in <code>ansible/inventory.yaml</code>, and
    <code>kubernetes_sha256</code> beside it to the new image's: <code>make download</code> refuses
    a file that does not match.</li>
 <li>
-<p>Fetch the new sysext for new nodes and regenerate the configs, including
-   each node's <code>-reprovision-minor</code> variant.</p>
+<p>Fetch the new sysext and regenerate the configs, including each node's
+   <code>-reprovision-minor</code> variant.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>make<span class="w"> </span>download<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>make<span class="w"> </span>config
 </span></code></pre></div>
 </li>
 <li>
 <p>Reprovision the first control plane with <code>ALLOW_MINOR=1</code>: Ignition writes
-   the new minor's sysext and sysupdate config in place of the old ones, so
-   one reboot brings the new kubelet.</p>
+   the new minor's sysext and sysupdate config in place of the old ones.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>make<span class="w"> </span>reprovision<span class="w"> </span><span class="nv">LIMIT</span><span class="o">=</span>&lt;node&gt;<span class="w"> </span><span class="nv">ALLOW_MINOR</span><span class="o">=</span><span class="m">1</span>
 </span></code></pre></div>
 </li>
 <li>
-<p>Let <a href="../nodes/#rebooting-a-node">Kured</a> reboot it. The node must come back
-   <code>Ready</code> on the new kubelet version and <code>current</code> in <code>make node-drift</code>;
-   stop otherwise.</p>
+<p>Let <a href="../nodes/#rebooting-a-node">Kured</a> reboot it. It must come back
+   <code>Ready</code> on the new kubelet and <code>current</code> in <code>make node-drift</code>; stop
+   otherwise.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>kubectl<span class="w"> </span>get<span class="w"> </span>node<span class="w"> </span>&lt;node&gt;<span class="w"> </span>-w
 </span></code></pre></div>
 </li>
 <li>
-<p>Upgrade it: <code>kubeadm upgrade apply</code> on the first control plane, then
-   <code>kubectl version</code> must report the new server; <code>upgrade node</code>, which
-   follows the stored version, on the rest. Both skip the <code>kube-proxy</code> and
-   CoreDNS addons and apply ignores its CoreDNS checks: Cilium and
-   <a href="../../platform/coredns/">Argo CD</a> own them.</p>
+<p>Upgrade it: <code>kubeadm upgrade apply</code> on the first control plane,
+   <code>upgrade node</code>, which follows the stored version, on the rest. Both skip
+   the <code>kube-proxy</code> and CoreDNS addons and apply ignores its CoreDNS checks:
+   Cilium and <a href="../../platform/coredns/">Argo CD</a> own them.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>make<span class="w"> </span>kube-upgrade<span class="w"> </span><span class="nv">LIMIT</span><span class="o">=</span>&lt;node&gt;<span class="w"> </span><span class="nv">ALLOW_MINOR</span><span class="o">=</span><span class="m">1</span>
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>kubectl<span class="w"> </span>version<span class="w">    </span><span class="c1"># after the first control plane: the new server version</span>
 </span></code></pre></div>
 </li>
 <li>
-<p>Each other control plane, then each worker, in turn: steps 3 to 5. The
-   node must be <code>Ready</code> before the next.</p>
+<p>Each other control plane: steps 3 to 5. Each worker: steps 3 and 4, then
+   <code>make kube-upgrade LIMIT=&lt;worker&gt;</code>, where only the playbook's third play
+   applies, refreshing the kubelet configuration. Each node must be <code>Ready</code>
+   before the next.</p>
 </li>
 </ol>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p>Renovate keeps <code>kubernetes_version</code>, <code>flatcar_version</code> and <code>syslinux_version</code> current in <code>ansible/inventory.yaml</code>; which bumps automerge is in <a href="../../development/maintenance/#automerge-policy">Automerge policy</a>.</p>
+<p>Renovate keeps <code>kubernetes_version</code>, <code>flatcar_version</code> and <code>syslinux_version</code> current; what automerges is in <a href="../../development/maintenance/#automerge-policy">Automerge policy</a>.</p>
 </div>
 <h2 id="platform-components">Platform components<a class="headerlink" href="#platform-components" title="Permanent link">&para;</a></h2>
-<p>Everything in <code>payload/</code>, ArgoCD included, is upgraded by ArgoCD when a
-Renovate bump merges. Cilium, the Gateway API CRDs and ArgoCD are installed
-from the same <code>targetRevision</code> before ArgoCD exists — see <a href="../../architecture/gitops/#version-pins">Version pins</a>.</p>
+<p>ArgoCD upgrades everything in <code>payload/</code>, itself included, when a Renovate
+bump merges; see <a href="../../architecture/gitops/#version-pins">Version pins</a>.</p>
 <h2 id="control-plane-certificates">Control-plane certificates<a class="headerlink" href="#control-plane-certificates" title="Permanent link">&para;</a></h2>
 <p>kubeadm issues the control-plane certificates for one year and renews them only
 during <code>kubeadm upgrade</code>, so a year without a <a href="#patch-releases">patch</a> or
 <a href="#upgrading-a-minor-version-deliberately">minor</a> upgrade takes the API
-servers, the etcd peers and the front proxy down together. The kubelet certificates are the exception: the serving
-certificate is rotated through <a href="../../platform/metrics-server/">kubelet-csr-approver</a>
-and the client certificate by the kubelet itself.</p>
-<p><code>payload/platform/monitoring/control-plane-certificate-rules.yaml</code> warns thirty days ahead on
-the client certificates the API server sees, which kubeadm issues together
-with the serving ones; the chart's own <code>KubeClientCertificateExpiration</code> takes
-over at seven days and one day. Without an upgrade in the year, renew them
-when the alert fires:</p>
+servers, the etcd peers and the front proxy down together. The kubelet
+certificates rotate themselves (the serving one through
+<a href="../../platform/metrics-server/">kubelet-csr-approver</a>).</p>
+<p><code>payload/platform/monitoring/control-plane-certificate-rules.yaml</code> warns ahead
+on the client certificates the API server sees, which kubeadm issues with the
+serving ones; the chart's <code>KubeClientCertificateExpiration</code> takes over later.
+Without an upgrade in the year, renew when the alert fires:</p>
 <ol>
 <li>
 <p>Renew on every control plane in turn; the playbook prints the new expiry,
@@ -2943,6 +3004,30 @@ when the alert fires:</p>
    kubeconfig: <code>admin.conf</code> was renewed too, and <code>output/kubeconfig</code> carries
    the old client certificate.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>make<span class="w"> </span>kubeconfig
+</span></code></pre></div>
+</li>
+</ol>
+<h3 id="already-expired">Already expired<a class="headerlink" href="#already-expired" title="Permanent link">&para;</a></h3>
+<p>Kured locks through the API server, so with the certificates expired nothing
+restarts the static pods. <code>make kube-certs</code> still renews, over SSH. This path
+has not been exercised here.</p>
+<ol>
+<li>
+<p>Renew as above; the sentinel it sets does nothing.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>make<span class="w"> </span>kube-certs
+</span></code></pre></div>
+</li>
+<li>
+<p>Reboot each control plane by hand, one at a time to keep etcd's quorum;
+   go on when <code>readyz</code> answers <code>ok</code> on that node.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>ssh<span class="w"> </span>core@&lt;node&gt;<span class="w"> </span>sudo<span class="w"> </span>systemctl<span class="w"> </span>reboot
+</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>ssh<span class="w"> </span>core@&lt;node&gt;<span class="w"> </span>curl<span class="w"> </span>-fsk<span class="w"> </span>https://localhost:6443/readyz
+</span></code></pre></div>
+</li>
+<li>
+<p>Refresh the kubeconfig, then check the nodes.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>make<span class="w"> </span>kubeconfig
+</span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>kubectl<span class="w"> </span>get<span class="w"> </span>nodes
 </span></code></pre></div>
 </li>
 </ol>

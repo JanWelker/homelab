@@ -39,7 +39,7 @@ The PXE menu points at the first. The installer fetches the second over HTTP, ve
 >
 > **Keep the installer minimal**
 >
-> Anything in `butane_installer_config.yaml.j2` is downloaded into RAM on every install and discarded ninety seconds later. If it configures the node rather than the installation, it belongs in `butane_node_config.yaml.j2`.
+> Anything in `butane_installer_config.yaml.j2` is downloaded into RAM on every install and discarded when the node reboots. If it configures the node rather than the installation, it belongs in `butane_node_config.yaml.j2`.
 
 ```
 sequenceDiagram
@@ -124,7 +124,7 @@ The node boots from its own disk; the boot server should be off.
 >
 > **Why `grow-root.service` exists**
 >
-> Taking partition 9 over in Ignition stops Flatcar's stock `systemd-growfs-root.service`: an `x-systemd.growfs` mount option pulls it in, and a root mounted from `root=LABEL=ROOT` does not carry it. Without the unit the node keeps the image's \~1.6 GB filesystem inside a far larger partition. It runs the same binary and is a no-op once the filesystem fills the partition.
+> Taking partition 9 over in Ignition stops Flatcar's stock `systemd-growfs-root.service`: an `x-systemd.growfs` mount option pulls it in, and a root mounted from `root=LABEL=ROOT` does not carry it. Without the unit the node keeps the image's small filesystem inside a far larger partition. It runs the same binary and is a no-op once the filesystem fills the partition.
 
 > [!NOTE]
 >

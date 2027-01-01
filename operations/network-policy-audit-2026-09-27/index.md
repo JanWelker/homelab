@@ -14,7 +14,7 @@ One week of `AUDIT` verdicts from every namespace, read at the end of the [rollo
 | Flow | Disposition |
 | --- | --- |
 | Authentik server to `goauthentik.io`, twice per pod start | **Switched off.** `disable_startup_analytics`: \#929 |
-| Authentik server to `www.gravatar.com`, 117 times | **Not a switch the repository holds.** `AUTHENTIK_AVATARS` seeds the tenant once; the live value is a system setting and the database still says `gravatar,initials`. Set `initials` under System → Settings; the upstream ask is [goauthentik/authentik\#26470](<https://github.com/goauthentik/authentik/issues/26470>), the PR [\#26471](<https://github.com/goauthentik/authentik/pull/26471>) |
+| Authentik server to `www.gravatar.com`, 117 times | **Not a switch the repository holds.** `AUTHENTIK_AVATARS` seeds the tenant once; the live value is a system setting and the database still says `gravatar,initials`. Set `initials` under System → Settings; the upstream ask was [goauthentik/authentik\#26470](<https://github.com/goauthentik/authentik/issues/26470>), the PR [\#26471](<https://github.com/goauthentik/authentik/pull/26471>). **Outcome:** upstream declined a config-level override, so the database setting stays; see [Authentik](<https://homelab.wlkr.ch/platform/authentik/index.md#chart-values>) |
 | Nextcloud to `updates.nextcloud.com` and `pushfeed.nextcloud.com` | **Switched off** in the startup hook: apps \#60 |
 | Trivy scan jobs to `check.trivy.dev`, Authentik worker to `version.goauthentik.io`, Alloy and Loki to `stats.grafana.org`, Grafana to `grafana.com` and `secure.gravatar.com` | **Already off**, by \#861, \#883 and the values that predate the week; every record is from before the switch landed |
 

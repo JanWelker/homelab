@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -1594,22 +1596,22 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#pitfalls" class="md-nav__link">
+  <a href="#recovery" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Pitfalls
+        Recovery
       </span>
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Pitfalls">
+    <nav class="md-nav" aria-label="Recovery">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#prometheus-placement-after-worker-loss" class="md-nav__link">
+  <a href="#prometheus-placement" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Prometheus placement after worker loss
+        Prometheus placement
       </span>
     </span>
   </a>
@@ -1919,6 +1921,8 @@
       
         
           
+        
+      
         
       
         
@@ -2407,6 +2411,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operations/rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -2817,22 +2848,22 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#pitfalls" class="md-nav__link">
+  <a href="#recovery" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Pitfalls
+        Recovery
       </span>
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Pitfalls">
+    <nav class="md-nav" aria-label="Recovery">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#prometheus-placement-after-worker-loss" class="md-nav__link">
+  <a href="#prometheus-placement" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Prometheus placement after worker loss
+        Prometheus placement
       </span>
     </span>
   </a>
@@ -3251,7 +3282,7 @@ stop OS updates cluster-wide. List new platform namespaces there.</p>
 </tr>
 <tr>
 <td>Prometheus and Grafana memory limits well above their requests</td>
-<td>Both grow with series count and dashboard load; the limit, sized by the <a href="../#components">2.5x-peak rule</a>, is a ceiling for a runaway</td>
+<td>Both grow with series count and dashboard load; the limit, sized by the <a href="../#resource-sizing">2.5x-peak rule</a>, is a ceiling for a runaway</td>
 </tr>
 <tr>
 <td>Prometheus's memory request at its measured median working set</td>
@@ -3269,75 +3300,30 @@ stop OS updates cluster-wide. List new platform namespaces there.</p>
 </table>
 <h3 id="dashboards">Dashboards<a class="headerlink" href="#dashboards" title="Permanent link">&para;</a></h3>
 <p>Prefer chart dashboards. Vendored copies name their upstream tag in the
-header; Renovate skips them.</p>
+header; Renovate skips them. Each component page names its dashboards.</p>
 <table>
 <thead>
 <tr>
 <th>Component</th>
-<th>Dashboards</th>
 <th>Source</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><a href="../cilium/">Cilium</a></td>
-<td>Cilium Metrics, Cilium Operator, four Hubble dashboards</td>
-<td>Chart: <code>dashboards</code>, <code>operator.dashboards</code>, <code>hubble.metrics.dashboards</code></td>
+<td><a href="../cilium/">Cilium</a>, <a href="../openbao/">OpenBao</a>, <a href="../external-secrets/">External Secrets</a>, <a href="../cloudnative-pg/">CloudNativePG</a>, <a href="../logging/">Loki</a></td>
+<td>Chart values, as the component page says; Loki's also enables <code>monitoring.rules</code> for the recording rules the mixin reads</td>
 </tr>
 <tr>
-<td><a href="../openbao/">OpenBao</a></td>
-<td>OpenBao</td>
-<td>Chart: <code>serverTelemetry.grafanaDashboard</code></td>
+<td><a href="../rook-ceph/">Rook-Ceph</a>, <a href="../logging/">Alloy</a>, ArgoCD</td>
+<td>Vendored: <code>grafana-dashboards.yaml</code> in the component's directory</td>
 </tr>
 <tr>
-<td><a href="../external-secrets/">External Secrets</a></td>
-<td>External Secrets Operator</td>
-<td>Chart: <code>grafanaDashboard</code></td>
-</tr>
-<tr>
-<td><a href="../cloudnative-pg/">CloudNativePG</a></td>
-<td>CloudNativePG</td>
-<td>Chart: <code>monitoring.grafanaDashboard</code></td>
-</tr>
-<tr>
-<td><a href="../rook-ceph/">Rook-Ceph</a></td>
-<td>Ceph Cluster, Ceph - OSD (Single), Ceph - Pools</td>
-<td>Vendored: <code>rook-ceph/grafana-dashboards.yaml</code></td>
-</tr>
-<tr>
-<td><a href="../logging/">Alloy</a></td>
-<td>Alloy / Controller, Alloy / Loki Components, Alloy / Resources</td>
-<td>Vendored: <code>logging/grafana-dashboards.yaml</code></td>
-</tr>
-<tr>
-<td><a href="../logging/">Loki</a></td>
-<td>The Loki mixin</td>
-<td>Chart: <code>monitoring.dashboards</code>, with <code>monitoring.rules</code> for the recording rules they read</td>
-</tr>
-<tr>
-<td>ArgoCD</td>
-<td>ArgoCD</td>
-<td>Vendored: <code>argocd-config/grafana-dashboards.yaml</code></td>
-</tr>
-<tr>
-<td><a href="../tetragon/">Tetragon</a></td>
-<td>Tetragon</td>
-<td>Written for this cluster: <code>tetragon/grafana-dashboards.yaml</code>; upstream ships none</td>
-</tr>
-<tr>
-<td><a href="../github-runners/">GitHub runners</a></td>
-<td>GitHub Actions Runners</td>
-<td>Written for this cluster: <code>arc-controller/grafana-dashboards.yaml</code></td>
-</tr>
-<tr>
-<td><a href="../trivy-operator/">Trivy Operator</a></td>
-<td>Trivy Operator</td>
-<td>Written for this cluster: <code>trivy-operator/grafana-dashboards.yaml</code></td>
+<td><a href="../tetragon/">Tetragon</a>, <a href="../github-runners/">GitHub runners</a>, <a href="../trivy-operator/">Trivy Operator</a></td>
+<td>Written for this cluster, in the component's <code>grafana-dashboards.yaml</code>; upstream ships none</td>
 </tr>
 <tr>
 <td>OpenCode</td>
-<td><a href="https://monitoring.infra.k8s.wlkr.ch/d/ai-subscriptions">AI subscriptions</a></td>
-<td>Local: <code>monitoring/grafana-dashboards.yaml</code>; agent-mooring ships none</td>
+<td><a href="https://monitoring.infra.k8s.wlkr.ch/d/ai-subscriptions">AI subscriptions</a>, local in <code>monitoring/grafana-dashboards.yaml</code>; agent-mooring ships none</td>
 </tr>
 </tbody>
 </table>
@@ -3408,29 +3394,31 @@ alert; it takes the default <code>email</code> route and arrives after <code>gro
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>curl<span class="w"> </span>-s<span class="w"> </span>-XPOST<span class="w"> </span>http://localhost:9093/api/v2/alerts<span class="w"> </span>-H<span class="w"> </span><span class="s1">'Content-Type: application/json'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="w">  </span>-d<span class="w"> </span><span class="s1">'[{"labels":{"alertname":"TestAlert","namespace":"monitoring","severity":"warning"}}]'</span>
 </span></code></pre></div>
-<h2 id="pitfalls">Pitfalls<a class="headerlink" href="#pitfalls" title="Permanent link">&para;</a></h2>
-<h3 id="prometheus-placement-after-worker-loss">Prometheus placement after worker loss<a class="headerlink" href="#prometheus-placement-after-worker-loss" title="Permanent link">&para;</a></h3>
-<p>Alertmanager's PDB allows one replica down. The single Prometheus needs
-another eligible worker for its pod and RWO volume.</p>
+<h2 id="recovery">Recovery<a class="headerlink" href="#recovery" title="Permanent link">&para;</a></h2>
+<h3 id="prometheus-placement">Prometheus placement<a class="headerlink" href="#prometheus-placement" title="Permanent link">&para;</a></h3>
+<p>Alertmanager's PDB allows one replica down, but the single Prometheus needs
+another eligible worker for its pod and RWO volume. Check that each worker
+loss leaves one; the
+<a href="../../operations/rollout-checkpoints-2027-01-01/#prometheus-placement-after-worker-loss">first run</a>
+is logged.</p>
 <ol>
 <li>
-<p>Run the read-only placement diagnostic. <code>baldur</code> was absent in
-   <a href="https://github.com/JanWelker/homelab/issues/2121">#2121</a>; confirm with
-   the owner before restoring it or removing it from inventory.</p>
+<p>Run the read-only placement diagnostic; <code>--snapshot</code> replays a saved
+   one offline.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>uv<span class="w"> </span>run<span class="w"> </span>scripts/prometheus-placement.py<span class="w"> </span>--context<span class="w"> </span>&lt;read-only&gt;<span class="w"> </span>--save-snapshot<span class="w"> </span>placement.json
-</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>uv<span class="w"> </span>run<span class="w"> </span>scripts/prometheus-placement.py<span class="w"> </span>--snapshot<span class="w"> </span>placement.json<span class="w">  </span><span class="c1"># offline</span>
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>uv<span class="w"> </span>run<span class="w"> </span>scripts/prometheus-placement.py<span class="w"> </span>--snapshot<span class="w"> </span>placement.json
 </span></code></pre></div>
 </li>
 <li>
-<p>For each loss, check CPU/memory and flags on surviving workers. Current
-   margins reserve resident requests and count Prometheus once. Immovable-only
-   margins are ceilings; plan displaced placements and verify reclaimable
-   capacity, affinities, priorities and RWO attachment with the scheduler.</p>
+<p>For each loss, check CPU, memory and flags on the surviving workers.
+   Margins reserve resident requests and count Prometheus once; margins that
+   count only immovable pods are ceilings, so verify displaced placements,
+   affinities, priorities and RWO attachment with the scheduler.</p>
 </li>
-<li>If any row has no fit, restore/add capacity or move workloads. Reduce requests
-   only with peak-use evidence. In a controlled worker-loss exercise, verify
+<li>If a row has no fit, restore or add capacity or move workloads; reduce
+   requests only with peak-use evidence. After a real loss, verify
    rescheduling, RWO reattachment, fresh scrapes, rule evaluation and
-   blocked-then-resumed <a href="../kured/">Kured</a> checks.</li>
+   <a href="../kured/">Kured</a> blocking and then resuming.</li>
 </ol>
 
 

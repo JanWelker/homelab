@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -1895,6 +1897,8 @@
       
         
       
+        
+      
     
     
     
@@ -2339,6 +2343,33 @@
     
   
   Host Firewall Rollout 2026-11-18
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operations/rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
 
     
   </span>
@@ -3116,7 +3147,7 @@ the mixin Grafana maintains.</p>
 </tr>
 <tr>
 <td><code>KubernetesAuditForbiddenBurst</code></td>
-<td>More than ten 403s from one identity in ten minutes</td>
+<td>A burst of 403s from one identity</td>
 <td>What RBAC probing from a compromised pod looks like</td>
 </tr>
 <tr>
@@ -3132,7 +3163,7 @@ the mixin Grafana maintains.</p>
 <tr>
 <td><code>OpenBaoSecretReadOutsideEso</code></td>
 <td>A <code>kv/data/</code> read from OpenBao by any token whose display name is not <code>kubernetes-&lt;namespace&gt;-external-secrets-vault</code>, ESO's login for one of its <a href="../openbao/#kubernetes-auth">stores</a></td>
-<td><a href="../openbao/#audit-devices">OpenBao's audit device</a> writes to stdout; ESO is the only day-to-day reader, every Kubernetes role is bound to that ServiceAccount name, and a token created by hand is prefixed <code>token-</code>, so it cannot borrow the name</td>
+<td><a href="../openbao/#audit-devices">OpenBao's audit device</a> writes to stdout; ESO is the only day-to-day reader, every Kubernetes role is bound to that ServiceAccount name, and a token created by hand is prefixed <code>token-</code>, so it cannot borrow the name. The rule drops a standby's <code>please forward to the active node</code> rejections, which carry no identity</td>
 </tr>
 <tr>
 <td><code>TetragonSudoInContainer</code></td>
@@ -3160,13 +3191,18 @@ the mixin Grafana maintains.</p>
 <td>The <code>add_taint</code> kprobe event, not a metric label</td>
 </tr>
 <tr>
+<td><code>TetragonDnsOutsideCluster</code></td>
+<td>A port 53 packet from a container to anything but the cluster resolver, with the rule's exceptions</td>
+<td>Only the log event carries the destination, and a packet with data names its sender where a metric label cannot; see <a href="../tetragon/#policies">Tetragon</a></td>
+</tr>
+<tr>
 <td><code>HubblePolicyDrops</code></td>
-<td>More than three <code>POLICY_DENIED</code> packets in ten minutes for one source workload (a bare pod's name), destination and port, each counted once despite Hubble's second policy verdict; replies, ICMP errors (a pod's port-unreachable answer to a DNS reply that came too late), pods still in the <code>init</code> identity, pod and service addresses Cilium had no pod for at that moment (as during an agent restart or a pod start), non-<code>SYN</code> packets to the Gateway's Envoy whose conntrack entry expired and the wanted drops below are left out. The <code>namespace</code> label is the policy that refused, so the mail names the file to edit</td>
+<td>A burst of <code>POLICY_DENIED</code> packets for one source workload, destination and port; replies, startup noise and the wanted drops below are left out, as the rule's comments say. The <code>namespace</code> label is the policy that refused, so the mail names the file to edit</td>
 <td>A connection's retransmits pass the threshold and a name rule's single early <code>SYN</code> does not; the metric counts per namespace pair only and misses the first burst of a new pair</td>
 </tr>
 <tr>
 <td><code>HostFirewallDrops</code></td>
-<td>More than three <code>POLICY_DENIED</code> packets in ten minutes from one source to one node's own address, which only the <a href="../security-policies/#host-firewall">host firewall</a> refuses; <code>HubblePolicyDrops</code> leaves these out</td>
+<td>A burst of <code>POLICY_DENIED</code> packets from one source to one node's own address, which only the <a href="../security-policies/#host-firewall">host firewall</a> refuses; <code>HubblePolicyDrops</code> leaves these out</td>
 <td>Grouped by node and source without the port, so a port scan of one <code>SYN</code> per port alerts as well as a refused connection's retransmits</td>
 </tr>
 <tr>
@@ -3176,11 +3212,12 @@ the mixin Grafana maintains.</p>
 </tr>
 <tr>
 <td><code>NodeSshAuthFailures</code></td>
-<td>More than five failed SSH attempts on a node in ten minutes</td>
+<td>Repeated failed SSH attempts on a node</td>
 <td>Password authentication is off; repeats are a scan or a retried key</td>
 </tr>
 </tbody>
 </table>
+<p>Thresholds and exclusions are in <a href="https://github.com/JanWelker/homelab/blob/main/payload/platform/logging/loki-rules.yaml"><code>loki-rules.yaml</code></a>.</p>
 <p><code>HubblePolicyDrops</code> leaves out a drop that is wanted but cannot be switched off, one filter stage each, so every other drop from the same workload still mails:</p>
 <table>
 <thead>

@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -1862,6 +1864,8 @@
       
         
       
+        
+      
     
     
     
@@ -2306,6 +2310,33 @@
     
   
   Host Firewall Rollout 2026-11-18
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operations/rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
 
     
   </span>
@@ -2899,7 +2930,7 @@ and runs privileged on the host network by the chart's default.</p>
 </tr>
 <tr>
 <td>Memory limit</td>
-<td>2.5x the measured working set of the busiest agent, per the <a href="../#components">platform rule</a>; the dashboard's first row shows the current worst node against it</td>
+<td>2.5x the measured working set of the busiest agent, per the <a href="../#resource-sizing">platform rule</a>; the dashboard's first row shows the current worst node against it</td>
 </tr>
 </tbody>
 </table>
@@ -2923,61 +2954,61 @@ taint hook of <code>kernel-module-load</code> record the host too. Every hook ca
 <tr>
 <td><code>sensitive-file-access</code></td>
 <td><code>security_file_permission</code></td>
-<td>A read of control-plane, etcd or kubelet key material, an admin kubeconfig or the encryption config, matched by the end of the path so a hostPath mounted anywhere counts; a read of <code>/etc/shadow</code> on the host; any write to the account, sudoers, cron, <code>ld.so.preload</code> or root SSH files. What touches these by design is exempted per selector in <code>tracingpolicies.yaml</code>, the backup Jobs and build pods in the alert, so what remains is someone reading secrets</td>
+<td>A read of control-plane, etcd or kubelet key material, an admin kubeconfig or the encryption config, matched by the end of the path so a hostPath mounted anywhere counts; a read of <code>/etc/shadow</code> on the host; any write to the account, sudoers, cron, <code>ld.so.preload</code> or root SSH files. What touches these by design is exempted per selector, so what remains is someone reading secrets</td>
 <td>Yes: <code>TetragonSensitiveFileAccess</code></td>
 </tr>
 <tr>
 <td><code>process-creds-changed</code></td>
 <td><code>commit_creds</code></td>
-<td>A container process that changed mount, pid, network or user namespace after exec, except <code>runc</code>; the alert leaves out the <code>cilium</code> DaemonSet in <code>kube-system</code> and all of <code>rook-ceph</code>, whose init containers and OSD prepare Jobs <code>nsenter</code> into the host, and <code>/proc/self/exe</code> in the <code>arc-jobs</code> and <code>arc-builds</code> workflow pods: buildah re-executing itself into <a href="../github-runners/">its user namespace</a>. The hook runs on every exec and fork; the selector keeps the escapes. Upstream's <code>matchCapabilityChanges</code> is not used: it matches either direction, so every entrypoint that drops root fires it</td>
+<td>A container process that changed mount, pid, network or user namespace after exec, except <code>runc</code>. The hook runs on every exec and fork; the selector keeps the escapes. Upstream's <code>matchCapabilityChanges</code> is not used: it matches either direction, so every entrypoint that drops root fires it</td>
 <td>Yes: <code>TetragonCredentialsEscalated</code></td>
 </tr>
 <tr>
 <td><code>exec-from-writable-path</code></td>
 <td><code>security_bprm_check</code></td>
-<td>A container executing a file under <code>/tmp/</code>, <code>/var/tmp/</code>, <code>/dev/shm/</code>, <code>/run/</code>, <code>/var/run/</code>, <code>/shared/</code>, <code>/controller/</code> or <code>/plugins/</code>, except the two binaries an init container copies there; the alert leaves out <code>go</code> in the <code>arc-jobs</code> workflow pods, the <code>claude-*</code> <a href="../security-policies/#agent-rbac">agent sessions</a>, which build and run code, and <code>kustomize</code> running Argo CD's <code>/tmp</code> Helm wrapper</td>
+<td>A container executing a file from a writable or shared mount such as <code>/tmp/</code> or <code>/dev/shm/</code>, except the binaries an init container copies there</td>
 <td>Yes: <code>TetragonExecFromWritablePath</code></td>
 </tr>
 <tr>
 <td><code>library-from-writable-path</code></td>
 <td><code>security_mmap_file</code></td>
-<td>The same paths mapped with <code>PROT_EXEC</code>, which is how a dropped shared library loads, except the native libraries runtimes unpack under <code>/tmp</code> on every start: Alloy's Snowflake driver (<code>/tmp/gosnowflake-cgo*</code>) and zstd-jni in Dependency-Track (<code>/tmp/libzstd-jni-*</code>); the alert leaves out the same two</td>
+<td>The same paths mapped with <code>PROT_EXEC</code>, which is how a dropped shared library loads, except the native libraries runtimes unpack on every start</td>
 <td>Yes: <code>TetragonLibraryFromWritablePath</code></td>
 </tr>
 <tr>
 <td><code>privileges-raise</code>, <code>privileges-raise-gid</code>, <code>privileges-raise-gid-argocd</code></td>
 <td>The <code>__sys_set*uid</code> and <code>__sys_set*gid</code> family</td>
-<td>Any setuid or setgid to root inside a container. A record: root re-asserting root is routine (<code>logrotate</code>), and a setuid binary that actually raises privileges is <code>TetragonPrivilegedExec</code>. <code>runc</code>, which sets the ids on every container start, is dropped in the kernel. The redis-ha busybox calls setgid on every applet, so the gid hooks leave out pods labelled <code>app: redis-ha</code> in <code>argocd</code> only; one <code>podSelector</code> cannot say "this label in that namespace", hence two gid policies</td>
+<td>Any setuid or setgid to root inside a container. A record: root re-asserting root is routine, and a setuid binary that actually raises privileges is <code>TetragonPrivilegedExec</code>. One <code>podSelector</code> cannot say "this label in that namespace", hence two gid policies</td>
 <td>No</td>
 </tr>
 <tr>
 <td><code>bpf-program-load</code></td>
 <td><code>bpf_check</code></td>
-<td>A BPF program load from a container; the alert leaves out <code>cilium</code>, <code>kube-system</code> and the agent loading its sensors before it knows its pod</td>
+<td>A BPF program load from a container</td>
 <td>Yes: <code>TetragonBpfProgramLoaded</code></td>
 </tr>
 <tr>
 <td><code>kernel-module-load</code></td>
 <td><code>security_kernel_module_request</code>, <code>security_kernel_read_file</code>, <code>add_taint</code></td>
-<td>A module requested by name or read from a container, minus the <code>net-pf-2-proto-262</code> and <code>net-pf-10-proto-262</code> MPTCP probes of Go binaries and haproxy; the alert leaves out <code>rook-ceph</code>, whose CSI plugin loads <code>rbd</code>, and the sessions' <code>rex</code> asking the autoloader. The third hook fires on the unsigned-module taint, host included, as <code>module_sig_check</code> accepts an unsigned module when Flatcar does not enforce signatures (<code>CONFIG_MODULE_SIG</code> without <code>_FORCE</code>)</td>
+<td>A module requested by name or read from a container. The third hook fires on the unsigned-module taint, host included, as <code>module_sig_check</code> accepts an unsigned module when Flatcar does not enforce signatures (<code>CONFIG_MODULE_SIG</code> without <code>_FORCE</code>)</td>
 <td>Yes: <code>TetragonKernelModuleLoaded</code>; <code>TetragonUnsignedKernelModule</code> from Loki</td>
 </tr>
 <tr>
 <td><code>dns-outside-cluster</code></td>
 <td><code>ip_output</code></td>
-<td>A port 53 packet from a container to anything but the kube-dns ClusterIP: a hard-coded resolver, tunnel or exfiltration. The hook sees TCP and UDP, so musl's unconnected sends count; the alert skips pod and service addresses, CoreDNS's own, data-less TCP, which a timer sends under any process, <code>kube-system</code>, where CoreDNS forwards upstream, and <code>cert-manager</code>, whose DNS-01 check asks authoritative servers</td>
+<td>A port 53 packet from a container to anything but the kube-dns ClusterIP: a hard-coded resolver, tunnel or exfiltration. The hook sees TCP and UDP, so musl's unconnected sends count</td>
 <td>Yes: <code>TetragonDnsOutsideCluster</code> from Loki</td>
 </tr>
 <tr>
 <td><code>mount-in-container</code></td>
 <td><code>security_sb_mount</code></td>
-<td>Any mount from a container except by <code>runc</code>, which mounts rootfs, proc and sysfs on every start. Escapes start with a mount of the host's disk, cgroup or proc; the alert leaves out <code>rook-ceph</code>, <code>cilium</code> and <code>kube-system</code>, which mount by design, and <code>/proc/self/exe</code> in the <code>arc-jobs</code> and <code>arc-builds</code> workflow pods: buildah mounting in its user namespace</td>
+<td>Any mount from a container except by <code>runc</code>. Escapes start with a mount of the host's disk, cgroup or proc</td>
 <td>Yes: <code>TetragonMountInContainer</code></td>
 </tr>
 <tr>
 <td><code>ptrace-in-container</code></td>
 <td><code>security_ptrace_access_check</code></td>
-<td>An attach-mode access to another process from a container: ptrace, <code>process_vm_writev</code>, <code>/proc/&lt;pid&gt;/mem</code>. The read mode <code>ps</code> uses is left alone; the alert leaves out the sessions' <code>rex</code></td>
+<td>An attach-mode access to another process from a container: ptrace, <code>process_vm_writev</code>, <code>/proc/&lt;pid&gt;/mem</code>. The read mode <code>ps</code> uses is left alone</td>
 <td>Yes: <code>TetragonPtraceInContainer</code></td>
 </tr>
 <tr>
@@ -2989,25 +3020,30 @@ taint hook of <code>kernel-module-load</code> record the host too. Every hook ca
 <tr>
 <td><code>unprivileged-user-namespace-arc-jobs</code></td>
 <td><code>create_user_ns</code></td>
-<td>Records the same in <code>arc-jobs</code> and <code>arc-builds</code>; see <a href="../github-runners/">GitHub runners</a></td>
+<td>Records the same in the ARC job namespaces; see <a href="../github-runners/">GitHub runners</a></td>
 <td>No; every image build would fire it</td>
 </tr>
 <tr>
 <td><code>egress-outside-cluster</code></td>
 <td><code>security_socket_connect</code></td>
 <td>An IPv4 <code>connect()</code>, TCP or UDP, from a container to anything outside the pod, service and site ranges</td>
-<td>No; ACME, S3, the Trivy database and Home Assistant all do this routinely</td>
+<td>No; ACME, S3 and the Trivy database all do this routinely</td>
 </tr>
 </tbody>
 </table>
-<p>The first policy's allow list is what reads key material in steady state. Add a binary there only after
+<p>The per-policy exemptions are in
+<a href="https://github.com/JanWelker/homelab/blob/main/payload/platform/tetragon/tracingpolicies.yaml"><code>tracingpolicies.yaml</code></a>
+(kernel-side) and the alert exclusions in
+<a href="https://github.com/JanWelker/homelab/blob/main/payload/platform/tetragon/prometheusrule.yaml"><code>prometheusrule.yaml</code></a>
+(alert-side).</p>
+<p><code>sensitive-file-access</code>'s allow list is what reads key material in steady state. Add a binary there only after
 confirming it in the export; a person running <code>cat</code> on a node is exactly what
 the policy is for. A binary path is only trusted together with the host
 network namespace: any image can ship <code>/usr/local/bin/etcd</code>, but only a
 privileged namespace can run it with <code>hostNetwork</code>. The exemption stays in the
 kernel because the <code>podSelector</code> pitfall below would miss a pod that reads a
 key at start; namespace and workload exemptions go in the alert.</p>
-<p>The third policy is the runtime half of an image check: nothing in an image
+<p><code>exec-from-writable-path</code> is the runtime half of an image check: nothing in an image
 lives on those paths, so a binary executing from one was written after the
 container started. The policy names the mounts this cluster puts binaries
 into, since an emptyDir can be mounted anywhere; a <code>readOnlyRootFilesystem</code>

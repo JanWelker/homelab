@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -1834,6 +1836,8 @@
       
         
       
+        
+      
     
     
     
@@ -2278,6 +2282,33 @@
     
   
   Host Firewall Rollout 2026-11-18
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operations/rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
 
     
   </span>
@@ -2834,9 +2865,9 @@ a minute without a restart.</p>
 </span></code></pre></div>
 <h2 id="pitfalls">Pitfalls<a class="headerlink" href="#pitfalls" title="Permanent link">&para;</a></h2>
 <ul>
-<li><strong>A CoreDNS bump may need a Corefile change.</strong> kubeadm migrated the Corefile
-  between releases; now the Renovate PR waits for a human, who reads the
-  release notes for removed or renamed plugins first.</li>
+<li><strong>A CoreDNS bump may need a Corefile change.</strong> A human merges every CoreDNS
+  update and reads the release notes for removed or renamed plugins first; the
+  rule is in <code>renovate.json</code>.</li>
 <li><strong><code>kubeadm upgrade</code> without <code>addon/coredns</code> in <code>--skip-phases</code></strong> rewrites the
   Deployment to kubeadm's spec; Argo CD's self-heal reverts it, but the pods
   roll twice. <code>make kube-upgrade</code> and the

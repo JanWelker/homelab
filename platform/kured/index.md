@@ -14,7 +14,7 @@
 
 ## Configuration
 
-An update stages on disk and signals it by touching `/run/reboot-required`, Kured's default sentinel, on tmpfs so a reboot clears it.
+An update stages on disk and signals it by touching `/run/reboot-required`, on tmpfs so a reboot clears it. `rebootSentinel` in `application.yaml` names the same file as `/var/run/reboot-required`, through the `/var/run` symlink.
 
 | Mechanism | Stages | Signals by |
 | --- | --- | --- |
@@ -61,11 +61,11 @@ The local `maintenance-gate` sidecar adds `KuredMaintenanceNotReady` only to Kur
 - Ceph `HEALTH_OK` and all known pools' placement groups active and clean.
 - All expected OpenBao replicas Ready and unsealed, plus an unsealed active scrape.
 
-Update the expected identities with changes to etcd membership or OpenBao replicas. Check [Prometheus placement](<https://homelab.wlkr.ch/platform/monitoring/index.md#prometheus-placement-after-worker-loss>) before rolling workers.
+Update the expected identities with changes to etcd membership or OpenBao replicas. Check [Prometheus placement](<https://homelab.wlkr.ch/platform/monitoring/index.md#prometheus-placement>) before rolling workers.
 
 ## Usage
 
-To pause reboots, take the free lock by hand; the Flatcar timer recreates cleared sentinels. Before releasing a real node's stuck lock, verify that its reboot and cordon state are resolved and the cluster has recovered.
+To pause reboots, take the free lock by hand; the Flatcar timer recreates cleared sentinels.
 
 ```bash
 kubectl -n kured annotate ds kured weave.works/kured-node-lock='{"nodeID":"manual"}'
@@ -78,7 +78,7 @@ To reboot nodes on Kured's next pass:
 make reboot-all LIMIT=<node>         # no LIMIT: all nodes
 ```
 
-`NodeRebootPending` fires when a sentinel outlasts its rule's `for`.
+`NodeRebootPending` fires when a sentinel outlasts its rule's `for`. For the order to reboot several nodes in, see [Rolling out to several nodes](<https://homelab.wlkr.ch/operations/nodes/index.md#rolling-out-to-several-nodes>).
 
 ## Health check
 
@@ -89,13 +89,14 @@ kubectl -n kured logs -l app.kubernetes.io/name=kured -c maintenance-gate --tail
 kubectl -n monitoring port-forward svc/kube-prometheus-stack-prometheus 9090:9090
 ```
 
-In Prometheus, query `kured_reboot_required == 1` for queued nodes, `kured:maintenance_check` for the failing component and `time() - timestamp(kured:maintenance_ready)` for the proof's age. A missing check means inspect scrape targets and the rule group, not assume health. A missing readiness sample with green checks means the recovery window is incomplete. For OpenBao, [a sealed replica](<https://homelab.wlkr.ch/platform/openbao/index.md#a-sealed-replica>); for storage, check `ceph status`; for etcd, check every endpoint's health.
+In Prometheus, query `kured_reboot_required == 1` for queued nodes, `kured:maintenance_check` for the failing component and `time() - timestamp(kured:maintenance_ready)` for the proof's age. A missing check means inspect scrape targets and the rule group, not assume health. A missing readiness sample with green checks means the recovery window is incomplete. For OpenBao, [a sealed replica](<https://homelab.wlkr.ch/platform/openbao/index.md#a-sealed-replica>); for storage, check `ceph status`; for etcd, check every endpoint's health. The gate's own rollout test is in [Kured maintenance gate rollout](<https://homelab.wlkr.ch/operations/rollout-checkpoints-2027-01-01/index.md#kured-maintenance-gate-rollout>).
 
-Pause reboots during the gate rollout. Verify the DaemonSet has rolled and the rules are evaluating. Port-forward a new Kured pod on `9091` and query what Kured actually sees before releasing the manual lock:
+## Recovery
 
-```bash
-curl -fsS localhost:9091/api/v1/query --data-urlencode 'query=ALERTS' \
-  | jq -r '.data.result[] | select(.metric.alertstate=="firing") | .metric.alertname'
-```
+### Lost or stuck lock
 
-In a controlled exercise, queue a second node while the first recovers. Verify that `KuredMaintenanceNotReady` (or an upstream query error) holds the second drain until telemetry and component health recover, then watch the next sentinel proceed. The proxy relies on exporters to report current state; a fresh scrape timestamp cannot detect an exporter silently replaying cached health.
+The lock has no TTL, so a holder that died mid-reboot blocks every other node.
+
+1. Read the holder from the annotation in the [Health check](<#health-check>). It is `manual` only if you took it under [Usage](<#usage>).
+2. Confirm the holder's reboot and cordon state are resolved: `Ready` and not `SchedulingDisabled` (`kubectl uncordon <node>` if the reboot finished), and every gate in the [Health check](<#health-check>) clear.
+3. Release it with the annotation removal shown under [Usage](<#usage>). Kured then picks the next queued node at its next `period`.

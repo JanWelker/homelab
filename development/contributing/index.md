@@ -39,7 +39,7 @@ Admission conformance installs prerequisites and fixtures in disposable `kind-*`
 
 ## Make targets
 
-Every target in the `Makefile`, and the page that explains it. The ones that touch the cluster read `output/kubeconfig` (`KUBECONFIG=<file>` picks another).
+The targets a contributor needs, and the page that explains each; `make help` lists them all. The ones that touch the cluster read `output/kubeconfig` (`KUBECONFIG=<file>` picks another).
 
 | Target | Does | Page |
 | --- | --- | --- |
@@ -52,7 +52,7 @@ Every target in the `Makefile`, and the page that explains it. The ones that tou
 | `reinstall` | Arms a node (`LIMIT=<node>`) or, after a typed confirmation, every node to wipe and install on its next network boot | [Node Lifecycle](<https://homelab.wlkr.ch/operations/nodes/index.md#rebuilding-or-repartitioning-a-node>) |
 | `reinstall-cancel` | Disarms them again | [Switching back to local boot](<https://homelab.wlkr.ch/architecture/boot-process/index.md#switching-back-to-local-boot>) |
 | `kubeconfig` | Copies the admin kubeconfig to `output/kubeconfig` | [Quickstart](<https://homelab.wlkr.ch/quickstart/index.md#setup>) |
-| `check-context` | Guard the cluster targets depend on: fails without a kubeconfig |  |
+| `check-context` | Shows the kubeconfig and context `make` uses; fails if the file is missing |  |
 | `bootstrap` | `install-cilium`, `install-argo`, `bootstrap-apps` in one go | [Quickstart](<https://homelab.wlkr.ch/quickstart/index.md#setup>) |
 | `install-cilium` | Gateway API CRDs and Cilium, at the pinned versions | [Quickstart](<https://homelab.wlkr.ch/quickstart/index.md#setup>) |
 | `install-argo` | The argo-cd chart, at the pinned version | [Quickstart](<https://homelab.wlkr.ch/quickstart/index.md#setup>) |
@@ -114,7 +114,7 @@ uv run zensical build   # one-off build into site/ (gitignored)
 - Every page is registered in `nav`; cross-references are relative Markdown paths (`platform/openbao.md`, `../quickstart.md`) so they resolve on the site and on GitHub.
 - Diagrams use Mermaid fences; the runtime is a [vendored asset](<#vendored-assets>).
 - Markdown is linted by `lint-markdown.yaml` and the `markdownlint-cli2` pre-commit hook. `MD046`: a blank line followed by an indented line reads as a code block, so keep `!!!` admonition bodies to a single paragraph. `MD007`: nested lists indent by four spaces.
-- Inline HTML is limited to `<div>` (`MD033` in `.markdownlint-cli2.yaml`), which the card grids on hub pages need.
+- Inline HTML is limited to `<div>` (`MD033` in `.markdownlint-cli2.yaml`), for the hub-page card grids.
 - Theme templates are overridden by a same-named file under `overrides/` (`theme.custom_dir`): `partials/source.html` drops the repository-facts call that 404s without releases, and `main.html` loads the [site search](<https://homelab.wlkr.ch/development/site-search/index.md>) script.
 
 ### Vendored assets
@@ -126,7 +126,7 @@ The site serves fonts and Mermaid itself, making no third-party requests:
 | [Inter](<https://github.com/rsms/inter/releases>), [JetBrains Mono](<https://github.com/JetBrains/JetBrainsMono/releases>) | `docs/assets/fonts/`, declared by `docs/stylesheets/fonts.css` (`theme.font = false`) | `scripts/update-fonts.sh` |
 | [Mermaid](<https://www.npmjs.com/package/mermaid>) | `docs/assets/javascripts/`, loaded by `extra_javascript`, which stops the theme fetching it from unpkg.com | `scripts/update-mermaid.sh` |
 
-Licences sit next to the files; Renovate tracks the pins.
+Licences sit beside the files.
 
 > [!WARNING]
 >

@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -1801,6 +1803,8 @@
       
         
       
+        
+      
     
     
     
@@ -2257,6 +2261,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operations/rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -2662,10 +2693,12 @@
 
 
 <h1 id="ansible-configuration">Ansible Configuration<a class="headerlink" href="#ansible-configuration" title="Permanent link">&para;</a></h1>
-<p>Ansible never edits a node's files: it renders Ignition configs on the
-deployment host — the one the PXE environment
+<p>Ignition applies a node's configuration, not Ansible: Ansible renders the
+Ignition configs on the deployment host — the one the PXE environment
 <a href="../boot-process/#3-install-bootstrap">runs to install</a>, the node config, and a
-reprovision variant — and Ignition applies them on a first boot. A change under
+reprovision variant — and Ignition applies them on a first boot. The exceptions
+are <code>reprovision.yaml</code>, which stages the reset on the node, and <code>config.yaml</code>,
+which runs a script on a control plane. A change under
 <code>ansible/</code> reaches a running node by a
 <a href="../../operations/nodes/#reprovisioning-a-node">reprovision</a>. The directory
 layout is in <a href="../#repository-layout">Repository layout</a>.</p>
@@ -2673,21 +2706,17 @@ layout is in <a href="../#repository-layout">Repository layout</a>.</p>
 <p><code>ansible/inventory.yaml</code> is the single source of truth for the machines; every
 generated artifact comes from it, and the values are baked into the output
 rather than read at boot. The variables are described in
-<a href="../../quickstart/#setup">Quickstart step 2</a>. Every playbook targets the
-<code>k8s_nodes</code> group, the parent of <code>control_plane</code> and <code>workers</code>, which carries
-<code>ansible_user</code> and the SSH options.</p>
+<a href="../../quickstart/#setup">Quickstart step 2</a>. <code>k8s_nodes</code> is the parent of
+<code>control_plane</code> and <code>workers</code> and carries <code>ansible_user</code> and the SSH options;
+each playbook's <code>hosts:</code> line says what it targets.</p>
 <div class="admonition warning">
 <p class="admonition-title">Every edit needs a regeneration, and some need two</p>
 <p><code>make config</code> re-renders the Ignition configs, PXE menus and router config from the inventory; <code>make download</code> fetches what <code>flatcar_channel</code>, <code>flatcar_version</code>, <code>syslinux_version</code> and <code>kubernetes_version</code> name. The Flatcar, Kubernetes and kube-vip versions are rendered into the configs too, so a version bump needs <code>make artifacts</code>, which runs both. Which target reads which variable is in the <a href="../../quickstart/#setup">Quickstart table</a>. An edit followed by neither changes nothing at all, silently.</p>
 </div>
-<p><code>bootstrap_cluster</code> in the <code>control_plane</code> group decides whether the first
-control-plane host renders <code>kubeadm init</code> (<code>true</code>, the first install) or, like
-every other control plane, <code>kubeadm join --control-plane</code> (<code>false</code>, every
-rebuild). A rebuilt node that ran <code>init</code> would start a second cluster on the
-same VIP — see <a href="../../operations/nodes/#rebuilding-or-repartitioning-a-node">Rebuilding a node</a>.</p>
-<p><code>kube_vip_version</code> only sets the bootstrap static pod that gives <code>kubeadm init</code>
-a VIP; once ArgoCD syncs, <code>payload/platform/kube-vip/</code> takes over and its image
-is what runs — see <a href="../../operations/control-plane-vip/">Control Plane VIP</a>.</p>
+<p><code>bootstrap_cluster</code> and <code>kube_vip_version</code> are in the
+<a href="../../quickstart/#setup">Quickstart table</a>; a rebuilt node that ran
+<code>kubeadm init</code> would start a second cluster on the same VIP — see
+<a href="../../operations/nodes/#rebuilding-or-repartitioning-a-node">Rebuilding a node</a>.</p>
 <h2 id="playbooks">Playbooks<a class="headerlink" href="#playbooks" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -2720,6 +2749,10 @@ is what runs — see <a href="../../operations/control-plane-vip/">Control Plane
 <tr>
 <td><code>kube-certs.yaml</code></td>
 <td><code>make kube-certs</code>: <a href="../../operations/upgrades/#control-plane-certificates">certificate renewal</a></td>
+</tr>
+<tr>
+<td><code>selinux-canary.yaml</code></td>
+<td>Trials SELinux enforcement on one worker (<code>--limit &lt;worker&gt;</code>), run by hand — see <a href="../../platform/security-profiles-operator/">Security Profiles Operator</a></td>
 </tr>
 <tr>
 <td><code>kubeconfig.yaml</code></td>

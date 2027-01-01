@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -1896,6 +1898,8 @@
       
         
       
+        
+      
     
     
     
@@ -2340,6 +2344,33 @@
     
   
   Host Firewall Rollout 2026-11-18
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operations/rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
 
     
   </span>
@@ -2975,14 +3006,13 @@ Port 80 and <code>infra-gateway</code> admit named namespaces only;
 address, which forwards ports 80 and 443 to the Gateway.</p>
 <p><code>payload/platform/cilium/rbac-gateway-fix.yaml</code> supplies Ingress and IngressClass
 read access missing with the Ingress controller disabled. Retry removing it
-on a chart major.</p>
+on a chart major. The CRDs come from <code>gateway-api-crds</code> and are applied
+before Argo CD starts; see <a href="../cilium/#installation">Cilium &rarr; Installation</a>.</p>
 <h3 id="backend-protocol">Backend protocol<a class="headerlink" href="#backend-protocol" title="Permanent link">&para;</a></h3>
 <p><code>gatewayAPI.enableAppProtocol</code> lets Envoy use h2c instead of HTTP/1.1 for
 Service ports declaring <code>appProtocol: kubernetes.io/h2c</code>. The Gateway
 translates gRPC-web to native gRPC for the <a href="../argocd/#cli-access">Argo CD CLI</a>
 <code>GRPCRoute</code>.</p>
-<p><code>make install-cilium</code> applies <code>standard-install.yaml</code> before Argo CD starts.
-It reads the tag from <code>gateway-api-crds</code>, which applies <code>config/crd/standard</code>.</p>
 <h3 id="ssh-listener">SSH listener<a class="headerlink" href="#ssh-listener" title="Permanent link">&para;</a></h3>
 <p>Each agent chart ships a <code>TLSRoute</code> for <code>&lt;session&gt;.ssh.wlkr.ch</code>, carrying SSH
 over TLS on port 443.</p>
@@ -3050,7 +3080,10 @@ name:</p>
 <code>payload/platform/cilium/httproute.yaml</code>.</p>
 <h3 id="route-hostnames">Route hostnames<a class="headerlink" href="#route-hostnames" title="Permanent link">&para;</a></h3>
 <p><code>apps-gateway</code> admits every namespace; the <code>route-hostnames-reserved</code>
-<a href="../security-policies/#admission-policies">policy</a> reserves names:</p>
+<a href="../security-policies/#admission-policies">policy</a> reserves names. Its <code>owners</code>
+map ties each registered name to the one namespace that may route it, and a
+new name extends that map in
+<a href="https://github.com/JanWelker/homelab/blob/main/payload/platform/security/admission-policies.yaml"><code>admission-policies.yaml</code></a>:</p>
 <table>
 <thead>
 <tr>
@@ -3068,8 +3101,8 @@ name:</p>
 <td><code>claude-&lt;session&gt;</code></td>
 </tr>
 <tr>
-<td><code>auth.k8s.wlkr.ch</code>, <code>vault.infra.k8s.wlkr.ch</code>, <code>advent.wollbi.ch</code>, <code>fest.wollbi.ch</code>, <code>wlkr.ch</code></td>
-<td><code>authentik</code>, <code>openbao</code>, <code>advent-wollbi</code>, <code>fest-wollbi</code>, <code>wlkr-ch</code>; a new name extends <code>owners</code></td>
+<td>Any other name in <code>owners</code></td>
+<td>Its owner namespace</td>
 </tr>
 <tr>
 <td>No hostname</td>
@@ -3078,49 +3111,34 @@ name:</p>
 </tbody>
 </table>
 <h2 id="health-check">Health check<a class="headerlink" href="#health-check" title="Permanent link">&para;</a></h2>
-<p>Expect <code>http=1</code> (redirect only) on both.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="k">for</span><span class="w"> </span>gw<span class="w"> </span><span class="k">in</span><span class="w"> </span>apps-gateway<span class="w"> </span>infra-gateway<span class="p">;</span><span class="w"> </span><span class="k">do</span>
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span>kubectl<span class="w"> </span>get<span class="w"> </span>gateway<span class="w"> </span><span class="s2">"</span><span class="nv">$gw</span><span class="s2">"</span><span class="w"> </span>-n<span class="w"> </span>kube-system<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">    </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.metadata.name}: {range .status.listeners[*]}{.name}={.attachedRoutes} {end}{"\n"}'</span>
 </span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="k">done</span>
 </span></code></pre></div>
+<p><code>http=1</code> on both: the redirect route in <code>http-redirect.yaml</code>. Each HTTPS listener counts the routes that selected
+it by <code>sectionName</code>, so a listener a route should use but shows <code>0</code> means that
+route names another one.</p>
 <h3 id="envoy-rollout-checks">Envoy rollout checks<a class="headerlink" href="#envoy-rollout-checks" title="Permanent link">&para;</a></h3>
 <p><a href="https://docs.cilium.io/en/v1.20/network/servicemesh/gateway-api/gateway-api/#externaltrafficpolicy-for-loadbalancer-or-nodeport-services">Cilium sends Gateway traffic to local Envoy</a>. With
 <code>externalTrafficPolicy: Cluster</code>, <a href="https://docs.cilium.io/en/v1.20/network/bgp-control-plane/bgp-control-plane-configuration/#externaltrafficpolicy-internaltrafficpolicy">BGP can keep advertising</a>;
 <code>Local</code> is <a href="https://docs.cilium.io/en/v1.20/network/l2-announcements/#limitations">incompatible with L2 announcements</a>, and its Gateway
-health-check port does not measure Envoy readiness.</p>
-<ol>
-<li>In an isolated lab matching the pinned chart and speaker topology, check
-   Service VIPs, policies, DaemonSet strategies, L2 leases and router next
-   hops. Agree the observation window, maximum loss and recovery time per
-   Gateway and path.</li>
-<li>
-<p>With synchronized clocks, sample both VIPs from on-link and BGP-routed
-   clients, from baseline through recovery. Use stable, unauthenticated
-   <code>200</code> routes. The sampler preserves hostname and TLS verification while
-   bypassing DNS and proxies.</p>
+health-check port does not measure Envoy readiness. To measure a rollout, in a
+lab matching the pinned chart and speaker topology, restart one Envoy at a time
+(each current L2 holder, then a BGP advertising node) while sampling both VIPs
+from on-link and BGP-routed clients against stable, unauthenticated <code>200</code>
+routes. The sampler keeps hostname and TLS verification and bypasses DNS and
+proxies:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>python3<span class="w"> </span>scripts/probe-gateway.py<span class="w"> </span><span class="s2">"</span><span class="nv">$HOST</span><span class="s2">"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$VIP</span><span class="s2">"</span><span class="w"> </span>/healthz<span class="w"> </span>--seconds<span class="w"> </span><span class="m">120</span><span class="w"> </span>&gt;<span class="w"> </span><span class="s2">"</span><span class="nv">$GATEWAY</span><span class="s2">-</span><span class="nv">$PATH_LABEL</span><span class="s2">.csv"</span>
 </span></code></pre></div>
-</li>
-<li>
-<p>Restart one lab Envoy at a time: each current L2 holder, then a BGP
-   advertising node. Confirm ingress with neighbor MACs and router flow/next-hop
-   evidence (CSV timestamps and source ports when available). If ECMP misses
-   the target, rerun with lab routing selecting it. Log restart, lease/route
-   changes and replacement readiness; restore baseline before continuing.</p>
-</li>
-<li>Record failed/total probes (non-200 or curl error), longest failure window
-   and time from restart to sustained success in <a href="https://github.com/JanWelker/homelab/issues/2125">#2125</a>.
-   Note whether traffic moved or the same proxy recovered. If traffic still
-   reaches unavailable Envoy, gate rollout on readiness or tested route
-   withdrawal, then repeat. Measure speaker loss separately from proxy restart.</li>
-</ol>
-<p>Public listener hybrid TLS remains gated on stable Cilium 1.21 and Renovate
-(<a href="https://github.com/JanWelker/homelab/issues/1919">#1919</a>).</p>
+<p>If traffic still reaches an unavailable Envoy, gate the rollout on readiness or
+tested route withdrawal, then repeat. Measure speaker loss separately from
+proxy restart. The lab procedure and its recorded results are in
+<a href="../../operations/rollout-checkpoints-2027-01-01/#envoy-rollout-checks">Envoy rollout checks</a>.</p>
 <h2 id="pitfalls">Pitfalls<a class="headerlink" href="#pitfalls" title="Permanent link">&para;</a></h2>
 <div class="admonition danger">
 <p class="admonition-title">Always set <code>sectionName</code></p>
-<p>Port 80 admits only <code>kube-system</code>, so a route that names no listener fails to attach there; on <code>apps-gateway</code> it still attaches to every HTTPS listener it matches.</p>
+<p>Admission refuses a route with hostnames whose <code>parentRefs</code> lack a <code>sectionName</code>, or name a listener other than the one its domain needs; the mapping is in the <code>route-hostnames-reserved</code> policy (<a href="https://github.com/JanWelker/homelab/blob/main/payload/platform/security/admission-policies.yaml"><code>admission-policies.yaml</code></a>). Port 80 admits only <code>kube-system</code>, so an app route never attaches there.</p>
 </div>
 <div class="admonition warning">
 <p class="admonition-title">Two apps can claim the same hostname</p>

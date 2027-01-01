@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -1729,6 +1731,8 @@
       
         
       
+        
+      
     
     
     
@@ -2188,6 +2192,33 @@
 
                 
               
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
             </ul>
           </nav>
         
@@ -2542,6 +2573,8 @@
       
         
       
+        
+      
     
     
     
@@ -2617,8 +2650,8 @@ power loss.</p>
 <li>
 <p><strong><a href="upgrades/">Updates &amp; Upgrades</a></strong></p>
 <hr />
-<p>The three mechanisms that update a node, and how to move a minor version
-deliberately.</p>
+<p>How OS and Kubernetes updates reach a node, and how to move a minor
+version deliberately.</p>
 </li>
 <li>
 <p><strong><a href="backups/">Backups &amp; Recovery</a></strong></p>
@@ -2628,8 +2661,8 @@ deliberately.</p>
 <li>
 <p><strong><a href="control-plane-vip/">Control Plane VIP</a></strong></p>
 <hr />
-<p>How the API server address survives losing the node that answers it, and
-how to migrate a cluster built without it.</p>
+<p>How the API server address survives losing the node that answers it, how
+to check it and what to do when its DaemonSet will not start.</p>
 </li>
 <li>
 <p><strong><a href="encryption-key-rotation/">Encryption Key Rotation</a></strong></p>
@@ -2649,7 +2682,8 @@ how to migrate a cluster built without it.</p>
 <a href="network-policy-audit-2026-09-27/">2026-09-27</a> and
 <a href="network-policy-audit-2026-10-16/">2026-10-16</a>, host firewall
 <a href="host-firewall-inventory-2026-10-30/">inventory</a> and
-<a href="host-firewall-rollout-2026-11-18/">rollout</a>.</p>
+<a href="host-firewall-rollout-2026-11-18/">rollout</a>, rollout
+<a href="rollout-checkpoints-2027-01-01/">checkpoints</a>.</p>
 <h2 id="routine-health-check">Routine health check<a class="headerlink" href="#routine-health-check" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -2677,7 +2711,7 @@ how to migrate a cluster built without it.</p>
 </tr>
 <tr>
 <td><code>kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph status</code></td>
-<td><code>HEALTH_OK</code>, and an OSD count matching your node count</td>
+<td><code>HEALTH_OK</code>, and an OSD count matching your worker count; control planes run no OSD</td>
 </tr>
 <tr>
 <td><code>bao status</code> on <a href="../platform/openbao/#health-check">every OpenBao pod</a>, each seals on its own</td>
@@ -2685,11 +2719,10 @@ how to migrate a cluster built without it.</p>
 </tr>
 </tbody>
 </table>
-<p>The Rook toolbox pod is enabled, so <code>ceph status</code>, <code>ceph osd tree</code> and
-<code>ceph health detail</code> need nothing installed. Ceph metrics are scraped and
-Ceph's own alerting rules are loaded, so a degraded pool reaches Prometheus
-without anyone running <code>ceph status</code>; run it anyway, because it is the fastest
-way to see <em>why</em> — see <a href="../platform/rook-ceph/#monitoring">Rook-Ceph &rarr; Monitoring</a>.</p>
+<p><code>ceph status</code>, <code>ceph osd tree</code> and <code>ceph health detail</code> run in the Rook
+toolbox. Ceph's alerting rules reach Prometheus by themselves, but <code>ceph status</code>
+is the fastest way to see <em>why</em> — see
+<a href="../platform/rook-ceph/#monitoring">Rook-Ceph &rarr; Monitoring</a>.</p>
 
 
 

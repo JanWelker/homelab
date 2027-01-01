@@ -421,6 +421,8 @@
       
         
       
+        
+      
     
     
     
@@ -1727,6 +1729,8 @@
       
         
       
+        
+      
     
     
     
@@ -2171,6 +2175,33 @@
     
   
   Host Firewall Rollout 2026-11-18
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operations/rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
 
     
   </span>
@@ -2834,8 +2865,8 @@ workflow comments the rendered manifest diff; read it, since a three-line
 values change can render as two hundred lines of different objects. All
 workflows: <a href="../maintenance/#ci-workflows">Maintenance</a>.</p>
 <h2 id="make-targets">Make targets<a class="headerlink" href="#make-targets" title="Permanent link">&para;</a></h2>
-<p>Every target in the <code>Makefile</code>, and the page that explains it. The ones that
-touch the cluster read <code>output/kubeconfig</code> (<code>KUBECONFIG=&lt;file&gt;</code> picks
+<p>The targets a contributor needs, and the page that explains each; <code>make help</code>
+lists them all. The ones that touch the cluster read <code>output/kubeconfig</code> (<code>KUBECONFIG=&lt;file&gt;</code> picks
 another).</p>
 <table>
 <thead>
@@ -2893,7 +2924,7 @@ another).</p>
 </tr>
 <tr>
 <td><code>check-context</code></td>
-<td>Guard the cluster targets depend on: fails without a kubeconfig</td>
+<td>Shows the kubeconfig and context <code>make</code> uses; fails if the file is missing</td>
 <td></td>
 </tr>
 <tr>
@@ -3033,7 +3064,7 @@ section in <code>nav</code> needs an entry there too.</p>
     a code block, so keep <code>!!!</code> admonition bodies to a single paragraph.
     <code>MD007</code>: nested lists indent by four spaces.</li>
 <li>Inline HTML is limited to <code>&lt;div&gt;</code> (<code>MD033</code> in <code>.markdownlint-cli2.yaml</code>),
-    which the card grids on hub pages need.</li>
+    for the hub-page card grids.</li>
 <li>Theme templates are overridden by a same-named file under <code>overrides/</code>
     (<code>theme.custom_dir</code>): <code>partials/source.html</code> drops the repository-facts
     call that 404s without releases, and <code>main.html</code> loads the
@@ -3062,7 +3093,7 @@ section in <code>nav</code> needs an entry there too.</p>
 </tr>
 </tbody>
 </table>
-<p>Licences sit next to the files; Renovate tracks the pins.</p>
+<p>Licences sit beside the files.</p>
 <div class="admonition warning">
 <p class="admonition-title">A vendored-asset PR needs a second commit</p>
 <p>Renovate moves the pin but cannot write the files. Check out the branch, run <code>make fonts</code> or <code>make mermaid</code>, and commit the result. <code>fonts-check.yaml</code> runs the matching <code>-check</code> target, which fails the branch until that commit arrives and so holds the automerge. Mermaid stays on the theme's major.</p>

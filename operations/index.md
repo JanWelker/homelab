@@ -16,7 +16,7 @@ Everything here assumes a cluster that is already up; for first provisioning see
 
   ---
 
-  The three mechanisms that update a node, and how to move a minor version deliberately.
+  How OS and Kubernetes updates reach a node, and how to move a minor version deliberately.
 - **[Backups & Recovery](<https://homelab.wlkr.ch/operations/backups/index.md>)**
 
   ---
@@ -26,7 +26,7 @@ Everything here assumes a cluster that is already up; for first provisioning see
 
   ---
 
-  How the API server address survives losing the node that answers it, and how to migrate a cluster built without it.
+  How the API server address survives losing the node that answers it, how to check it and what to do when its DaemonSet will not start.
 - **[Encryption Key Rotation](<https://homelab.wlkr.ch/operations/encryption-key-rotation/index.md>)**
 
   ---
@@ -38,7 +38,7 @@ Everything here assumes a cluster that is already up; for first provisioning see
 
   How to read Trivy findings and when to file upstream; logs: [2026-09-20](<https://homelab.wlkr.ch/operations/triage-2026-09-20/index.md>), [2026-09-29](<https://homelab.wlkr.ch/operations/triage-2026-09-29/index.md>), [2026-11-21](<https://homelab.wlkr.ch/operations/triage-2026-11-21/index.md>), [2026-12-04](<https://homelab.wlkr.ch/operations/triage-2026-12-04/index.md>).
 
-Other dated logs: network-policy audits [2026-09-27](<https://homelab.wlkr.ch/operations/network-policy-audit-2026-09-27/index.md>) and [2026-10-16](<https://homelab.wlkr.ch/operations/network-policy-audit-2026-10-16/index.md>), host firewall [inventory](<https://homelab.wlkr.ch/operations/host-firewall-inventory-2026-10-30/index.md>) and [rollout](<https://homelab.wlkr.ch/operations/host-firewall-rollout-2026-11-18/index.md>).
+Other dated logs: network-policy audits [2026-09-27](<https://homelab.wlkr.ch/operations/network-policy-audit-2026-09-27/index.md>) and [2026-10-16](<https://homelab.wlkr.ch/operations/network-policy-audit-2026-10-16/index.md>), host firewall [inventory](<https://homelab.wlkr.ch/operations/host-firewall-inventory-2026-10-30/index.md>) and [rollout](<https://homelab.wlkr.ch/operations/host-firewall-rollout-2026-11-18/index.md>), rollout [checkpoints](<https://homelab.wlkr.ch/operations/rollout-checkpoints-2027-01-01/index.md>).
 
 ## Routine health check
 
@@ -48,7 +48,7 @@ Other dated logs: network-policy audits [2026-09-27](<https://homelab.wlkr.ch/op
 | `kubectl -n argocd get applications` | Every Application `Synced` *and* `Healthy` |
 | `kubectl get certificate -A` | Every certificate `READY=True` |
 | `ssh core@<control plane> sudo kubeadm certs check-expiration` | More than thirty days left on every line; less and the [yearly renewal](<https://homelab.wlkr.ch/operations/upgrades/index.md#control-plane-certificates>) is due |
-| `kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph status` | `HEALTH_OK`, and an OSD count matching your node count |
+| `kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph status` | `HEALTH_OK`, and an OSD count matching your worker count; control planes run no OSD |
 | `bao status` on [every OpenBao pod](<https://homelab.wlkr.ch/platform/openbao/index.md#health-check>), each seals on its own | `Sealed: false`; the one failure that looks like health |
 
-The Rook toolbox pod is enabled, so `ceph status`, `ceph osd tree` and `ceph health detail` need nothing installed. Ceph metrics are scraped and Ceph's own alerting rules are loaded, so a degraded pool reaches Prometheus without anyone running `ceph status`; run it anyway, because it is the fastest way to see *why* — see [Rook-Ceph → Monitoring](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#monitoring>).
+`ceph status`, `ceph osd tree` and `ceph health detail` run in the Rook toolbox. Ceph's alerting rules reach Prometheus by themselves, but `ceph status` is the fastest way to see *why* — see [Rook-Ceph → Monitoring](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#monitoring>).

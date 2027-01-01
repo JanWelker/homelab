@@ -7,7 +7,7 @@ Linux jobs of a private repository run here instead of on GitHub's hosted runner
 |  |  |
 | --- | --- |
 | Scale sets | `homelab`, `homelab-wait` and `homelab-buildah` |
-| Workflow label | `homelab` normally; `ARC_BUILDAH_ENABLED=true` routes image jobs to `homelab-buildah` |
+| Workflow label | `runs-on` names the scale set: `homelab`, or `homelab-buildah` for image builds; what switches a repository's image jobs over is set in that repository |
 | Depends on | [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md>) for the GitHub App in `kv/arc-runners/github-app` |
 | If it is down | Jobs on `runs-on: homelab` queue on GitHub until a runner registers; nothing else notices |
 | Health check | `kubectl -n arc-systems get pods` → the controller and one listener per scale set Running |
@@ -45,8 +45,6 @@ The chart grants its hook access to every Secret in the hook's namespace. `homel
 | A sized `emptyDir` at `/var/lib/containers`, an `ephemeral-storage` request | buildah's vfs store, otherwise an image `VOLUME` the kubelet ignores, filled nodes to `DiskPressure` |
 
 Shared jobs can access peers' pods and Secrets. `arc-builds` admits one Buildah job from `arc-image-builder` with runner initialization, scratch volumes and public HTTPS. Its Role excludes `arc-jobs`. Baseline blocks custom SELinux types. Repository scope permits multiple workflows.
-
-Before changing budgets compare quota requests with actual scratch use during concurrent jobs, service startup and cleanup.
 
 ### Controller
 

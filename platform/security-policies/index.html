@@ -423,6 +423,8 @@
       
         
       
+        
+      
     
     
     
@@ -2023,6 +2025,8 @@
       
         
       
+        
+      
     
     
     
@@ -2467,6 +2471,33 @@
     
   
   Host Firewall Rollout 2026-11-18
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../operations/rollout-checkpoints-2027-01-01/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Rollout Checkpoints 2027-01-01
 
     
   </span>
@@ -3222,12 +3253,12 @@ Each namespace in <code>pod-security.yaml</code> carries three labels:</p>
 <tbody>
 <tr>
 <td><code>privileged</code></td>
-<td>Those with a component on the host: the CNI and control plane, Ceph's OSDs, node-exporter, Trivy's node-collector, the etcd jobs and Velero's node-agent, Alloy, Kured, <code>selinuxd</code></td>
-<td>Host networking, the host PID namespace, raw block devices, privileged containers or a hostPath under the kubelet, etcd, log or SELinux directories, all of which <code>baseline</code> forbids. node-exporter has its own namespace so the monitoring stack need not follow it</td>
+<td>Those with a component on the host, such as the CNI, Ceph's OSDs and the node agents</td>
+<td>Host networking, the host PID namespace, raw block devices, privileged containers or a hostPath under system directories, all of which <code>baseline</code> forbids. node-exporter has its own namespace so the monitoring stack need not follow it</td>
 </tr>
 <tr>
 <td><code>baseline</code></td>
-<td>Those with a container that starts as root or escalates: the runners and their job pods, and the operators not yet checked against <code>restricted</code></td>
+<td>Those with a container that starts as root or escalates, such as the runners, and operators not yet checked against <code>restricted</code></td>
 <td>Reduced when the chart offers a non-root path, one namespace at a time</td>
 </tr>
 <tr>
@@ -3264,20 +3295,34 @@ Envoy-proxied traffic, <code>host</code> and <code>remote-node</code> for the ku
 into <code>cluster-wide.yaml</code>, selecting every endpoint that has a namespace, not
 <code>{}</code>, which also takes the Gateway's <code>reserved:ingress</code> and health endpoints.
 <code>enableDefaultDeny</code> is off in both directions, since a cluster-wide egress rule
-would otherwise close every pod of a namespace without policies. DNS is the only rule lifted; the
+would otherwise close every pod of a namespace without policies. The
 intra-namespace and node-probe rules stay in the namespace files.</p>
-<p>The second policy there, <code>init</code>, is for the seconds before the agent has
-resolved a new pod's labels: the pod carries the reserved <code>init</code> identity,
-which no namespace policy selects. It admits the node, DNS out and DNS in, nothing
-else.</p>
-<p>The third, <code>cnpg-backups</code>, selects every CloudNativePG pod by its
-<code>cnpg.io/cluster</code> label and admits only the object store, by the same two
-rules Velero's namespace has. Every database's backup sidecar needs exactly
-that, wherever the database runs, so one policy replaces a rule per workload.</p>
-<p>The fourth, <code>default-deny</code>, closes every pod outside <code>kube-system</code> in both
-directions except the node and DNS, so a namespace that
-ships no <code>default-*</code> policies is closed until it allows what it needs;
-namespaces with them are unchanged.</p>
+<table>
+<thead>
+<tr>
+<th>Policy</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dns</code></td>
+<td>The one rule every pod gets: every lookup goes through the proxy</td>
+</tr>
+<tr>
+<td><code>init</code></td>
+<td>For the seconds before the agent has resolved a new pod's labels, when the pod carries the reserved <code>init</code> identity no namespace policy selects; admits the node and DNS only</td>
+</tr>
+<tr>
+<td><code>cnpg-backups</code></td>
+<td>Every CloudNativePG pod, selected by <code>cnpg.io/cluster</code>, needs exactly the object store, by the same two rules Velero's namespace has, so one policy replaces a rule per workload</td>
+</tr>
+<tr>
+<td><code>default-deny</code></td>
+<td>Closes every pod outside <code>kube-system</code> in both directions except the node and DNS, so a namespace with no <code>default-*</code> policies is closed until it allows what it needs; namespaces with them are unchanged</td>
+</tr>
+</tbody>
+</table>
 <h4 id="what-every-policy-contains">What every policy contains<a class="headerlink" href="#what-every-policy-contains" title="Permanent link">&para;</a></h4>
 <table>
 <thead>
@@ -3411,13 +3456,13 @@ session with cluster access. Cluster-scoped RBAC cannot come from the
 <tr>
 <td><code>claude-agent-read</code></td>
 <td>Cluster-wide, to both ServiceAccounts</td>
-<td><code>get</code>, <code>list</code>, <code>watch</code> on named core, workload and CRD kinds, <code>pods/log</code> included</td>
+<td>Read on named core, workload and CRD kinds, <code>pods/log</code> included</td>
 <td>Secrets, RBAC, webhooks, CRDs, <code>pods/exec</code>, Trivy's exposed-secret reports</td>
 </tr>
 <tr>
 <td><code>claude-agent-write</code></td>
 <td>Nowhere by the platform: the workloads repository adds a RoleBinding in each namespace a writer session may change</td>
-<td>Create, update, patch and delete on pods, workloads, Services, ConfigMaps, jobs, autoscalers and disruption budgets</td>
+<td>Change on pods, workloads, Services, ConfigMaps, jobs, autoscalers and disruption budgets</td>
 <td>The above, plus PersistentVolumeClaims (deleting one deletes data), NetworkPolicies and routes (they change who may reach what, which is a pull request)</td>
 </tr>
 </tbody>
@@ -3432,12 +3477,9 @@ session with cluster access. Cluster-scoped RBAC cannot come from the
   <code>namespace-name-guard</code> keeps <code>apps</code> from creating one, so a new session is
   a platform pull request first. It reaches only its own
   <a href="../openbao/#kubernetes-auth">OpenBao prefix</a>, host name and certificate.</li>
-<li><strong><code>claude-writer-pod-limits</code></strong> in <code>admission-policies.yaml</code> refuses any pod
-  or pod template from a <code>claude-writer</code> ServiceAccount that uses the host's network, PID or IPC
-  namespace, a <code>hostPath</code> volume, a privileged container, or a ServiceAccount
-  other than <code>default</code> or the one the workload already runs as. A namespace
-  without a Pod Security level allows all of those, and another
-  ServiceAccount's token is that account's RBAC.</li>
+<li><strong><code>claude-writer-pod-limits</code></strong> in <code>admission-policies.yaml</code> keeps a writer's
+  pods off host access and other ServiceAccounts: a namespace without a Pod
+  Security level allows both, and another account's token is its RBAC.</li>
 <li><strong><code>pods/log</code> is cluster-wide</strong>, so the reader sees whatever any component
   logs, platform namespaces included. Triage needs it, and a cluster-wide grant
   cannot leave out namespaces.</li>
@@ -3452,130 +3494,58 @@ Deployment fails at <code>kubectl apply</code>.</p>
 <table>
 <thead>
 <tr>
-<th>Policy</th>
-<th>Action</th>
+<th>Policies</th>
 <th>Why</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>image-tag-pinned</code></td>
-<td><code>Deny</code></td>
-<td>A tag other than <code>latest</code>, or a digest: an unpinned image is one Renovate can neither track nor roll back</td>
+<td><code>image-tag-pinned</code>, <code>image-registry-allowed</code></td>
+<td>An unpinned image is one Renovate can neither track nor roll back, and the registries are a list; a reference with no registry counts as <code>docker.io</code></td>
 </tr>
 <tr>
-<td><code>image-registry-allowed</code></td>
-<td><code>Deny</code></td>
-<td>The registries the cluster pulls from; a reference with no registry counts as <code>docker.io</code></td>
+<td><code>arc-build-isolation</code>, <code>claude-writer-pod-limits</code>, <code>controller-pod-limits</code></td>
+<td>Pods made by the runner hook, the agent writer or a controller take no host access or borrowed ServiceAccount: <a href="../github-runners/#job-pods">Buildah pods</a>, <a href="#agent-rbac">Agent RBAC</a>, <a href="../cert-manager/#pods-from-the-controllers">Pods from the controllers</a></td>
 </tr>
 <tr>
-<td><code>arc-build-isolation</code></td>
-<td><code>Deny</code></td>
-<td>Dedicated runner and <a href="../github-runners/#job-pods">Buildah pods</a> only</td>
+<td><code>namespace-privileged-allowed</code>, <code>namespace-name-guard</code>, <code>authentik-foreign-objects</code>, <code>gateway-namespace-scope</code>, <code>priority-class-scope</code></td>
+<td>The <code>apps</code> project creates its own Namespaces, so without these a workload could opt out of Pod Security, claim platform or <a href="../openbao/#kubernetes-auth">prefix-colliding</a> names, write into <code>authentik</code>, hold a Gateway or take a <a href="../#priority-classes">priority class</a> that evicts the platform first</td>
 </tr>
 <tr>
-<td><code>claude-writer-pod-limits</code></td>
-<td><code>Deny</code></td>
-<td>Host access and borrowed ServiceAccounts from the agent writer, see <a href="#agent-rbac">Agent RBAC</a></td>
-</tr>
-<tr>
-<td><code>namespace-privileged-allowed</code></td>
-<td><code>Deny</code></td>
-<td>A Namespace may carry <code>enforce: privileged</code> only if it is in the policy's list, the <code>privileged</code> rows above. The <code>apps</code> project creates its own Namespaces and their labels, so without it a workload could opt out of Pod Security</td>
-</tr>
-<tr>
-<td><code>authentik-foreign-objects</code></td>
-<td><code>Deny</code></td>
-<td>Only <code>authentik</code> and <code>security</code> may apply tracked objects there. The <code>apps</code> project excludes <code>authentik</code> and allowlists workload kinds</td>
-</tr>
-<tr>
-<td><code>namespace-name-guard</code></td>
-<td><code>Deny</code></td>
-<td>Reserve platform namespaces, <code>kube-*</code>, <code>velero</code> and <code>claude-&lt;session&gt;</code> for platform Applications to prevent relabelling and <a href="../openbao/#kubernetes-auth">prefix collisions</a></td>
-</tr>
-<tr>
-<td><code>priority-class-scope</code></td>
-<td><code>Deny</code></td>
-<td>Outside the platform namespaces a pod takes <code>batch</code> or no <a href="../#priority-classes">priority class</a>, so a workload cannot have the platform evicted first</td>
-</tr>
-<tr>
-<td><code>obc-bucket-owner</code></td>
-<td><code>Deny</code></td>
-<td>Only the <a href="../rook-ceph/#off-cluster-reader">shared claim</a> can name an owner because Rook hands it that user's keys</td>
-</tr>
-<tr>
-<td><code>obc-bucket-scope</code></td>
-<td><code>Deny</code></td>
-<td>Outside the shared and Loki claims, <a href="../rook-ceph/#requesting-a-bucket">database claims</a> must use exactly <code>&lt;namespace&gt;-db</code> and may set only quotas. Prefixes overlap between namespaces</td>
-</tr>
-<tr>
-<td><code>db-archive-secret</code></td>
-<td>Mutate</td>
-<td>Excludes only the database claim's generated Secret from Velero</td>
-</tr>
-<tr>
-<td><code>object-store-user-scope</code></td>
-<td><code>Deny</code></td>
-<td>Outside <code>rook-ceph</code>, a <code>CephObjectStoreUser</code> is named <code>&lt;namespace&gt;.&lt;purpose&gt;</code> and carries no admin <code>capabilities</code>. Its name is its S3 user ID, so a free choice would hand one namespace another's keys — see <a href="../rook-ceph/#backup-writers">Backup writers</a></td>
-</tr>
-<tr>
-<td><code>cnpg-cluster-backed-up</code></td>
-<td><code>Deny</code></td>
-<td>A CloudNativePG <code>Cluster</code> names the Barman Cloud plugin as its WAL archiver</td>
-</tr>
-<tr>
-<td><code>cnpg-objectstore-offsite</code></td>
-<td><code>Deny</code></td>
-<td>A Barman Cloud <code>ObjectStore</code> writes to its namespace's <code>s3://offsite/&lt;namespace&gt;.&lt;purpose&gt;/</code> prefix</td>
-</tr>
-<tr>
-<td><code>obc-backup-exempt</code></td>
-<td><code>Deny</code></td>
-<td>Non-database claims explain why they need no backup</td>
+<td><code>obc-bucket-owner</code>, <code>obc-bucket-scope</code>, <code>db-archive-secret</code>, <code>object-store-user-scope</code>, <code>obc-backup-exempt</code></td>
+<td>Claims and S3 users hand out keys by name, so names and owners are scoped: <a href="../rook-ceph/#requesting-a-bucket">requesting a bucket</a>, <a href="../rook-ceph/#backup-writers">Backup writers</a></td>
 </tr>
 <tr>
 <td><code>object-store-quota</code>, <code>object-bucket-quota</code></td>
-<td><code>Audit</code>, <code>Warn</code></td>
-<td>Validate positive <a href="../rook-ceph/#quotas">quotas</a> on create and update</td>
+<td>Validate positive <a href="../rook-ceph/#quotas">quotas</a>; they only audit and warn</td>
 </tr>
 <tr>
-<td><code>certificate-request-scope</code></td>
-<td><code>Deny</code></td>
-<td>Only cert-manager creates issuance resources. Its startup check may dry-run <code>CertificateRequest</code> creation in <code>cert-manager</code>.</td>
+<td><code>cnpg-cluster-backed-up</code>, <code>cnpg-objectstore-offsite</code></td>
+<td>A CloudNativePG <code>Cluster</code> archives through the Barman Cloud plugin to its namespace's off-site prefix</td>
 </tr>
 <tr>
-<td><code>certificate-issuer-scope</code></td>
-<td><code>Deny</code></td>
-<td>Which namespaces and certificate names may use the existing issuers, see <a href="../cert-manager/#issuer-scope">Issuer scope</a></td>
-</tr>
-<tr>
-<td><code>controller-pod-limits</code></td>
-<td><code>Deny</code></td>
-<td>No pods from the cert-manager controller, no host access for CloudNativePG's, see <a href="../cert-manager/#pods-from-the-controllers">Pods from the controllers</a></td>
+<td><code>certificate-request-scope</code>, <code>certificate-issuer-scope</code></td>
+<td>Only cert-manager creates issuance resources, and issuers are scoped to namespaces and names: <a href="../cert-manager/#issuer-scope">Issuer scope</a></td>
 </tr>
 <tr>
 <td><code>route-hostnames-reserved</code></td>
-<td><code>Deny</code></td>
-<td>Which namespaces may claim platform, <code>ssh</code> and wollbi names, and their listener, see <a href="../gateway-api/#route-hostnames">Route hostnames</a></td>
-</tr>
-<tr>
-<td><code>gateway-namespace-scope</code></td>
-<td><code>Deny</code></td>
-<td>Only <code>kube-system</code> holds Gateways: external-dns publishes a route at its <a href="../gateway-api/">Gateway's</a> target</td>
+<td>Which namespaces may claim platform, <code>ssh</code> and wollbi names: <a href="../gateway-api/#route-hostnames">Route hostnames</a></td>
 </tr>
 <tr>
 <td><code>selinuxd-memory-request</code></td>
-<td>Mutate</td>
-<td>Lowers <code>selinuxd</code>'s fixed memory request, see <a href="../security-profiles-operator/#configuration">Security Profiles Operator</a></td>
+<td>Lowers <code>selinuxd</code>'s fixed memory request: <a href="../security-profiles-operator/#configuration">Security Profiles Operator</a></td>
 </tr>
 </tbody>
 </table>
+<p>The action of each (<code>Deny</code>, <code>Audit</code>, <code>Warn</code>, or a mutation) is in its binding.</p>
 <p><code>cnpg-cluster-backed-up</code>, <code>cnpg-objectstore-offsite</code> and <code>obc-backup-exempt</code> <a href="../../operations/backups/#off-cluster-copy">keep a backup from being forgotten</a>:
 each yields to the annotation <code>homelab.wlkr.ch/backup-exempt</code> with the reason
 as its value, and none checks an object being deleted, so an operator's
 finalizer removal still goes through.</p>
-<p><code>claude-writer-pod-limits</code>, <code>controller-pod-limits</code>, <code>arc-build-isolation</code>,
-<code>obc-bucket-scope</code>, <code>db-archive-secret</code> and <code>selinuxd-memory-request</code> fail closed within scope.</p>
+<p>A policy whose match scope is narrow (one identity, one kind of object) sets
+<code>failurePolicy: Fail</code>, so a policy error refuses only that scope and never the
+cluster; the broad image and namespace policies set <code>Ignore</code>. The field in each
+policy is authoritative.</p>
 <h2 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">&para;</a></h2>
 <h3 id="adding-a-registry">Adding a registry<a class="headerlink" href="#adding-a-registry" title="Permanent link">&para;</a></h3>
 <p>A pod from a registry outside the list is refused. If the registry is
@@ -3600,6 +3570,8 @@ intended, add it to the regular expression in <code>image-registry-allowed</code
 </li>
 </ol>
 <h3 id="rollout">Rollout<a class="headerlink" href="#rollout" title="Permanent link">&para;</a></h3>
+<p><code>.agents/skills/network-policy-audit/policy_audit.py</code> (<code>fetch</code>, <code>propose</code>,
+<code>consolidate</code>) reads the verdicts below from Loki and proposes rules.</p>
 <p>A new policy is enforced on arrival: <code>policyAuditMode</code> in
 <code>payload/platform/cilium/values.yaml</code> is off. Switched on, it makes every
 agent evaluate each verdict and log it with <code>AUDIT</code> instead of dropping, and
