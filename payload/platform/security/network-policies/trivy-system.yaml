@@ -73,6 +73,28 @@ spec:
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
+  name: checks-bundle
+  namespace: trivy-system
+spec:
+  description: >-
+    The operator pulls the checks bundle from the Google mirror before it
+    schedules a node collector: the commands the collector runs come from
+    the bundle, and the copy built into the operator does not load. The
+    mirror serves token, manifest and blob under the one name.
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: trivy-operator
+  egress:
+    - toFQDNs:
+        - matchName: mirror.gcr.io
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
   name: node-collector
   namespace: trivy-system
 spec:

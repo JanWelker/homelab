@@ -11,7 +11,9 @@ from urllib.error import HTTPError
 import pytest
 import yaml
 
-PLATFORM = Path(__file__).resolve().parents[1] / 'payload/platform'
+ROOT = Path(__file__).resolve().parents[1]
+PLATFORM = ROOT / 'payload/platform'
+RENDERED = ROOT / 'output/rendered/trivy-operator.yaml'
 MANIFEST = PLATFORM / 'trivy-operator/node-assessment-refresh.yaml'
 OBJECTS = {obj['kind']: obj for obj in yaml.safe_load_all(MANIFEST.read_text())}
 CRON = OBJECTS['CronJob']['spec']
@@ -181,6 +183,29 @@ def test_api_egress():
     ]
 
 
+def test_checks_bundle_egress():
+    path = PLATFORM / 'security/network-policies/trivy-system.yaml'
+    policies = {
+        obj['metadata']['name']: obj['spec'] for obj in yaml.safe_load_all(path.read_text())
+    }
+    bundle = policies['checks-bundle']
+    assert bundle['endpointSelector'] == {
+        'matchLabels': {'app.kubernetes.io/name': 'trivy-operator'}
+    }
+    assert JOB['template']['metadata']['labels']['app.kubernetes.io/name'] != 'trivy-operator'
+    (rule,) = bundle['egress']
+    assert rule['toPorts'] == [{'ports': [{'port': '443', 'protocol': 'TCP'}]}]
+    if not RENDERED.is_file():
+        pytest.skip('render first: uv run scripts/render-charts.py --out output/rendered')
+    config = next(
+        obj
+        for obj in yaml.safe_load_all(RENDERED.read_text())
+        if obj and obj['kind'] == 'ConfigMap' and obj['metadata']['name'] == 'trivy-operator'
+    )
+    registry = config['data']['policies.bundle.oci.ref'].split('/')[0]
+    assert rule['toFQDNs'] == [{'matchName': registry}]
+
+
 def test_only_oldest_due_report_is_replaced(job, capsys):
     new = report('b', 0, 'replacement')
     new['report']['checks'] = []
@@ -235,15 +260,13 @@ def test_recent_assessment_is_kept_unless_node_returned_since(job):
 
 @pytest.mark.parametrize(
     'problem',
-    ['owner', 'missing', 'cordon', 'taint', 'hostname', 'not-ready', 'rollout', 'disabled'],
+    ['owner', 'cordon', 'taint', 'hostname', 'not-ready', 'rollout', 'disabled'],
 )
 def test_failed_preflight_preserves_every_report(job, problem):
     second, existing = node('b'), report('b')
     operator, config = OPERATOR, CONFIG
     if problem == 'owner':
         existing['metadata']['ownerReferences'][0]['uid'] = 'previous-node'
-    elif problem == 'missing':
-        existing = error(404)
     elif problem == 'cordon':
         second['spec']['unschedulable'] = True
     elif problem == 'taint':
@@ -257,7 +280,66 @@ def test_failed_preflight_preserves_every_report(job, problem):
     elif problem == 'disabled':
         config = {'data': {}}
     job.api.side_effect = [node('a'), report('a'), second, existing, operator, config]
-    with pytest.raises((HTTPError, RuntimeError)):
+    with pytest.raises(RuntimeError):
+        job.refresh(['a', 'b'])
+    assert not deletes(job)
+
+
+def test_missing_report_is_awaited_instead_of_another_deletion(job, capsys):
+    job.api.side_effect = [
+        node('a'),
+        report('a'),
+        node('b'),
+        error(404),
+        OPERATOR,
+        CONFIG,
+        error(404),
+        report('b', 0, 'replacement'),
+        node('b'),
+    ]
+    job.refresh(['a', 'b'])
+    assert not deletes(job)
+    missing, renewed = map(json.loads, capsys.readouterr().out.splitlines())
+    assert missing == {'event': 'missing', 'name': 'node-b'}
+    assert renewed['event'] == 'renewed' and renewed['uid'] == 'replacement'
+
+
+@pytest.mark.parametrize(
+    ('problem', 'failure', 'message'),
+    [
+        ('timeout', TimeoutError, 'no replacement'),
+        ('rollout', RuntimeError, 'rolling out'),
+        ('stale', RuntimeError, 'stale'),
+        ('forbidden', HTTPError, '403'),
+        ('node', RuntimeError, 'node changed'),
+    ],
+)
+def test_missing_report_without_replacement_fails_and_deletes_nothing(
+    job, problem, failure, message
+):
+    operator, result, current = OPERATOR, report('b', 0, 'new'), node('b')
+    if problem == 'timeout':
+        job.time.monotonic.side_effect = [0, 1, 1801]
+        result = error(404)
+    elif problem == 'rollout':
+        operator = {**OPERATOR, 'metadata': {'generation': 2}}
+    elif problem == 'stale':
+        result = report('b', 2, 'new')
+    elif problem == 'forbidden':
+        result = error(403)
+    elif problem == 'node':
+        current['metadata']['uid'] = 'reprovisioned'
+    job.api.side_effect = [
+        node('a'),
+        report('a'),
+        node('b'),
+        error(404),
+        operator,
+        CONFIG,
+        result,
+        current,
+    ]
+    with pytest.raises(failure, match=message):
         job.refresh(['a', 'b'])
     assert not deletes(job)
 
