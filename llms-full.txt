@@ -401,20 +401,20 @@ A machine with two NICs PXE boots from whichever it likes, and the MAC on the ca
 
 # Adapting This for Your Cluster
 
-This repository documents one homelab, built from the pieces in [Concepts](<https://homelab.wlkr.ch/concepts/index.md>), with its node names, addresses, domain and Git URL hardcoded in `payload/` and `ansible/`. Make the changes below in your fork before step 1 of the [Quickstart](<https://homelab.wlkr.ch/quickstart/index.md>), and push them: ArgoCD reads Git, not your working tree.
+This repository documents one homelab, built from [Concepts](<https://homelab.wlkr.ch/concepts/index.md>), with its node names, addresses, domain and Git URL hardcoded in `payload/` and `ansible/`. Make these changes in your fork before [Quickstart](<https://homelab.wlkr.ch/quickstart/index.md>) step 1 and push them: ArgoCD reads Git, not your working tree.
 
 ## 1\. Fork and repoint ArgoCD
 
-Every ArgoCD `Application` points at this repository; until you change them, your own commits have no effect. The match ends in `.git`, so the workloads repository is left alone:
+Every ArgoCD `Application` points at this repository, so your commits do nothing until you change them. The match ends in `.git`, leaving the workloads repository alone:
 
 ```bash
 git grep -lz 'github.com/JanWelker/homelab.git' -- payload/ | \
   xargs -0 perl -pi -e 's|github\.com/JanWelker/homelab\.git|github.com/YOUR_USER/YOUR_REPO.git|g'
 ```
 
-The workloads repository is a second URL; `git grep -l 'JanWelker/homelab-apps' -- payload/` lists the three files that name it. Point them at your fork of [homelab-apps](<https://github.com/JanWelker/homelab-apps>), and change the `repoURL` in every `*/application.yaml` of that fork too, or your cluster deploys the author's applications. Delete the application directories you will not run, with their prompts in `scripts/bao-secrets.sh`; what the platform names per workload is in [GitOps Strategy](<https://homelab.wlkr.ch/architecture/gitops/index.md#workloads-live-in-a-second-repository>).
+The workloads repository is a second URL; `git grep -l 'JanWelker/homelab-apps' -- payload/` lists three files. Point them at your fork of [homelab-apps](<https://github.com/JanWelker/homelab-apps>) and change the `repoURL` in every `*/application.yaml` there, or your cluster deploys the author's applications. Delete application directories you will not run, with their prompts in `scripts/bao-secrets.sh`; see [GitOps Strategy](<https://homelab.wlkr.ch/architecture/gitops/index.md#workloads-live-in-a-second-repository>).
 
-A private fork also needs [repository credentials](<https://argo-cd.readthedocs.io/en/stable/operator-manual/declarative-setup/#repositories>) in ArgoCD.
+A private fork also needs ArgoCD [repository credentials](<https://argo-cd.readthedocs.io/en/stable/operator-manual/declarative-setup/#repositories>).
 
 ## 2\. Choose your domain
 
@@ -422,57 +422,57 @@ Five hostname patterns carry traffic, each a listener in `gateway-api/gateways.y
 
 | Pattern | Purpose | In a fork |
 | --- | --- | --- |
-| `*.k8s.<your-domain>` | user-facing workloads, via `apps-gateway` | rename |
+| `*.k8s.<your-domain>` | workloads, via `apps-gateway` | rename |
 | `*.infra.k8s.<your-domain>` | platform UIs (ArgoCD, Grafana, Hubble, OpenBao, Rook), via `infra-gateway` | rename |
-| `*.ssh.<your-domain>` | the [SSH listener](<https://homelab.wlkr.ch/platform/gateway-api/index.md#ssh-listener>) for in-cluster agent sessions | rename, or delete the listener and the zone |
-| `wlkr.ch` | the apex landing page on `apps-gateway`: the `https-apex` listener and its exact-name certificate | rename, or delete both and the apex entries in the route-hostname admission policy |
-| `*.wollbi.ch` | a second site family on `apps-gateway`, with its own listener and certificate | delete `payload/platform/authentik/secrets-*-wollbi.yaml`, and the `wollbi` entries in the other files `git grep -l wollbi -- payload/` lists |
+| `*.ssh.<your-domain>` | the [SSH listener](<https://homelab.wlkr.ch/platform/gateway-api/index.md#ssh-listener>) for agent sessions | rename, or delete the listener and zone |
+| `wlkr.ch` | the apex landing page: the `https-apex` listener and its certificate | rename, or delete both and the apex entries in the route-hostname admission policy |
+| `*.wollbi.ch` | a second site family with its own listener and certificate | delete `payload/platform/authentik/secrets-*-wollbi.yaml` and the `wollbi` entries `git grep -l wollbi -- payload/` lists |
 
-Replace the first three in one pass. The apex is not in the pattern, and `git grep -nE "[\"' ]wlkr\.ch[\"' ,]" -- payload/` finds its literals. The pass rewrites hostnames only, so label and annotation keys such as `homelab.wlkr.ch/backup-exempt` and `host-firewall.wlkr.ch/exempt` keep the names the workloads and the [lockout runbook](<https://homelab.wlkr.ch/platform/security-policies/index.md#host-firewall-lockout>) use:
+Replace the first three in one pass. The apex is not in the pattern; `git grep -nE "[\"' ]wlkr\.ch[\"' ,]" -- payload/` finds its literals. The pass rewrites hostnames only, so label and annotation keys such as `homelab.wlkr.ch/backup-exempt` and `host-firewall.wlkr.ch/exempt` keep the names the workloads and the [lockout runbook](<https://homelab.wlkr.ch/platform/security-policies/index.md#host-firewall-lockout>) use:
 
 ```bash
 git grep -lzE '(k8s|ssh)\.wlkr\.ch' -- payload/ | \
   xargs -0 perl -pi -e 's/\b(k8s|ssh)\.wlkr\.ch\b/$1.YOUR-DOMAIN.example/g'
 ```
 
-You must own the domain: Let's Encrypt's DNS-01 challenge needs write access to its zone, so `.local`, `.lan` and made-up TLDs fail.
+You must own the domain: DNS-01 needs write access to its zone, so `.local`, `.lan` and made-up TLDs fail.
 
 ## 3\. Point DNS at the gateway IPs
 
-Each Gateway asks for a fixed address in its `spec.addresses`, which must lie inside the Cilium pools in `payload/platform/cilium/lb-pools.yaml`, or the Gateway is never programmed:
+Each Gateway asks for a fixed address in `spec.addresses`, which must lie inside the Cilium pools in `payload/platform/cilium/lb-pools.yaml`, or it is never programmed:
 
 | Gateway | DNS record |
 | --- | --- |
 | `apps-gateway` | `*.k8s.<your-domain>` |
 | `infra-gateway` | `*.infra.k8s.<your-domain>` |
 
-Change both pools and both `spec.addresses` to free LAN addresses outside the DHCP range, so the router never hands one out, then create the two wildcard `A` records. `apps-gateway` also carries an `external-dns.kubernetes.io/target` annotation, the public address external-dns publishes for its names: set your own, or delete it to publish the LAN address — see [external-dns](<https://homelab.wlkr.ch/platform/external-dns/index.md#configuration>) and [Gateway API](<https://homelab.wlkr.ch/platform/gateway-api/index.md#configuration>). Two more settings decide whether anything answers:
+Change both pools and both `spec.addresses` to free LAN addresses outside the DHCP range, then create the two wildcard `A` records. `apps-gateway` also carries an `external-dns.kubernetes.io/target` annotation, the public address external-dns publishes: set your own, or delete it to publish the LAN address — see [external-dns](<https://homelab.wlkr.ch/platform/external-dns/index.md#configuration>) and [Gateway API](<https://homelab.wlkr.ch/platform/gateway-api/index.md#configuration>). Two more settings:
 
-- The `CiliumL2AnnouncementPolicy` in `lb-pools.yaml` answers ARP for them from the control planes only, on interfaces matching a pattern: change its `nodeSelector` and `interfaces` to fit. L2 needs the addresses in the nodes' subnet.
-- `payload/platform/cilium/bgp.yaml` also announces them to the router over eBGP, and its peer and ASNs must match the inventory (step 5). With no BGP router, delete it and `bgp-secret.yaml` beside it, and skip the `cilium/bgp` path in `scripts/bao-secrets.sh` as in [Quickstart step 11](<https://homelab.wlkr.ch/quickstart/index.md#setup>).
+- The `CiliumL2AnnouncementPolicy` in `lb-pools.yaml` answers ARP from the control planes only, on interfaces matching a pattern: change its `nodeSelector` and `interfaces`. L2 needs the addresses in the nodes' subnet.
+- `payload/platform/cilium/bgp.yaml` also announces them over eBGP; its peer and ASNs must match the inventory (step 5). With no BGP router, delete it and `bgp-secret.yaml`, and skip the `cilium/bgp` path in `scripts/bao-secrets.sh` as in [Quickstart step 11](<https://homelab.wlkr.ch/quickstart/index.md#setup>).
 
 ## 4\. Set up the DNS-01 solver
 
 `payload/platform/certificates/cluster-issuers.yaml` is written for **AWS Route53**. Update:
 
-- `email:` — your address, on both issuers. Let's Encrypt sends expiry notices here.
+- `email:` — your address, on both issuers, for Let's Encrypt's expiry notices.
 - `region:` — the Route53 region.
 
-DNS hosted elsewhere means more than the matching [cert-manager DNS-01 provider](<https://cert-manager.io/docs/configuration/acme/dns01/>): external-dns is configured for AWS too, and the egress policies of both admit only that API. `git grep -il route53 -- payload/ scripts/` lists every file, the credential prompts included.
+Other DNS hosting needs more than the matching [cert-manager DNS-01 provider](<https://cert-manager.io/docs/configuration/acme/dns01/>): external-dns and both egress policies are AWS-only. `git grep -il route53 -- payload/ scripts/` lists every file, prompts included.
 
 > [!TIP]
 >
-> Switch `issuerRef` in `certificates.yaml` to `letsencrypt-staging` while iterating: production allows 5 duplicate certificates per week, and a broken solver burns through that in minutes.
+> Use `letsencrypt-staging` as `issuerRef` in `certificates.yaml` while iterating: production allows 5 duplicate certificates a week, which a broken solver exhausts in minutes.
 
 ## 5\. Describe your hardware
 
-Edit `ansible/inventory.yaml`; every variable is in the [Quickstart table](<https://homelab.wlkr.ch/quickstart/index.md#setup>). Pick `control_plane_vip` on the nodes' subnet, outside DHCP and distinct from the LoadBalancer pools, and give each host `ansible_host` and `mac_address` with a matching DHCP reservation — see [Quickstart → Other requirements](<https://homelab.wlkr.ch/quickstart/index.md#other-requirements>). The payload cannot read the inventory, so these files repeat it and must agree:
+Edit `ansible/inventory.yaml`; every variable is in the [Quickstart table](<https://homelab.wlkr.ch/quickstart/index.md#setup>). Pick `control_plane_vip` on the nodes' subnet, outside DHCP and the LoadBalancer pools; give each host `ansible_host` and `mac_address` with a DHCP reservation — see [Quickstart → Other requirements](<https://homelab.wlkr.ch/quickstart/index.md#other-requirements>). The payload cannot read the inventory, so these files repeat it and must agree:
 
 | File under `payload/platform/` | Setting | Must equal |
 | --- | --- | --- |
 | `kube-vip/daemonset.yaml` | `address`, `vip_interface` | `control_plane_vip`, `control_plane_vip_interface` |
-| `cilium/values.yaml` | `k8sServiceHost`, a literal, since Cilium replaces `kube-proxy`; see [Design Decisions → Cilium](<https://homelab.wlkr.ch/architecture/decisions/index.md#cilium-as-cni-replacing-kube-proxy>) | `control_plane_vip` |
-| `cilium/values.yaml` | `devices`, the interface prefix Cilium binds to | the nodes' NIC name; `ip -br link` on any live Linux booted on the machine usually shows it |
+| `cilium/values.yaml` | `k8sServiceHost`, a literal as Cilium replaces `kube-proxy`; see [Design Decisions → Cilium](<https://homelab.wlkr.ch/architecture/decisions/index.md#cilium-as-cni-replacing-kube-proxy>) | `control_plane_vip` |
+| `cilium/values.yaml` | `devices`, the interface prefix Cilium binds to | the nodes' NIC name; `ip -br link` on a live Linux booted there shows it |
 | `cilium/bgp.yaml` | peer and ASNs; see [Cilium](<https://homelab.wlkr.ch/platform/cilium/index.md#configuration>) | `router_ip`, `router_asn`, `cluster_asn` |
 | `kubelet-csr-approver/application.yaml` | `providerRegex`, `providerIpPrefixes`: your node names and subnet, or every kubelet certificate is denied; see [metrics-server](<https://homelab.wlkr.ch/platform/metrics-server/index.md#verifying-the-kubelet-instead-of-trusting-it>) | host names, subnet |
 
@@ -480,31 +480,39 @@ A `kube-vip` mismatch fails only at the first sync, when the DaemonSet replaces 
 
 Two more places carry the author's network and mail:
 
-- `git grep -nE '10\.[0-9]+\.[0-9]+\.[0-9]+' -- payload/` lists the address literals, among them the etcd peers in the [host firewall](<https://homelab.wlkr.ch/platform/security-policies/index.md#host-firewall>) and the subnets Tetragon's tracing policies treat as internal.
-- The mail relay is `smtp_smarthost` in `payload/platform/monitoring/alertmanager-config.yaml`, and its name a `toFQDNs` entry in `network-policies/monitoring.yaml` — see [Alerting](<https://homelab.wlkr.ch/platform/monitoring/index.md#alerting>).
+- `git grep -nE '10\.[0-9]+\.[0-9]+\.[0-9]+' -- payload/` lists address literals, among them the etcd peers in the [host firewall](<https://homelab.wlkr.ch/platform/security-policies/index.md#host-firewall>) and the subnets Tetragon treats as internal.
+- The mail relay is `smtp_smarthost` in `payload/platform/monitoring/alertmanager-config.yaml` and a `toFQDNs` entry in `network-policies/monitoring.yaml` — see [Alerting](<https://homelab.wlkr.ch/platform/monitoring/index.md#alerting>).
 
 ## 6\. Backups
 
-The etcd, OpenBao and Velero backups write to three NAS S3 buckets — see [NAS buckets](<https://homelab.wlkr.ch/operations/backups/index.md#nas-buckets>). Without a NAS, set the `WRITE_NAS_*` `decide` lines in `scripts/bao-secrets.sh` to `=0` as in [Quickstart step 11](<https://homelab.wlkr.ch/quickstart/index.md#setup>), and point those writers at other storage.
+The etcd, OpenBao and Velero backups write to three NAS S3 buckets, see [NAS buckets](<https://homelab.wlkr.ch/operations/backups/index.md#nas-buckets>). The supported fork path is another S3 service: HTTPS with a trusted certificate (the uploader rejects `http://`), path-style addressing, buckets `backup-etcd`, `backup-openbao` and `backup-velero`, and a key pair per bucket without bucket management. Removing the writers is unsupported: Velero's schedules target `nas`, and nothing else keeps a copy off the cluster.
+
+| Change | Under `payload/platform/` |
+| --- | --- |
+| `S3_ENDPOINT`, `AWS_DEFAULT_REGION` | `backup/nas-credentials.yaml` |
+| Velero `nas` location `s3Url`, `region` | `velero/application.yaml` |
+| Egress host and port in two policies | `security/network-policies/backup.yaml` |
+
+Answer the `NAS_*` prompts in `scripts/bao-secrets.sh`; skip with `WRITE_NAS_*=0` only if `backup/nas-*` hold keys. The alerts need no change. Follow [NAS buckets](<https://homelab.wlkr.ch/operations/backups/index.md#nas-buckets>) steps 2–5. Its TrueNAS parts (datasets, ZFS snapshots, Cloud Sync) have no generic equivalent; arrange your own frozen copy.
 
 ## 7\. Provisioning access
 
-The SSH key in [Quickstart → Other requirements](<https://homelab.wlkr.ch/quickstart/index.md#other-requirements>) is the only way into the nodes: there is no password, no console login and no rescue path short of reprovisioning.
+The SSH key in [Quickstart → Other requirements](<https://homelab.wlkr.ch/quickstart/index.md#other-requirements>) is the only way into the nodes: no password, console login or rescue path short of reprovisioning.
 
 ## 8\. The documentation site
 
-To publish your own copy, set `site_url`, `repo_url`, `repo_name`, `copyright` and [`federated_search`](<https://homelab.wlkr.ch/development/site-search/index.md#configuration>) in `zensical.toml` and your domain in `docs/CNAME` (or delete it); `docs.yaml` then publishes to GitHub Pages. Otherwise delete `.github/workflows/docs.yaml`.
+To publish a copy, set `site_url`, `repo_url`, `repo_name`, `copyright` and [`federated_search`](<https://homelab.wlkr.ch/development/site-search/index.md#configuration>) in `zensical.toml` and your domain in `docs/CNAME` (or delete it); `docs.yaml` publishes to GitHub Pages. Otherwise delete `.github/workflows/docs.yaml`.
 
 ## Parts tied to the author's accounts
 
 | Component | Why | Read |
 | --- | --- | --- |
-| `arc-controller`, `arc-runners` | `githubConfigUrl` names a repository of the author's, and the runners register with a GitHub App installed there | [GitHub runners](<https://homelab.wlkr.ch/platform/github-runners/index.md#github-app>) |
+| `arc-controller`, `arc-runners` | `githubConfigUrl` names the author's repository; the runners register with a GitHub App installed there | [GitHub runners](<https://homelab.wlkr.ch/platform/github-runners/index.md#github-app>) |
 | `argocd-projects` | `sourceRepos` lists the author's chart registries | [ArgoCD → Projects](<https://homelab.wlkr.ch/platform/argocd/index.md#projects>) |
 | Claude agents | `security/claude-agent-rbac.yaml`, the SSH listener and an Argo CD account serve the author's sessions | [Agent RBAC](<https://homelab.wlkr.ch/platform/security-policies/index.md#agent-rbac>) |
-| Repository settings | `.github/CODEOWNERS`, `reviewers` and the preset in `renovate.json` name the author's account | [Maintenance](<https://homelab.wlkr.ch/development/maintenance/index.md>) |
+| Repository settings | `.github/CODEOWNERS`, `reviewers` and the `renovate.json` preset name the author's account | [Maintenance](<https://homelab.wlkr.ch/development/maintenance/index.md>) |
 
-To drop a component, delete its directory under `payload/platform/`, the lines `git grep -n <namespace> -- payload/` lists for each of its namespaces, and its path in `scripts/bao-secrets.sh` as in [Quickstart step 11](<https://homelab.wlkr.ch/quickstart/index.md#setup>).
+To drop a component, delete its directory under `payload/platform/`, the lines `git grep -n <namespace> -- payload/` lists for its namespaces, and its path in `scripts/bao-secrets.sh` as in [Quickstart step 11](<https://homelab.wlkr.ch/quickstart/index.md#setup>).
 
 # Architecture
 
@@ -2641,7 +2649,7 @@ Linux jobs of a private repository run here instead of on GitHub's hosted runner
 |  |  |
 | --- | --- |
 | Scale sets | `homelab`, `homelab-wait` and `homelab-buildah` |
-| Workflow label | `runs-on` names the scale set: `homelab`, or `homelab-buildah` for image builds; what switches a repository's image jobs over is set in that repository |
+| Workflow label | [extractor.cafe's `image.yaml`](<https://github.com/somuch-cloud/extractor.cafe/blob/main/.github/workflows/image.yaml>) selects `homelab-buildah` when `vars.ARC_BUILDAH_ENABLED == 'true'`, otherwise `homelab`; `ci-ok.yaml` selects `homelab-wait` |
 | Depends on | [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md>) for the GitHub App in `kv/arc-runners/github-app` |
 | If it is down | Jobs on `runs-on: homelab` queue on GitHub until a runner registers; nothing else notices |
 | Health check | `kubectl -n arc-systems get pods` → the controller and one listener per scale set Running |
@@ -4689,17 +4697,17 @@ Other dated logs: network-policy audits [2026-09-27](<https://homelab.wlkr.ch/op
 | --- | --- | --- |
 | Kubernetes objects | Nightly | [Velero](<#velero>) to TrueNAS |
 | Ceph RBD volumes (PVCs), Grafana dashboards | Nightly | Velero moves CSI snapshots to TrueNAS |
-| PostgreSQL databases | Continuous WAL, nightly base backup | [Barman Cloud](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#backups>) to Ceph for point-in-time recovery; the instance PVCs go nightly to TrueNAS with Velero, and a [volume recovery](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#nas-volume-rehearsal>) from those is rehearsed by hand |
+| PostgreSQL databases | Continuous WAL, nightly base backup | [Barman Cloud](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#backups>) to Ceph for point-in-time recovery; the instance PVCs go nightly to TrueNAS with Velero, with a [volume recovery](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#nas-volume-rehearsal>) rehearsed by hand |
 | etcd (raw) | Nightly | [CronJob](<#etcd>) straight to the NAS |
 | OpenBao secrets | Nightly | [Raft snapshot CronJob](<#openbao>) straight to the NAS |
-| OpenBao seal key | Manual, off-cluster | Written once to `output/credentials/openbao-seal.key` by `make bao-init` |
+| OpenBao seal key | Manual, off-cluster | Written once by `make bao-init` to `output/credentials/openbao-seal.key` |
 | Prometheus metrics | **No** | Its PVC carries `velero.io/exclude-from-backup`; they live for the `retention` in `payload/platform/monitoring/application.yaml` |
-| Trivy reports and vulnerability database | **No** | `trivy-system` is excluded; the operator rescans and the server downloads the database |
+| Trivy reports and vulnerability database | **No** | `trivy-system` is excluded; both are regenerated |
 | Everything in `payload/` | Yes | It is in Git |
 
 ## Backup chain
 
-etcd, OpenBao and Velero upload to [NAS buckets](<#nas-buckets>), PostgreSQL to Ceph. With [Cloud Sync](<#off-cluster-copy>) disabled, losing Ceph leaves each database at its last recoverable Velero snapshot.
+etcd, OpenBao and Velero upload to [NAS buckets](<#nas-buckets>), PostgreSQL to Ceph. With [Cloud Sync](<#off-cluster-copy>) disabled, losing Ceph leaves each database at its last Velero snapshot.
 
 ```
 flowchart LR
@@ -4719,22 +4727,22 @@ flowchart LR
     cnpg -->|"instance PVCs"| velero
 ```
 
-Schedules, in UTC, live in each CronJob, `payload/platform/velero/application.yaml` and each `ScheduledBackup`.
+Schedules (UTC) live in each CronJob, `payload/platform/velero/application.yaml` and each `ScheduledBackup`.
 
 ## What is not covered
 
-**NAS downtime** interrupts direct backups and restores; PostgreSQL keeps archiving to Ceph. Losing the site takes both copies.
+**NAS downtime** interrupts direct backups and restores; PostgreSQL keeps archiving to Ceph. Losing the site takes both.
 
-Nothing backs up the deployment host's `output/` either:
+Nothing backs up the deployment host's `output/`:
 
 | File | Holds | If lost |
 | --- | --- | --- |
 | `kubeconfig` | Admin credential | `make kubeconfig` |
 | `credentials/openbao-seal.key`, `openbao-init.json` | OpenBao seal key, recovery shares | Gone, hence the [password manager](<https://homelab.wlkr.ch/platform/openbao/index.md#bootstrap>) |
 | `credentials/openbao-operator.json` | OpenBao operator login | Recreate with a [root token](<https://homelab.wlkr.ch/platform/openbao/index.md#generating-a-root-token>) |
-| `credentials/encryption_key` | etcd's Secret encryption key | Base64-encoded in every control plane's `/etc/kubernetes/enc/encryption-config.yaml`; restore it before `make config` renders a new one, or [rotate](<https://homelab.wlkr.ch/operations/encryption-key-rotation/index.md>) |
-| `credentials/kubeadm_token_*`, `credentials/certificate_key` | Join credentials | `make config` generates and installs new ones |
-| `credentials/ssh_host_<node>_ed25519` | Node SSH host key | Still in the node's `/etc/ssh/`; a new one from `make config` mismatches until the node is reinstalled |
+| `credentials/encryption_key` | etcd's Secret encryption key | Base64 in every control plane's `/etc/kubernetes/enc/encryption-config.yaml`; restore it before `make config` renders a new one, or [rotate](<https://homelab.wlkr.ch/operations/encryption-key-rotation/index.md>) |
+| `credentials/kubeadm_token_*`, `credentials/certificate_key` | Join credentials | `make config` installs new ones |
+| `credentials/ssh_host_<node>_ed25519` | Node SSH host key | Still in the node's `/etc/ssh/`; a new one mismatches until reinstall |
 
 Check `BackupCronJobStale`, `CNPGBackupStale` and [Velero alerts](<https://homelab.wlkr.ch/platform/velero/index.md#configuration>).
 
@@ -4743,8 +4751,8 @@ Check `BackupCronJobStale`, `CNPGBackupStale` and [Velero alerts](<https://homel
 | Property | Value |
 | --- | --- |
 | Scope | Excludes [Velero's namespace](<https://homelab.wlkr.ch/platform/velero/index.md#pitfalls>), `kube-system`, `trivy-system`, events, session Secrets and objects labelled `velero.io/exclude-from-backup=true` |
-| Destination | The `nas` [storage location](<https://homelab.wlkr.ch/platform/velero/index.md#configuration>); `default` holds earlier Ceph backups |
-| Encryption | Volume data only, with a password from OpenBao; Secrets in the resource backups are plain JSON — see [Repository password](<https://homelab.wlkr.ch/platform/velero/index.md#repository-password>) |
+| Destination | The `nas` [location](<https://homelab.wlkr.ch/platform/velero/index.md#configuration>); `default` holds earlier Ceph backups |
+| Encryption | Volume data only, with a password from OpenBao; resource backups hold Secrets as plain JSON — see [Repository password](<https://homelab.wlkr.ch/platform/velero/index.md#repository-password>) |
 
 ```bash
 kubectl -n backup get schedules.velero.io,backups.velero.io
@@ -4753,64 +4761,61 @@ velero -n backup backup create manual-$(date +%s) --from-schedule velero-daily
 
 To verify a backup reached the NAS:
 
-1. Every eligible PVC, replicas included, has a `Completed` `DataUpload` under its namespace and name.
+1. Every eligible PVC, replicas included, has a `Completed` `DataUpload`.
 
    ```bash
    kubectl -n backup get datauploads.velero.io -l velero.io/backup-name=<backup>
    ```
-2. After the next [ZFS snapshot](<#nas-buckets>), in the `backup-velero` dataset's `.zfs/snapshot/<snapshot>/s3data`, `velero/kopia/` has a prefix per namespace from step 1, and `velero/backups/<backup>/` matches the live bucket in names and sizes. `<nas-endpoint>` is `S3_ENDPOINT` in `payload/platform/backup/nas-credentials.yaml`; the keys are those of [NAS buckets](<#nas-buckets>) step 2.
+2. After the next [ZFS snapshot](<#nas-buckets>), in the `backup-velero` dataset's `.zfs/snapshot/<snapshot>/s3data`, `velero/kopia/` has a prefix per namespace from step 1, and `velero/backups/<backup>/` matches the live bucket in names and sizes. `<nas-endpoint>` is `S3_ENDPOINT` in `payload/platform/backup/nas-credentials.yaml`; the keys are [NAS buckets](<#nas-buckets>) step 2's.
 
    ```bash
    ls -l velero/kopia/ velero/backups/<backup>/
    aws --endpoint-url <nas-endpoint> s3 ls s3://backup-velero/velero/backups/<backup>/
    ```
-3. Every archive passes `gzip -t` (no output), and the resource archive's listing shows each database's `<cluster>-app` Secret and no [Ceph backup keys](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#backup-writers>).
+3. Every `.gz` archive passes `gzip -t` (no output), and the resource archive's member names, as `resources/secrets/namespaces/<namespace>/<name>.json`, show each database's `<cluster>-app` Secret and no [Ceph backup keys](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#backup-writers>). Never extract.
 
    ```bash
    gzip -t velero/backups/<backup>/*.gz
-   tar -tzf velero/backups/<backup>/<backup>.tar.gz | grep -e '-app\.json$' -e rook-ceph-object-user
+   tar -tzf velero/backups/<backup>/<backup>.tar.gz | grep -E 'resources/secrets/namespaces/[^/]+/(.*-app|rook-ceph-object-user-.*)\.json$'
    ```
+
+   Exercised ([evidence](<https://github.com/JanWelker/homelab/pull/2034#issuecomment-8233028428>)): `gzip -t` in a snapshot; a listing of a live archive. This `grep` and a listing inside a snapshot are unrun.
 
 ## etcd
 
-Velero restores *through* the API server, which is no use once it is gone (lost quorum, a corrupted data directory), so a CronJob snapshots etcd.
+Velero restores through the API server, useless once it is gone (lost quorum, a corrupted data directory), so a CronJob snapshots etcd.
 
 | Property | Value |
 | --- | --- |
 | Schedule | `payload/platform/backup/etcd-backup.yaml`: nightly, before Velero |
-| Where it runs | A control-plane node, on the host network: etcd listens on `127.0.0.1`. It mounts only the CA certificate and the healthcheck client pair, since the directory also holds the CA and server keys |
-| Verification | `etcdutl snapshot status` before upload, so a truncated snapshot fails the job instead of replacing a good backup |
+| Where it runs | A control-plane node on the host network, as etcd listens on `127.0.0.1`; it mounts only the CA certificate and healthcheck client pair |
+| Verification | `etcdutl snapshot status` before upload, so a truncated snapshot fails the job |
 | Destination | [NAS bucket](<#nas-buckets>) `backup-etcd` |
+
+To run it now:
 
 ```bash
 kubectl -n backup get cronjob etcd-backup
 kubectl -n backup logs job/<most-recent-job> -c upload
+kubectl -n backup create job --from=cronjob/etcd-backup etcd-backup-manual
+kubectl -n backup wait --for=condition=complete job/etcd-backup-manual --timeout=10m
+kubectl -n backup logs job/etcd-backup-manual -c upload
 ```
 
 ### Defragmentation
 
-The API server compacts etcd's history (`--etcd-compaction-interval`), but only a defragmentation shrinks the file, and `etcdDatabaseHighFragmentationRatio` fires once less than half of it is in use. `payload/platform/backup/etcd-defrag.yaml` runs `etcdctl defrag --cluster` nightly from a host-network pod like the backup's, printing `endpoint status` before and after to show the size reclaimed.
+Compaction (`--etcd-compaction-interval`) does not shrink the file; only defragmentation does, and `etcdDatabaseHighFragmentationRatio` fires once less than half of it is in use. `payload/platform/backup/etcd-defrag.yaml` runs `etcdctl defrag --cluster` nightly from a host-network pod, printing `endpoint status` before and after.
 
 | Property | Why |
 | --- | --- |
-| Nightly | Sooner than churn crosses the alert's ratio, so the alert firing means a run failed or did not help |
-| One member at a time | A member blocks for seconds while it rewrites its file; the other two keep quorum |
-| Fails when a member is unreachable | `endpoint status --cluster` exits non-zero, so a degraded cluster is not defragmented |
+| Nightly | Sooner than churn crosses the ratio, so the alert means a run failed or did not help |
+| One member at a time | A member blocks for seconds while rewriting its file; the other two keep quorum |
+| Fails on an unreachable member | `endpoint status --cluster` exits non-zero: a degraded cluster is not defragmented |
 
 ```bash
 kubectl -n backup get cronjob etcd-defrag
 kubectl -n backup create job --from=cronjob/etcd-defrag etcd-defrag-manual
 kubectl -n backup logs job/etcd-defrag-manual
-```
-
-### Taking one by hand
-
-Run the nightly job now; it uploads like any other night.
-
-```bash
-kubectl -n backup create job --from=cronjob/etcd-backup etcd-backup-manual
-kubectl -n backup wait --for=condition=complete job/etcd-backup-manual --timeout=10m
-kubectl -n backup logs job/etcd-backup-manual -c upload
 ```
 
 ## OpenBao
@@ -4819,8 +4824,8 @@ A CronJob in `payload/platform/backup/openbao-snapshot.yaml` saves a Raft snapsh
 
 | Property | Value |
 | --- | --- |
-| Login | Kubernetes auth as the `openbao-snapshot` role, which may only read `sys/storage/raft/snapshot`; `make bao-policies` writes it — see [Kubernetes auth](<https://homelab.wlkr.ch/platform/openbao/index.md#kubernetes-auth>). The token is revoked after the save |
-| Verification | The archive must list its `SHA256SUMS`, so a truncated snapshot fails the job instead of replacing a good one |
+| Login | Kubernetes auth as the `openbao-snapshot` role, which may only read `sys/storage/raft/snapshot`; `make bao-policies` writes it — see [Kubernetes auth](<https://homelab.wlkr.ch/platform/openbao/index.md#kubernetes-auth>). The token is revoked after |
+| Verification | The archive must list its `SHA256SUMS`, so a truncated snapshot fails the job |
 | Destination | [NAS bucket](<#nas-buckets>) `backup-openbao` |
 
 ```bash
@@ -4836,15 +4841,15 @@ kubectl -n openbao exec -it openbao-0 -- bao operator raft snapshot save /tmp/sn
 kubectl -n openbao cp openbao-0:/tmp/snapshot.bao ./openbao-snapshot.bao
 ```
 
-The snapshot holds all KV data plus policies, roles and mounts. It does **not** hold the seal key, without which it is useless — see [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md#seal-key>).
+The snapshot holds all KV data, policies, roles and mounts, but **not** the seal key it is useless without — see [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md#seal-key>).
 
 ## NAS buckets
 
-The snapshot Jobs prune per `payload/platform/backup/nas-upload.yaml`; failed size checks or listings stop pruning. [Velero](<https://homelab.wlkr.ch/platform/velero/index.md>) manages its own repositories.
+The snapshot Jobs prune per `payload/platform/backup/nas-upload.yaml`; a failed size check or listing stops pruning. [Velero](<https://homelab.wlkr.ch/platform/velero/index.md>) prunes its own.
 
-1. [Configure TrueNAS S3](<https://www.truenas.com/docs/scale/27/shares/s3objectstorage/configurings3objectstorage/>) with a trusted TLS listener matching `payload/platform/backup/nas-credentials.yaml`. Under **Shares → Object Storage (S3) Buckets → Add**, create `backup-etcd`, `backup-openbao` and `backup-velero` with **New Dataset** under an encrypted parent **outside the Cloud Sync destination**. Existing datasets are served read-only. Verify all buckets are enabled and share a recursive snapshot.
-2. Give each bucket a dedicated owner and key without **Manage Buckets**. Keep recovery access independent of OpenBao: a copy of each key that survives losing the cluster, for the [etcd restore](<#etcd-restore>). Run `make bao-policies`, then `make bao-secrets` on the deployment host.
-3. Before switching writers, require the three probes of `scripts/nas-s3-check.py` to pass isolation, multipart upload, readback and deletion: its Jobs `nas-check-{etcd,openbao,velero}-*` must each reach `Complete`; a `Failed` one says why in its log.
+1. [Configure TrueNAS S3](<https://www.truenas.com/docs/scale/27/shares/s3objectstorage/configurings3objectstorage/>) with a trusted TLS listener matching `payload/platform/backup/nas-credentials.yaml`. Under **Shares → Object Storage (S3) Buckets → Add**, create `backup-etcd`, `backup-openbao` and `backup-velero` with **New Dataset** under an encrypted parent **outside the Cloud Sync destination**; existing datasets are served read-only. Verify all are enabled and share a recursive snapshot.
+2. Give each bucket a dedicated owner and key without **Manage Buckets**. Keep a copy of each key for the [etcd restore](<#etcd-restore>) in an operator-held store that survives losing the cluster, OpenBao and `output/`. This repository names no store and holds no key; the operator records outside Git where it is, who can open it and when last retrieved. Replace the copy on every rotation and prove it by listing the bucket from a machine without cluster access. Run `make bao-policies`, then `make bao-secrets` on the deployment host.
+3. Before switching writers, the three probes of `scripts/nas-s3-check.py` must pass isolation, multipart upload, readback and deletion: each Job `nas-check-{etcd,openbao,velero}-*` reaches `Complete`; a `Failed` one's log says why.
 
    ```bash
    kubectl -n backup wait --for=condition=Ready externalsecret/{nas-etcd,nas-openbao,nas-velero}
@@ -4853,11 +4858,11 @@ The snapshot Jobs prune per `payload/platform/backup/nas-upload.yaml`; failed si
    kubectl -n backup logs job/<failed-job>
    ```
 
-   For `SignatureDoesNotMatch`, [rewrite the matching pair](<https://homelab.wlkr.ch/platform/openbao/index.md#rotating-a-credential>) before refreshing. `SecretSynced` confirms only a read; rerun the Jobs to verify S3 access.
-4. Trigger both snapshot Jobs. Match independent downloads and each bucket's `.zfs/snapshot/<snapshot>/s3data/<key>` against the upload logs' SHA-256. Check `etcdutl snapshot status` and OpenBao's `SHA256SUMS`.
+   For `SignatureDoesNotMatch`, [rewrite the matching pair](<https://homelab.wlkr.ch/platform/openbao/index.md#rotating-a-credential>) before refreshing. `SecretSynced` confirms only a read; rerun the Jobs.
+4. Trigger both snapshot Jobs. Match independent downloads and each bucket's `.zfs/snapshot/<snapshot>/s3data/<key>` against the upload logs' SHA-256, then check `etcdutl snapshot status` and OpenBao's `SHA256SUMS`.
 5. Rehearse both restores and monitor seven nightly runs. On failure, revert the writer change; retain Ceph users and snapshots.
 
-   For OpenBao, use `aws` and Apple `container` on an encrypted Mac. Enter S3 credentials, then the seal key at the isolated server's hidden prompt. Restarting proves the key alone opens the restored storage.
+   For OpenBao, use `aws` and Apple `container` on an encrypted Mac. Enter S3 credentials, then the seal key at the hidden prompt; a restart proves the key alone opens the restored storage.
 
    ```bash
    uv run scripts/rehearse-openbao.py <object-name> <upload-sha256>
@@ -4865,25 +4870,25 @@ The snapshot Jobs prune per `payload/platform/backup/nas-upload.yaml`; failed si
 
 ## Off-cluster copy
 
-The legacy `PULL` / `SYNC` mirrors `offsite`, including deletions. Its encrypted history ends at the last verified pull.
+**Cloud Sync is disabled.** The operator disabled the `offsite` task (`PULL` / `SYNC`, mirroring deletions) after a verified final pull. The task, credential, encrypted dataset and both snapshots around that pull (`before-cloud-sync-retirement`, `after-final-cloud-sync`) stay for [rollback](<#cloud-sync-rollback>).
 
 ### Cloud Sync shutdown
 
-1. Verify [NAS restores](<#nas-buckets>) and both [database rehearsals](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#nas-volume-rehearsal>). Snapshot the destination before and after the final successful pull. Compare prefixes and recheck direct uploads, including [Velero files](<#velero>).
-2. Under **Data Protection → Cloud Sync Tasks**, disable the idle `offsite` task. Preserve its configuration, credential, dataset and snapshots. Leave both periodic snapshot tasks enabled.
-3. Verify [archiving](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#health-check>) and subsequent uploads. Retain [Ceph writers and owner](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#backup-writers>) for rollback and keep `default` writable through [garbage collection](<https://homelab.wlkr.ch/platform/velero/index.md#configuration>).
+1. Verify [NAS restores](<#nas-buckets>) and both [database rehearsals](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#nas-volume-rehearsal>). Snapshot the destination before and after the final successful pull, compare prefixes and recheck direct uploads, [Velero files](<#velero>) included.
+2. Under **Data Protection → Cloud Sync Tasks**, disable the idle `offsite` task. Preserve its configuration, credential, dataset and snapshots, and leave both periodic snapshot tasks enabled.
+3. Verify [archiving](<https://homelab.wlkr.ch/platform/cloudnative-pg/index.md#health-check>) and later uploads. Retain [Ceph writers and owner](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#backup-writers>) for rollback; keep `default` writable through [garbage collection](<https://homelab.wlkr.ch/platform/velero/index.md#configuration>).
 
-TrueNAS blocks deletion of credentials referenced by Cloud Sync or Cloud Backup tasks, including disabled ones. Disabling tasks leaves Ceph keys valid. Protect older Velero archives containing Rook Secrets. Test [claim reconciliation](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#off-cluster-reader>) before rotating the owner.
+TrueNAS blocks deleting credentials that any Cloud Sync or Cloud Backup task references, disabled included; Ceph keys stay valid and older Velero archives with Rook Secrets stay sensitive. Test [claim reconciliation](<https://homelab.wlkr.ch/platform/rook-ceph/index.md#off-cluster-reader>) before rotating the owner.
 
 ### Cloud Sync rollback
 
 1. Verify the [reader](<#checking-the-reader>) and source prefixes. If needed, restore the **Amazon S3** credential under **Credentials → Backup Credentials** from the `backup/offsite-bucket` Secret ([Ceph S3 access](<#ceph-s3-access>)).
-2. Check the encrypted destination and its latest snapshot. **Dry Run** the pull and review deletions. Stop if the source is incomplete.
-3. Enable the task, select **Run Now**, verify `SUCCESS` and compare objects before snapshotting. Reverting a writer also requires its Ceph prefix.
+2. Check the encrypted destination's latest snapshot. **Dry Run** the pull, review deletions and stop if the source is incomplete.
+3. Enable the task, **Run Now**, verify `SUCCESS` and compare objects before snapshotting. Reverting a writer also requires its Ceph prefix.
 
 ### Ceph S3 access
 
-The `offsite-bucket` Secret holds `offsite-reader`'s keys: `bucketOwner: offsite-reader` in `payload/platform/backup/buckets.yaml` hands the claim that user's keys. Every Ceph `aws` command here and in [Velero](<https://homelab.wlkr.ch/platform/velero/index.md#recovery>) follows this block; a writer's keys replace the first two exports.
+The `offsite-bucket` Secret holds `offsite-reader`'s keys, through `bucketOwner: offsite-reader` in `payload/platform/backup/buckets.yaml`. Every Ceph `aws` command here and in [Velero](<https://homelab.wlkr.ch/platform/velero/index.md#recovery>) follows this block; a writer's keys replace the first two exports.
 
 ```bash
 export AWS_ACCESS_KEY_ID=$(kubectl -n backup get secret offsite-bucket -o jsonpath='{.data.AWS_ACCESS_KEY_ID}' | base64 -d)
@@ -4895,7 +4900,7 @@ ceph_s3() { aws --endpoint-url https://s3.infra.k8s.wlkr.ch --region eu-central-
 
 ### Checking the reader
 
-Inspect grants without credentials:
+Without credentials, inspect grants:
 
 ```bash
 kubectl -n backup get objectbucketclaim offsite-bucket -o jsonpath='{.spec.additionalConfig.bucketPolicy}' | jq -r '.Statement[].Resource[]'
@@ -4917,11 +4922,11 @@ Before reinstalling, with [Ceph S3 access](<#ceph-s3-access>):
 ceph_s3 s3 sync s3://offsite ./offsite
 ```
 
-Keep the copy encrypted outside Git.
+Keep it encrypted, outside Git.
 
 ### Restoring from the copy
 
-Restore direct uploads from their NAS buckets. Copy only verified database archives or older backups into a fresh `offsite`; never overlay live WAL.
+Restore direct uploads from their NAS buckets. Copy only verified database archives or older backups into a fresh `offsite`, never over live WAL.
 
 1. Once Rook has bound `offsite-bucket` again, run the [Ceph S3 access](<#ceph-s3-access>) block.
 2. Push the dataset's copy of a writer's prefix, mounted or copied from the NAS, back.
@@ -4932,11 +4937,11 @@ Restore direct uploads from their NAS buckets. Copy only verified database archi
 
 ## Ceph volumes
 
-PVCs are covered by [Velero](<#velero>). Ceph's replication is not a backup: it survives a disk or node failing and nothing else. Almost every Application prunes (`kube-vip` is [the exception](<https://homelab.wlkr.ch/architecture/gitops/index.md#sync-policy>)), so removing a `PersistentVolumeClaim` from Git deletes the volume.
+[Velero](<#velero>) covers PVCs. Ceph's replication survives a disk or node failing and nothing else. Almost every Application prunes (`kube-vip` is [the exception](<https://homelab.wlkr.ch/architecture/gitops/index.md#sync-policy>)), so removing a `PersistentVolumeClaim` from Git deletes the volume.
 
 ## Restoring
 
-The commands follow upstream; the etcd sequence has not been exercised here.
+The commands follow upstream. Exercised ([evidence](<https://github.com/JanWelker/homelab/pull/2034#issuecomment-8228091659>)): an etcd download matched its upload digest and `etcdutl` restored it into a temporary directory in an isolated container. Unrun (\#2127): the listing, copy to each control plane and restore with the API server down, from a frozen snapshot with independently held keys.
 
 ### Database restore
 
@@ -4949,13 +4954,13 @@ Use [point-in-time restore](<https://homelab.wlkr.ch/platform/cloudnative-pg/ind
    ```bash
    velero -n backup backup get
    ```
-2. Restore from it (`velero-sessions-*` for a `claude-*` namespace), scoped to what was lost; without `--include-namespaces` everything is restored, and existing objects are skipped, not overwritten. A PVC Argo CD has already re-created empty from Git is skipped with its data; step 3 shows whether that happened.
+2. Restore from it (`velero-sessions-*` for a `claude-*` namespace), scoped to what was lost; without `--include-namespaces` everything is restored, and existing objects are skipped, not overwritten. A PVC Argo CD already re-created empty is skipped with its data; step 3 shows it.
 
    ```bash
    velero -n backup restore create --from-backup velero-daily-<timestamp> \
      --include-namespaces my-app
    ```
-3. Read the warnings and confirm the volume data came back: one `DataDownload` per restored volume, `Completed`.
+3. Read the warnings and confirm one `Completed` `DataDownload` per restored volume.
 
    ```bash
    velero -n backup restore describe <restore-name>
@@ -4965,7 +4970,7 @@ Use [point-in-time restore](<https://homelab.wlkr.ch/platform/cloudnative-pg/ind
 
 ### OpenBao snapshot restore
 
-Needs an initialised cluster and a root token from [Generating a root token](<https://homelab.wlkr.ch/platform/openbao/index.md#generating-a-root-token>). `-force` lets a snapshot from a *different* cluster (a fresh `bao operator init`) load; afterwards its recovery shares and operator login apply, not the new cluster's. It opens only with the seal key it was taken under.
+Needs an initialised cluster and a [root token](<https://homelab.wlkr.ch/platform/openbao/index.md#generating-a-root-token>). `-force` loads a snapshot from a *different* cluster; afterwards its recovery shares and operator login apply, not the new cluster's. It opens only with the seal key it was taken under.
 
 1. Copy the snapshot in.
 
@@ -4983,7 +4988,7 @@ Needs an initialised cluster and a root token from [Generating a root token](<ht
    ```bash
    kubectl -n openbao exec openbao-0 -- bao status   # Sealed: false
    ```
-4. Put the old share and operator files in place of the new ones, which authorise nothing any more; every later `make bao-*` reads them.
+4. Replace the new share and operator files, which now authorise nothing, with the old ones; every later `make bao-*` reads them.
 
    ```bash
    mv <old openbao-init.json> output/credentials/openbao-init.json
@@ -4992,20 +4997,21 @@ Needs an initialised cluster and a root token from [Generating a root token](<ht
 
 ### etcd restore
 
-Every etcd member restores from the same snapshot, then all three static pods come back together. Flatcar ships no `etcdutl`, so run it from the etcd image the CronJob uses. Upstream: [Restoring an etcd cluster](<https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#restoring-an-etcd-cluster>).
+Every member restores from the same snapshot, then the three static pods come back together. Flatcar ships no `etcdutl`; use the CronJob's image. Upstream: [Restoring an etcd cluster](<https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#restoring-an-etcd-cluster>).
 
-1. From the deployment host, copy the newest snapshot in the [NAS bucket](<#nas-buckets>) `backup-etcd` to every control-plane node as `/var/lib/etcd-restore/snapshot.db`. Use the recovery key [kept independent of OpenBao](<#nas-buckets>) (step 2) and `S3_ENDPOINT` from `payload/platform/backup/nas-credentials.yaml`. Keys are `etcd-<UTC timestamp>.db`, so the last one listed is the newest.
+1. From the deployment host, copy the newest snapshot in the [NAS bucket](<#nas-buckets>) `backup-etcd` to every control-plane node as `/var/lib/etcd-restore/snapshot.db`; nothing here needs the cluster. Use the [independently kept](<#nas-buckets>) recovery key and `S3_ENDPOINT` and `AWS_DEFAULT_REGION` from `payload/platform/backup/nas-credentials.yaml`, with path-style addressing. Keys are `etcd-<UTC timestamp>.db`. Compare the checksum with the upload log's and each node's copy.
 
    ```bash
-   export AWS_ACCESS_KEY_ID=<recovery key id> AWS_SECRET_ACCESS_KEY=<recovery secret>
+   export AWS_ACCESS_KEY_ID=<recovery key id> AWS_SECRET_ACCESS_KEY=<recovery secret> AWS_DEFAULT_REGION=<region>
    export AWS_CONFIG_FILE=$(mktemp); printf '[default]\ns3 =\n    addressing_style = path\n' > "$AWS_CONFIG_FILE"
-   aws --endpoint-url <S3_ENDPOINT> s3 ls s3://backup-etcd/    # last line: the newest
+   aws --endpoint-url <S3_ENDPOINT> s3 ls s3://backup-etcd/ | awk '{print $4}' | LC_ALL=C sort | tail -n 1
    aws --endpoint-url <S3_ENDPOINT> s3 cp s3://backup-etcd/etcd-<timestamp>.db snapshot.db
+   sha256sum snapshot.db
    scp snapshot.db core@<node>:/tmp/snapshot.db
-   ssh core@<node> 'sudo mkdir -p /var/lib/etcd-restore && sudo install -m 0600 /tmp/snapshot.db /var/lib/etcd-restore/snapshot.db'
+   ssh core@<node> 'sudo mkdir -p /var/lib/etcd-restore && sudo install -m 0600 /tmp/snapshot.db /var/lib/etcd-restore/snapshot.db && sudo sha256sum /var/lib/etcd-restore/snapshot.db'
    ```
 
-   Repeat the last two for every control-plane node.
+   Repeat the last two for every control-plane node; step 4 also checks the hash.
 2. On every control-plane node, stop the API server and etcd by moving their static pod manifests out, and wait until neither container is listed.
 
    ```bash
@@ -5018,7 +5024,7 @@ Every etcd member restores from the same snapshot, then all three static pods co
    ```bash
    sudo ctr -n k8s.io image pull registry.k8s.io/etcd:<tag>
    ```
-4. On every control-plane node, restore into a new data directory with the `--name`, `--initial-cluster` and `--initial-advertise-peer-urls` values from that node's `/etc/kubernetes/manifests/etcd.yaml`, and one `--initial-cluster-token`, the same on every node and different from the old cluster's, so a member that missed the restore cannot rejoin.
+4. On every control-plane node, restore into a new data directory with the `--name`, `--initial-cluster` and `--initial-advertise-peer-urls` values from that node's `/etc/kubernetes/manifests/etcd.yaml`, and one new `--initial-cluster-token`, the same on every node, so a member that missed the restore cannot rejoin.
 
    ```bash
    sudo ctr -n k8s.io run --rm \
@@ -5029,7 +5035,7 @@ Every etcd member restores from the same snapshot, then all three static pods co
        --initial-cluster-token <new-token> \
        --initial-advertise-peer-urls https://<node-ip>:2380
    ```
-5. Swap the data directory in, keeping the old one and its ownership.
+5. Swap the data directory in, keeping the old one's ownership.
 
    ```bash
    sudo mv /var/lib/etcd /var/lib/etcd.bak
@@ -5047,10 +5053,10 @@ Every etcd member restores from the same snapshot, then all three static pods co
 ### Rebuild from scratch
 
 1. Have Git, the OpenBao seal key, recovery shares and operator login, the latest Raft snapshot and independent [NAS access](<#nas-buckets>). An etcd snapshot saves reissuing certificates.
-2. Put the old `openbao-seal.key` into `output/credentials/`, the key the snapshot needs, and move the old `openbao-init.json` and `openbao-operator.json` out: `make bao-init` refuses while either exists.
+2. Put the old `openbao-seal.key`, which the snapshot needs, into `output/credentials/` and move the old `openbao-init.json` and `openbao-operator.json` out: `make bao-init` refuses while either exists.
 3. Provision the cluster per the [Quickstart](<https://homelab.wlkr.ch/quickstart/index.md>) from step 1.
-4. When every `ExternalSecret` is Degraded, `make bao-init`, then either restore the OpenBao snapshot as above, which puts the old files back, or re-enter the typed secrets with `make bao-secrets` and let the `PushSecret`s generate the rest anew, losing whatever the old keys encrypted, Velero's volume backups among them.
-5. Verify `nas` is Available and the original [repository password](<https://homelab.wlkr.ch/platform/velero/index.md#repository-password>) recovered. Wait for Velero to discover backups, then [restore](<#velero-restore>).
+4. When every `ExternalSecret` is Degraded, `make bao-init`, then either restore the OpenBao snapshot as above, which puts the old files back, or re-enter the typed secrets with `make bao-secrets` and let the `PushSecret`s generate the rest anew, losing what the old keys encrypted, Velero's volume backups included.
+5. Verify `nas` is Available and the original [repository password](<https://homelab.wlkr.ch/platform/velero/index.md#repository-password>) recovered, wait for Velero to discover backups, then [restore](<#velero-restore>).
 
 # Control Plane VIP
 
@@ -5641,7 +5647,7 @@ The permanent exceptions are in [What is load-bearing](<https://homelab.wlkr.ch/
 | Argo CD, External Secrets, Trivy Operator, metrics-server, kubelet-csr-approver, snapshot-controller, Alloy | **`KSV-0118` only, fixed** (\#791; homelab-apps\#27 for Trivy Operator). Containers already ran non-root; the pod-level context was empty. Kured's chart has no pod-level value; CoreDNS is kubeadm's |
 | Authentik | **Fixed** (\#792): non-root, no capabilities, no escalation, runtime seccomp. Read-only root not attempted: the image writes under `/media` and `/templates` |
 | Nextcloud, Home Assistant | **Seccomp only** (homelab-apps\#30) |
-| Velero | **Node agent and plugin init container confined** (\#794); the `velero` container has since been confined too: no escalation, all capabilities dropped and `RuntimeDefault` seccomp, with `runAsNonRoot` left unset as unverified (`containerSecurityContext` in [`application.yaml`](<https://github.com/JanWelker/homelab/blob/main/payload/platform/velero/application.yaml>)) |
+| Velero | **Node agent and plugin init container confined** (\#794); the `velero` container's configured context has since been confined too: no escalation, all capabilities dropped and `RuntimeDefault` seccomp, with `runAsNonRoot` left unset as unverified ([`application.yaml`](<https://github.com/JanWelker/homelab/blob/main/payload/platform/velero/application.yaml>)). Git shows that context unchanged since \#681. On 2026-12-30, `nas-daily-20261230-r3` completed with 28/28 volume operations and no warnings; database restores read `r2` ([evidence](<https://github.com/JanWelker/homelab/pull/2034#issuecomment-8233028428>)). This establishes successful backups, but the running container's context still needs confirmation before closing the hardening validation |
 | trivy-server, nextcloud-exporter | **Fixed** (homelab-apps\#32, \#31) |
 | `etcd-backup` CronJob | **Own manifest, hardened** |
 
@@ -5876,20 +5882,19 @@ kubeadm issues the control-plane certificates for one year and renews them only 
 
 ### Already expired
 
-Kured locks through the API server, so with the certificates expired nothing restarts the static pods. `make kube-certs` still renews, over SSH. This path has not been exercised here.
+Kured needs the API server, so nothing restarts the static pods. `make kube-certs` still renews over SSH, but [upstream](<https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/#manual-certificate-renewal>) then requires restarting them. The order and recovery gates are unrehearsed ([\#1879](<https://github.com/JanWelker/homelab/issues/1879>)).
 
-1. Renew as above; the sentinel it sets does nothing.
+1. Renew.
 
    ```bash
    make kube-certs
    ```
-2. Reboot each control plane by hand, one at a time to keep etcd's quorum; go on when `readyz` answers `ok` on that node.
+2. Follow upstream's static-pod restart guidance. Inspect locally: `readyz` cannot pass without etcd quorum. A failed restart alone does not justify restoring etcd.
 
    ```bash
-   ssh core@<node> sudo systemctl reboot
-   ssh core@<node> curl -fsk https://localhost:6443/readyz
+   ssh core@<node> 'sudo crictl ps -a --name "etcd|kube-apiserver"'
    ```
-3. Refresh the kubeconfig, then check the nodes.
+3. Once the API answers, refresh the kubeconfig.
 
    ```bash
    make kubeconfig

@@ -101,20 +101,19 @@ kubeadm issues the control-plane certificates for one year and renews them only 
 
 ### Already expired
 
-Kured locks through the API server, so with the certificates expired nothing restarts the static pods. `make kube-certs` still renews, over SSH. This path has not been exercised here.
+Kured needs the API server, so nothing restarts the static pods. `make kube-certs` still renews over SSH, but [upstream](<https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/#manual-certificate-renewal>) then requires restarting them. The order and recovery gates are unrehearsed ([\#1879](<https://github.com/JanWelker/homelab/issues/1879>)).
 
-1. Renew as above; the sentinel it sets does nothing.
+1. Renew.
 
    ```bash
    make kube-certs
    ```
-2. Reboot each control plane by hand, one at a time to keep etcd's quorum; go on when `readyz` answers `ok` on that node.
+2. Follow upstream's static-pod restart guidance. Inspect locally: `readyz` cannot pass without etcd quorum. A failed restart alone does not justify restoring etcd.
 
    ```bash
-   ssh core@<node> sudo systemctl reboot
-   ssh core@<node> curl -fsk https://localhost:6443/readyz
+   ssh core@<node> 'sudo crictl ps -a --name "etcd|kube-apiserver"'
    ```
-3. Refresh the kubeconfig, then check the nodes.
+3. Once the API answers, refresh the kubeconfig.
 
    ```bash
    make kubeconfig

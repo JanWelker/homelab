@@ -7,7 +7,7 @@ Linux jobs of a private repository run here instead of on GitHub's hosted runner
 |  |  |
 | --- | --- |
 | Scale sets | `homelab`, `homelab-wait` and `homelab-buildah` |
-| Workflow label | `runs-on` names the scale set: `homelab`, or `homelab-buildah` for image builds; what switches a repository's image jobs over is set in that repository |
+| Workflow label | [extractor.cafe's `image.yaml`](<https://github.com/somuch-cloud/extractor.cafe/blob/main/.github/workflows/image.yaml>) selects `homelab-buildah` when `vars.ARC_BUILDAH_ENABLED == 'true'`, otherwise `homelab`; `ci-ok.yaml` selects `homelab-wait` |
 | Depends on | [OpenBao](<https://homelab.wlkr.ch/platform/openbao/index.md>) for the GitHub App in `kv/arc-runners/github-app` |
 | If it is down | Jobs on `runs-on: homelab` queue on GitHub until a runner registers; nothing else notices |
 | Health check | `kubectl -n arc-systems get pods` → the controller and one listener per scale set Running |

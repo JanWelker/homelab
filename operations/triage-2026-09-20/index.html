@@ -2937,7 +2937,7 @@ this pass:</p>
 </tr>
 <tr>
 <td>Velero</td>
-<td><strong>Node agent and plugin init container confined</strong> (#794); the <code>velero</code> container has since been confined too: no escalation, all capabilities dropped and <code>RuntimeDefault</code> seccomp, with <code>runAsNonRoot</code> left unset as unverified (<code>containerSecurityContext</code> in <a href="https://github.com/JanWelker/homelab/blob/main/payload/platform/velero/application.yaml"><code>application.yaml</code></a>)</td>
+<td><strong>Node agent and plugin init container confined</strong> (#794); the <code>velero</code> container's configured context has since been confined too: no escalation, all capabilities dropped and <code>RuntimeDefault</code> seccomp, with <code>runAsNonRoot</code> left unset as unverified (<a href="https://github.com/JanWelker/homelab/blob/main/payload/platform/velero/application.yaml"><code>application.yaml</code></a>). Git shows that context unchanged since #681. On 2026-12-30, <code>nas-daily-20261230-r3</code> completed with 28/28 volume operations and no warnings; database restores read <code>r2</code> (<a href="https://github.com/JanWelker/homelab/pull/2034#issuecomment-8233028428">evidence</a>). This establishes successful backups, but the running container's context still needs confirmation before closing the hardening validation</td>
 </tr>
 <tr>
 <td>trivy-server, nextcloud-exporter</td>

@@ -2967,7 +2967,7 @@ stay on GitHub.</p>
 </tr>
 <tr>
 <td>Workflow label</td>
-<td><code>runs-on</code> names the scale set: <code>homelab</code>, or <code>homelab-buildah</code> for image builds; what switches a repository's image jobs over is set in that repository</td>
+<td><a href="https://github.com/somuch-cloud/extractor.cafe/blob/main/.github/workflows/image.yaml">extractor.cafe's <code>image.yaml</code></a> selects <code>homelab-buildah</code> when <code>vars.ARC_BUILDAH_ENABLED == 'true'</code>, otherwise <code>homelab</code>; <code>ci-ok.yaml</code> selects <code>homelab-wait</code></td>
 </tr>
 <tr>
 <td>Depends on</td>

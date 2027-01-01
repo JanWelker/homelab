@@ -3008,24 +3008,25 @@ Without an upgrade in the year, renew when the alert fires:</p>
 </li>
 </ol>
 <h3 id="already-expired">Already expired<a class="headerlink" href="#already-expired" title="Permanent link">&para;</a></h3>
-<p>Kured locks through the API server, so with the certificates expired nothing
-restarts the static pods. <code>make kube-certs</code> still renews, over SSH. This path
-has not been exercised here.</p>
+<p>Kured needs the API server, so nothing restarts the static pods.
+<code>make kube-certs</code> still renews over SSH, but <a href="https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/#manual-certificate-renewal">upstream</a>
+then requires restarting them. The order and recovery gates are unrehearsed
+(<a href="https://github.com/JanWelker/homelab/issues/1879">#1879</a>).</p>
 <ol>
 <li>
-<p>Renew as above; the sentinel it sets does nothing.</p>
+<p>Renew.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>make<span class="w"> </span>kube-certs
 </span></code></pre></div>
 </li>
 <li>
-<p>Reboot each control plane by hand, one at a time to keep etcd's quorum;
-   go on when <code>readyz</code> answers <code>ok</code> on that node.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>ssh<span class="w"> </span>core@&lt;node&gt;<span class="w"> </span>sudo<span class="w"> </span>systemctl<span class="w"> </span>reboot
-</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>ssh<span class="w"> </span>core@&lt;node&gt;<span class="w"> </span>curl<span class="w"> </span>-fsk<span class="w"> </span>https://localhost:6443/readyz
+<p>Follow upstream's static-pod restart guidance. Inspect locally: <code>readyz</code>
+   cannot pass without etcd quorum. A failed restart alone does not justify
+   restoring etcd.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>ssh<span class="w"> </span>core@&lt;node&gt;<span class="w"> </span><span class="s1">'sudo crictl ps -a --name "etcd|kube-apiserver"'</span>
 </span></code></pre></div>
 </li>
 <li>
-<p>Refresh the kubeconfig, then check the nodes.</p>
+<p>Once the API answers, refresh the kubeconfig.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>make<span class="w"> </span>kubeconfig
 </span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>kubectl<span class="w"> </span>get<span class="w"> </span>nodes
 </span></code></pre></div>
