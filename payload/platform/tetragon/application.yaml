@@ -19,7 +19,7 @@ spec:
       targetRevision: 1.8.0
       helm:
         valuesObject:
-          # The agent DaemonSet; see docs/platform/index.md#components
+          # The agent DaemonSet; see docs/platform/index.md#resource-sizing
           priorityClassName: system-node-critical
 
           # A host agent by design: BPF, perf events, tracefs and every
@@ -80,7 +80,7 @@ spec:
               limits:
                 memory: 128Mi
         # valuesObject drops nulls, so the CPU limits are unset here; see
-        # docs/platform/index.md#components
+        # docs/platform/index.md#resource-sizing
         parameters:
           - name: tetragonOperator.resources.limits.cpu
             value: "null"

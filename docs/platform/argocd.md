@@ -17,7 +17,7 @@ the chart values and the supporting resources around ArgoCD itself.
 | Namespace | `argocd` |
 | Depends on | [OpenBao](openbao.md) for the OIDC client secret, [Gateway API](gateway-api.md) for its route, [Authentik](authentik.md) for every login |
 | If it is down | Nothing syncs. Running workloads are unaffected |
-| Health check | `kubectl -n argocd get applications` &rarr; every one `Synced` and `Healthy` |
+| Health check | `kubectl -n argocd get applications` &rarr; every one `Synced` and `Healthy`, except `rook-ceph-cluster` during a Ceph warning ([Pitfalls](rook-ceph.md#pitfalls)) |
 | Files | [`payload/argocd/`](https://github.com/JanWelker/homelab/tree/main/payload/argocd) (Application, `platform` ApplicationSet, `values.yaml`), [`payload/platform/argocd-config/`](https://github.com/JanWelker/homelab/tree/main/payload/platform/argocd-config) (OIDC `ExternalSecret`, Grafana dashboard), [`payload/platform/argocd-projects/`](https://github.com/JanWelker/homelab/tree/main/payload/platform/argocd-projects) (AppProjects) |
 
 ## Configuration
@@ -56,9 +56,8 @@ Renovate does not see it: re-copy it when ArgoCD moves a minor version.
 
 Each project lists the repositories it may pull from in
 `payload/platform/argocd-projects/projects.yaml`. An OCI Helm chart is listed
-and referenced **without** the `oci://` scheme (`ghcr.io/janwelker/charts` as
-`sourceRepos` entry and Application `repoURL`, with `chart:` naming the
-chart): Argo CD treats a `repoURL` with no scheme as OCI, so a public registry
+and referenced **without** the `oci://` scheme (in `sourceRepos` and the
+Application's `repoURL`, with `chart:` naming the chart): Argo CD treats a `repoURL` with no scheme as OCI, so a public registry
 needs no repository Secret and no `enableOCI`.
 The `sessions` project holds the [agent sessions](security-policies.md#agent-rbac):
 `claude-*` namespaces, the agent-mooring chart and workloads repository, and
@@ -93,24 +92,23 @@ The `homelab` session's unattended token has no expiry. To rotate:
 The agents reach Argo CD on 443 through the CLI host from
 [CLI access](#cli-access), which resolves to `infra-gateway`'s own address.
 The caller's policy has to admit both legs, as for any name the Gateway
-serves ([Security Policies](security-policies.md#network-policies)):
+serves ([Security Policies](security-policies.md#what-every-policy-contains)):
 
 | Leg | Admitted by |
 | --- | --- |
-| Agent pod to the Gateway address | A name rule for the CLI host: the datapath classifies the Gateway's address as `world`, not `ingress` |
-| The Gateway's Envoy to `argocd-server` | An egress rule to the `argocd-server` pod itself. Envoy checks the caller's egress policy again against the pod it picked and answers `403 Access denied` when no rule matches, audit mode or not. The server's own policy already admits the `ingress` entity |
+| Agent pod to the Gateway address | A name rule for the CLI host |
+| The Gateway's Envoy to `argocd-server` | An egress rule to the `argocd-server` pod |
 
-The `homelab` session's policy in the workloads repository carries both. The
-chart's own policy has only the name rule
-([claude-agent#3](https://github.com/JanWelker/claude-agent/issues/3)), so
-any other session with `argocd.enabled` gets a 403 on every call.
+The `homelab` session's policy in the workloads repository carries both; the
+chart's own policy has only the name rule, so any other session with
+`argocd.enabled` gets a 403 on every call.
 
 ### CLI access
 
 The `argocd` CLI talks gRPC, which the browser route cannot carry: Cilium's
 Gateway translates gRPC-web into native gRPC, and native gRPC needs an HTTP/2
 backend, which the plain `http` port is not. The chart therefore adds an `h2c`
-port (`http2`, 81) and a `GRPCRoute` on `argo-grpc.infra.k8s.wlkr.ch`, a
+port (`http2`, set in `values.yaml`) and a `GRPCRoute` on `argo-grpc.infra.k8s.wlkr.ch`, a
 hostname of its own so the browser route stays as it is.
 
 Authentik registers the web callback only. `argocd login --sso` requests a

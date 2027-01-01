@@ -114,7 +114,7 @@ stop OS updates cluster-wide. List new platform namespaces there.
 | `grafana.admin.existingSecret` | Prevents password churn on render. Use expiring [Viewer tokens](https://monitoring.infra.k8s.wlkr.ch/org/serviceaccounts); reserve admin for [break-glass](authentik.md#when-authentik-is-down). |
 | `grafana.rbac.create: false` with `grafana-sidecar-rbac.yaml`, and `sidecar.*.resource: configmap` | Dashboards and datasources are ConfigMaps, so a ClusterRole bound by a RoleBinding in each `searchNamespace` namespace grants those alone, not the chart's cluster-wide ConfigMaps-and-Secrets pair; the chart's binding is dropped rather than repointed because a `roleRef` is immutable |
 | `Recreate` strategy | The old pod must release the RWO dashboard volume before the new pod can start |
-| Prometheus and Grafana memory limits well above their requests | Both grow with series count and dashboard load; the limit, sized by the [2.5x-peak rule](index.md#components), is a ceiling for a runaway |
+| Prometheus and Grafana memory limits well above their requests | Both grow with series count and dashboard load; the limit, sized by the [2.5x-peak rule](index.md#resource-sizing), is a ceiling for a runaway |
 | Prometheus's memory request at its measured median working set | A request below real use lets a drain move it onto a small worker that swaps until the kubelet goes `NotReady`. 2.5x its peak exceeds every node, so the limit stays under the largest node's allocatable |
 | Prometheus `retention` and `retentionSize` | Whichever is hit first wins; the size cap drops the oldest blocks instead of filling the disk and crashlooping Prometheus |
 | Alertmanager `automountServiceAccountToken: false`, on the ServiceAccount and in `alertmanagerSpec` | Nothing binds a role to it — the operator talks to the API — so the token would only be a credential in a pod reachable from the Gateway. The operator sets the pod field itself, so the account's setting alone does nothing |
@@ -122,22 +122,14 @@ stop OS updates cluster-wide. List new platform namespaces there.
 ### Dashboards
 
 Prefer chart dashboards. Vendored copies name their upstream tag in the
-header; Renovate skips them.
+header; Renovate skips them. Each component page names its dashboards.
 
-| Component | Dashboards | Source |
-| --- | --- | --- |
-| [Cilium](cilium.md) | Cilium Metrics, Cilium Operator, four Hubble dashboards | Chart: `dashboards`, `operator.dashboards`, `hubble.metrics.dashboards` |
-| [OpenBao](openbao.md) | OpenBao | Chart: `serverTelemetry.grafanaDashboard` |
-| [External Secrets](external-secrets.md) | External Secrets Operator | Chart: `grafanaDashboard` |
-| [CloudNativePG](cloudnative-pg.md) | CloudNativePG | Chart: `monitoring.grafanaDashboard` |
-| [Rook-Ceph](rook-ceph.md) | Ceph Cluster, Ceph - OSD (Single), Ceph - Pools | Vendored: `rook-ceph/grafana-dashboards.yaml` |
-| [Alloy](logging.md) | Alloy / Controller, Alloy / Loki Components, Alloy / Resources | Vendored: `logging/grafana-dashboards.yaml` |
-| [Loki](logging.md) | The Loki mixin | Chart: `monitoring.dashboards`, with `monitoring.rules` for the recording rules they read |
-| ArgoCD | ArgoCD | Vendored: `argocd-config/grafana-dashboards.yaml` |
-| [Tetragon](tetragon.md) | Tetragon | Written for this cluster: `tetragon/grafana-dashboards.yaml`; upstream ships none |
-| [GitHub runners](github-runners.md) | GitHub Actions Runners | Written for this cluster: `arc-controller/grafana-dashboards.yaml` |
-| [Trivy Operator](trivy-operator.md) | Trivy Operator | Written for this cluster: `trivy-operator/grafana-dashboards.yaml` |
-| OpenCode | [AI subscriptions](https://monitoring.infra.k8s.wlkr.ch/d/ai-subscriptions) | Local: `monitoring/grafana-dashboards.yaml`; agent-mooring ships none |
+| Component | Source |
+| --- | --- |
+| [Cilium](cilium.md), [OpenBao](openbao.md), [External Secrets](external-secrets.md), [CloudNativePG](cloudnative-pg.md), [Loki](logging.md) | Chart values, as the component page says; Loki's also enables `monitoring.rules` for the recording rules the mixin reads |
+| [Rook-Ceph](rook-ceph.md), [Alloy](logging.md), ArgoCD | Vendored: `grafana-dashboards.yaml` in the component's directory |
+| [Tetragon](tetragon.md), [GitHub runners](github-runners.md), [Trivy Operator](trivy-operator.md) | Written for this cluster, in the component's `grafana-dashboards.yaml`; upstream ships none |
+| OpenCode | [AI subscriptions](https://monitoring.infra.k8s.wlkr.ch/d/ai-subscriptions), local in `monitoring/grafana-dashboards.yaml`; agent-mooring ships none |
 
 ## Usage
 
@@ -226,27 +218,29 @@ curl -s -XPOST http://localhost:9093/api/v2/alerts -H 'Content-Type: application
   -d '[{"labels":{"alertname":"TestAlert","namespace":"monitoring","severity":"warning"}}]'
 ```
 
-## Pitfalls
+## Recovery
 
-### Prometheus placement after worker loss
+### Prometheus placement
 
-Alertmanager's PDB allows one replica down. The single Prometheus needs
-another eligible worker for its pod and RWO volume.
+Alertmanager's PDB allows one replica down, but the single Prometheus needs
+another eligible worker for its pod and RWO volume. Check that each worker
+loss leaves one; the
+[first run](../operations/rollout-checkpoints-2027-01-01.md#prometheus-placement-after-worker-loss)
+is logged.
 
-1. Run the read-only placement diagnostic. `baldur` was absent in
-   [#2121](https://github.com/JanWelker/homelab/issues/2121); confirm with
-   the owner before restoring it or removing it from inventory.
+1. Run the read-only placement diagnostic; `--snapshot` replays a saved
+   one offline.
 
     ```bash
     uv run scripts/prometheus-placement.py --context <read-only> --save-snapshot placement.json
-    uv run scripts/prometheus-placement.py --snapshot placement.json  # offline
+    uv run scripts/prometheus-placement.py --snapshot placement.json
     ```
 
-2. For each loss, check CPU/memory and flags on surviving workers. Current
-   margins reserve resident requests and count Prometheus once. Immovable-only
-   margins are ceilings; plan displaced placements and verify reclaimable
-   capacity, affinities, priorities and RWO attachment with the scheduler.
-3. If any row has no fit, restore/add capacity or move workloads. Reduce requests
-   only with peak-use evidence. In a controlled worker-loss exercise, verify
+2. For each loss, check CPU, memory and flags on the surviving workers.
+   Margins reserve resident requests and count Prometheus once; margins that
+   count only immovable pods are ceilings, so verify displaced placements,
+   affinities, priorities and RWO attachment with the scheduler.
+3. If a row has no fit, restore or add capacity or move workloads; reduce
+   requests only with peak-use evidence. After a real loss, verify
    rescheduling, RWO reattachment, fresh scrapes, rule evaluation and
-   blocked-then-resumed [Kured](kured.md) checks.
+   [Kured](kured.md) blocking and then resuming.

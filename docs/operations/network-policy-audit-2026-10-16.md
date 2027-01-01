@@ -36,3 +36,11 @@ nodes checked is selected in both directions.
 | --- | --- |
 | Agent sessions to Prometheus, Hubble Relay, OpenBao and Argo CD in the cluster, and to PyPI, npm, `dl.k8s.io` and `get.helm.sh` | Each session's reach is its chart's toggles, so these now drop. Granting one is a change to the session, not to a namespace policy |
 | Agent sessions to `http-intake.logs.us5.datadoghq.com` | The `claude-agent` chart allows Claude Code's error reporting by name; telemetry here is switched off at the source, not allowed |
+
+Both are tracked in the
+[claude-agents network policy](https://homelab-apps.wlkr.ch/claude-agents/#network-policy).
+Since this reading, the `claude-homelab` session's own policy admits Prometheus,
+Loki, Hubble Relay, the Argo CD server and OpenBao, and public web on ports 80
+and 443 (which covers the package and download hosts). The session also sets
+`DISABLE_TELEMETRY`, which stops the Datadog traffic at the source; the
+chart's name-based allowance itself is not changed in that repository.

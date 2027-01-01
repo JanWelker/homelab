@@ -49,8 +49,8 @@ workflows: [Maintenance](maintenance.md#ci-workflows).
 
 ## Make targets
 
-Every target in the `Makefile`, and the page that explains it. The ones that
-touch the cluster read `output/kubeconfig` (`KUBECONFIG=<file>` picks
+The targets a contributor needs, and the page that explains each; `make help`
+lists them all. The ones that touch the cluster read `output/kubeconfig` (`KUBECONFIG=<file>` picks
 another).
 
 | Target | Does | Page |
@@ -64,7 +64,7 @@ another).
 | `reinstall` | Arms a node (`LIMIT=<node>`) or, after a typed confirmation, every node to wipe and install on its next network boot | [Node Lifecycle](../operations/nodes.md#rebuilding-or-repartitioning-a-node) |
 | `reinstall-cancel` | Disarms them again | [Switching back to local boot](../architecture/boot-process.md#switching-back-to-local-boot) |
 | `kubeconfig` | Copies the admin kubeconfig to `output/kubeconfig` | [Quickstart](../quickstart.md#setup) |
-| `check-context` | Guard the cluster targets depend on: fails without a kubeconfig | |
+| `check-context` | Shows the kubeconfig and context `make` uses; fails if the file is missing | |
 | `bootstrap` | `install-cilium`, `install-argo`, `bootstrap-apps` in one go | [Quickstart](../quickstart.md#setup) |
 | `install-cilium` | Gateway API CRDs and Cilium, at the pinned versions | [Quickstart](../quickstart.md#setup) |
 | `install-argo` | The argo-cd chart, at the pinned version | [Quickstart](../quickstart.md#setup) |
@@ -141,7 +141,7 @@ uv run zensical build   # one-off build into site/ (gitignored)
     a code block, so keep `!!!` admonition bodies to a single paragraph.
     `MD007`: nested lists indent by four spaces.
 - Inline HTML is limited to `<div>` (`MD033` in `.markdownlint-cli2.yaml`),
-    which the card grids on hub pages need.
+    for the hub-page card grids.
 - Theme templates are overridden by a same-named file under `overrides/`
     (`theme.custom_dir`): `partials/source.html` drops the repository-facts
     call that 404s without releases, and `main.html` loads the
@@ -156,7 +156,7 @@ The site serves fonts and Mermaid itself, making no third-party requests:
 | [Inter](https://github.com/rsms/inter/releases), [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono/releases) | `docs/assets/fonts/`, declared by `docs/stylesheets/fonts.css` (`theme.font = false`) | `scripts/update-fonts.sh` |
 | [Mermaid](https://www.npmjs.com/package/mermaid) | `docs/assets/javascripts/`, loaded by `extra_javascript`, which stops the theme fetching it from unpkg.com | `scripts/update-mermaid.sh` |
 
-Licences sit next to the files; Renovate tracks the pins.
+Licences sit beside the files.
 
 !!! warning "A vendored-asset PR needs a second commit"
     Renovate moves the pin but cannot write the files. Check out the branch, run `make fonts` or `make mermaid`, and commit the result. `fonts-check.yaml` runs the matching `-check` target, which fails the branch until that commit arrives and so holds the automerge. Mermaid stays on the theme's major.

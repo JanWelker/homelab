@@ -56,6 +56,6 @@ results carry the breadcrumb `Applications docs`, and the first one opens on
 
 | Symptom | Cause |
 | --- | --- |
-| Only this site's pages are found | The sibling did not answer within four seconds, or without the CORS header. The search falls back to this site's index and logs nothing |
+| Only this site's pages are found | The sibling did not answer within its timeout, or without the CORS header. The search falls back to this site's index and logs nothing |
 | A result opens a 404 under `/__sibling__/` | The theme changed how it follows a result, so the link was not rewritten |
 | No sibling results after a Zensical upgrade | The script depends on three theme internals: the index is fetched with `XMLHttpRequest`, it is one `search.json` holding `items` with a `location` each, and locations are resolved against the base URL. Run the health check on the pull request preview of every `zensical` bump |

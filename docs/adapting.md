@@ -21,10 +21,9 @@ git grep -lz 'github.com/JanWelker/homelab.git' -- payload/ | \
   xargs -0 perl -pi -e 's|github\.com/JanWelker/homelab\.git|github.com/YOUR_USER/YOUR_REPO.git|g'
 ```
 
-The workloads repository is a second URL, in
-`payload/platform/argocd-projects/projects.yaml` (the projects'
-`sourceRepos`) and `payload/workloads/applicationset.yaml`. Point both at your
-fork of [homelab-apps](https://github.com/JanWelker/homelab-apps), and change
+The workloads repository is a second URL;
+`git grep -l 'JanWelker/homelab-apps' -- payload/` lists the three files that
+name it. Point them at your fork of [homelab-apps](https://github.com/JanWelker/homelab-apps), and change
 the `repoURL` in every `*/application.yaml` of that fork too, or your cluster
 deploys the author's applications. Delete the application directories you
 will not run, with their prompts in `scripts/bao-secrets.sh`; what the
@@ -37,7 +36,7 @@ in ArgoCD.
 
 ## 2. Choose your domain
 
-Four hostname patterns carry traffic, each a listener in
+Five hostname patterns carry traffic, each a listener in
 `gateway-api/gateways.yaml`, a zone in external-dns's `domainFilters` and,
 for HTTPS, a wildcard `Certificate` in `certificates/certificates.yaml`, all
 under `payload/platform/`:
@@ -47,9 +46,11 @@ under `payload/platform/`:
 | `*.k8s.<your-domain>` | user-facing workloads, via `apps-gateway` | rename |
 | `*.infra.k8s.<your-domain>` | platform UIs (ArgoCD, Grafana, Hubble, OpenBao, Rook), via `infra-gateway` | rename |
 | `*.ssh.<your-domain>` | the [SSH listener](platform/gateway-api.md#ssh-listener) for in-cluster agent sessions | rename, or delete the listener and the zone |
+| `wlkr.ch` | the apex landing page on `apps-gateway`: the `https-apex` listener and its exact-name certificate | rename, or delete both and the apex entries in the route-hostname admission policy |
 | `*.wollbi.ch` | a second site family on `apps-gateway`, with its own listener and certificate | delete `payload/platform/authentik/secrets-*-wollbi.yaml`, and the `wollbi` entries in the other files `git grep -l wollbi -- payload/` lists |
 
-Replace the first three in one pass. It rewrites hostnames only, so label and
+Replace the first three in one pass. The apex is not in the pattern, and
+`git grep -nE "[\"' ]wlkr\.ch[\"' ,]" -- payload/` finds its literals. The pass rewrites hostnames only, so label and
 annotation keys such as `homelab.wlkr.ch/backup-exempt` and
 `host-firewall.wlkr.ch/exempt` keep the names the workloads and the
 [lockout runbook](platform/security-policies.md#host-firewall-lockout) use:
@@ -79,8 +80,7 @@ DHCP range, so the router never hands one out, then create the two wildcard
 `external-dns.kubernetes.io/target` annotation, the public address
 external-dns publishes for its names: set your own, or delete it to publish
 the LAN address — see [external-dns](platform/external-dns.md#configuration)
-and [Gateway API](platform/gateway-api.md#configuration). Two more things
-decide whether anything answers on those addresses:
+and [Gateway API](platform/gateway-api.md#configuration). Two more settings decide whether anything answers:
 
 - The `CiliumL2AnnouncementPolicy` in `lb-pools.yaml` answers ARP for them
   from the control planes only, on interfaces matching a pattern: change its
@@ -111,35 +111,23 @@ the credential prompts included.
 
 ## 5. Describe your hardware
 
-Edit `ansible/inventory.yaml`; every variable is listed under
-[Quickstart &rarr; step 2](quickstart.md#setup). The ones a fork must choose
-rather than copy, and the payload settings that repeat them:
+Edit `ansible/inventory.yaml`; every variable is in the
+[Quickstart table](quickstart.md#setup). Pick `control_plane_vip` on the nodes'
+subnet, outside DHCP and distinct from the LoadBalancer pools, and give each
+host `ansible_host` and `mac_address` with a matching DHCP reservation — see
+[Quickstart &rarr; Other requirements](quickstart.md#other-requirements). The
+payload cannot read the inventory, so these files repeat it and must agree:
 
-| Setting | Notes |
-| --- | --- |
-| `control_plane_vip` | Free address on the nodes' subnet, outside DHCP and distinct from the LoadBalancer pools. Becomes the API endpoint in the cluster certificates. |
-| `control_plane_vip_interface` | The NIC kube-vip advertises on; before provisioning, `ip -br link` on any live Linux booted on the machine usually shows the name Flatcar gives it. |
-| `control_plane_endpoint_host` | Set a name on a fresh build, see [Endpoint name](operations/control-plane-vip.md#endpoint-name); a running cluster keeps the VIP. |
-| host entries | Each needs `ansible_host`, `mac_address` (the NIC that PXE boots) and a matching DHCP reservation — see [Quickstart &rarr; Other requirements](quickstart.md#other-requirements). |
-| `router_ip`, `router_asn`, `cluster_asn` | `payload/platform/cilium/bgp.yaml` must name the same values, since the payload cannot read the inventory — see [Cilium](platform/cilium.md#configuration). |
-| `providerRegex`, `providerIpPrefixes` in `payload/platform/kubelet-csr-approver/application.yaml` | Your node names and subnet, or every kubelet serving certificate is denied — see [metrics-server](platform/metrics-server.md#verifying-the-kubelet-instead-of-trusting-it). |
+| File under `payload/platform/` | Setting | Must equal |
+| --- | --- | --- |
+| `kube-vip/daemonset.yaml` | `address`, `vip_interface` | `control_plane_vip`, `control_plane_vip_interface` |
+| `cilium/values.yaml` | `k8sServiceHost`, a literal, since Cilium replaces `kube-proxy`; see [Design Decisions &rarr; Cilium](architecture/decisions.md#cilium-as-cni-replacing-kube-proxy) | `control_plane_vip` |
+| `cilium/values.yaml` | `devices`, the interface prefix Cilium binds to | the nodes' NIC name; `ip -br link` on any live Linux booted on the machine usually shows it |
+| `cilium/bgp.yaml` | peer and ASNs; see [Cilium](platform/cilium.md#configuration) | `router_ip`, `router_asn`, `cluster_asn` |
+| `kubelet-csr-approver/application.yaml` | `providerRegex`, `providerIpPrefixes`: your node names and subnet, or every kubelet certificate is denied; see [metrics-server](platform/metrics-server.md#verifying-the-kubelet-instead-of-trusting-it) | host names, subnet |
 
-Then update `payload/platform/cilium/values.yaml`:
-
-- `k8sServiceHost` — `control_plane_vip`, from the start on a new build,
-  where the bootstrap static pod holds it; a literal, because Cilium replaces
-  `kube-proxy` and cannot reach the API through a Service — see
-  [Design Decisions &rarr; Cilium](architecture/decisions.md#cilium-as-cni-replacing-kube-proxy).
-- `devices` — the interface prefix Cilium binds to, found the same way.
-
-And `payload/platform/kube-vip/daemonset.yaml`, which cannot read the
-inventory either:
-
-- `address` — the same value as `control_plane_vip`.
-- `vip_interface` — the same value as `control_plane_vip_interface`.
-
-A mismatch fails only at the first sync, when the DaemonSet replaces the
-static pods and advertises somewhere else.
+A `kube-vip` mismatch fails only at the first sync, when the DaemonSet
+replaces the static pods.
 
 Two more places carry the author's network and mail:
 
@@ -152,13 +140,21 @@ Two more places carry the author's network and mail:
   `toFQDNs` entry in `network-policies/monitoring.yaml` — see
   [Alerting](platform/monitoring.md#alerting).
 
-## 6. Provisioning access
+## 6. Backups
+
+The etcd, OpenBao and Velero backups write to three NAS S3 buckets — see
+[NAS buckets](operations/backups.md#nas-buckets). Without a NAS, set the
+`WRITE_NAS_*` `decide` lines in `scripts/bao-secrets.sh` to `=0` as in
+[Quickstart step 11](quickstart.md#setup), and point those writers at other
+storage.
+
+## 7. Provisioning access
 
 The SSH key in [Quickstart &rarr; Other requirements](quickstart.md#other-requirements)
 is the only way into the nodes: there is no password, no console login and no
 rescue path short of reprovisioning.
 
-## 7. The documentation site
+## 8. The documentation site
 
 To publish your own copy, set `site_url`, `repo_url`, `repo_name`, `copyright`
 and [`federated_search`](development/site-search.md#configuration) in

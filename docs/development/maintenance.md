@@ -8,9 +8,9 @@ GitHub Actions workflows lint everything; Renovate chases dependencies.
 
 ## CI workflows
 
-All in `.github/workflows/`, all on every pull request: the `main: CI` ruleset
-requires each job by name, and a workflow its trigger filtered out would never
-report. A new job joins the ruleset in the same change. Where the table names
+All in `.github/workflows/`, all but `docs.yaml` on every pull request: the
+`main: CI` ruleset requires each job by name, and a workflow its trigger
+filtered out would never report. A new job joins the ruleset in the same change. Where the table names
 paths, `.github/actions/changed` skips the job's steps when none changed.
 
 | Workflow | Paths | What it checks |
@@ -37,15 +37,15 @@ paths, `.github/actions/changed` skips the job's steps when none changed.
 Configured in `renovate.json`, on top of the shared preset
 [JanWelker/renovate-config](https://github.com/JanWelker/renovate-config),
 which holds the policy for every repository. Every component gets its own pull
-request so a failing update never holds up an unrelated one; the only groups
-are the sets below that must move together.
+request so a failing update never holds up an unrelated one; a group exists
+only where two pins must move together.
 
 ### Automerge policy
 
-- **The preset's rules:** three days between a release and its PR, patch and
-    minor automerge once the required checks are green, majors open at 19:00 and wait for a
-    human, and security fixes skip both the wait and the schedule. The
-    preset's README says why for each.
+- **The preset's rules:** a wait between a release and its PR, automerge of
+    patch and minor once the required checks are green, a schedule for majors
+    that then wait for a human, and security fixes that skip both. The values
+    and the reason for each are in the preset's README.
 - **Cluster-wide charts and workflow actions wait for a human.** Argo CD
     applies a merge within a minute and these charts hold cluster-wide
     rights, so no update of them automerges; the list is in `renovate.json`.
@@ -55,20 +55,10 @@ are the sets below that must move together.
 - **A Kubernetes minor waits for a human.** `kubernetes_version` is walked
     forward by hand in version-skew order; an automerged minor would
     provision a kubelet ahead of the API server — see [Upgrades](../operations/upgrades.md#upgrading-a-minor-version-deliberately).
-- **Pairs that must move together are grouped into one PR:**
-    `prometheus-operator-crds` with `kube-prometheus-stack`, because the CRDs
-    must not lag the operator; `rook-ceph` with `rook-ceph-cluster`, because
-    Rook requires both charts on the same version; and `markdownlint-cli2` in
-    the workflow with its pre-commit hook, because the two must lint alike;
-    `gitleaks` likewise; the `external-snapshotter` tag with the
-    `snapshot-controller` image it pins, because upstream's manifest at a tag
-    names the previous release's image (a third-party image, so the pair waits for a human); the
-    two ARC charts, because the controller deletes a scale set whose chart
-    version differs from its own; the OpenBao chart with the image the
-    snapshot CronJob runs its CLI from, so the CLI never lags the server it
-    snapshots; and both Python pins (`requires-python`,
-    `.python-version`), because `uv sync` fails when they name different
-    minors.
+- **Pairs that must move together are grouped into one PR:** a chart with
+    its CRDs, a workflow with its pre-commit hook, a controller with the charts
+    it manages, a CLI with the server it talks to. Each `groupName` rule in
+    `renovate.json` states its reason in `description`.
 - **Python ranges bump.** `pyproject.toml` declares `>=` ranges, which a new
     release already satisfies; `rangeStrategy: bump` is what makes Renovate
     open a PR for the linters and the docs generator at all.
@@ -133,7 +123,8 @@ The rules, each in `renovate.json`:
     is matched before version parsing; a range like `<18` is graded by npm
     semver, where a three-part tag such as `17.11.1-trixie` parses as a
     prerelease and is dropped from every range that does not name one.
-    Python is held at 3.14 this way until ansible-core supports 3.15.
+    Python is held this way until ansible-core supports the next minor; the
+    `python` rule in `renovate.json` says so.
 - **Check that the currently pinned version passes its own rule.** A filter
     that excludes what is deployed excludes everything, silently.
 
@@ -142,6 +133,6 @@ The rules, each in `renovate.json`:
 GitHub's language bar comes from
 [Linguist](https://github.com/github-linguist/linguist), which counts bytes of
 files it classifies as a *language*. YAML and Markdown are excluded by default,
-so `.gitattributes` marks YAML detectable and the three vendored Grafana
-dashboards as vendored: their JSON would otherwise be most of the bar. A
-vendored dashboard added later needs its own line there.
+so `.gitattributes` marks YAML detectable and the vendored Grafana dashboards
+and the Mermaid bundle as vendored: their JSON and JavaScript would otherwise
+be most of the bar. A vendored file added later needs its own line there.

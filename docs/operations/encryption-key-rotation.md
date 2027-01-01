@@ -1,5 +1,5 @@
 ---
-description: "Rotating the key that encrypts Secrets in etcd, one inventory change and one control-plane reprovision per stage."
+description: "Rotating the key that encrypts Secrets in etcd."
 ---
 
 # Encryption Key Rotation
@@ -15,12 +15,12 @@ with, or puts first a key one cannot decrypt yet. What the key protects is in
 `make config` creates a key's file the first time its name appears:
 `output/credentials/encryption_key` for `key1`, `encryption_key_<name>` for
 any other. Reading the rendered config from a shell fires
-`TetragonSensitiveFileAccess`; that is the alert doing its job.
+`TetragonSensitiveFileAccess`, as intended.
 
 ## Runbook
 
 Each step is one commit to `encryption_keys`, then the reprovision. Kured
-reboots the control planes one at a time; the step is done when all three are
+reboots the control planes one at a time; the step is done when they are all
 `Ready` and `current` in `make node-drift LIMIT=control_plane`.
 
 1. Add the new key second, so every API server can read it before any writes
@@ -47,18 +47,19 @@ reboots the control planes one at a time; the step is done when all three are
     kubectl get secrets -A -o json | kubectl replace -f -
     ```
 
-4. Drop the old key, and reprovision the same way.
-
-    ```yaml
-    encryption_keys: [key2]
-    ```
-
-5. Confirm against etcd that a Secret's ciphertext names the new key; the
-   value starts with `k8s:enc:secretbox:v1:key2:`.
+4. Before the old key goes, confirm against etcd that a Secret's value starts
+   with `k8s:enc:secretbox:v1:key2:`. If it names `key1`, repeat step 3; that
+   Secret is unreadable once `key1` is dropped.
 
     ```bash
     kubectl -n kube-system exec etcd-<node> -- etcdctl --cacert /etc/kubernetes/pki/etcd/ca.crt --cert /etc/kubernetes/pki/etcd/server.crt --key /etc/kubernetes/pki/etcd/server.key get /registry/secrets/kube-system/ --prefix --limit 1 | head -c 120
     ```
 
+5. Drop the old key, and reprovision the same way.
+
+    ```yaml
+    encryption_keys: [key2]
+    ```
+
 Keep the old key's file next to the etcd snapshots taken before the rotation:
-those restore only with the key they were written under.
+those restore only with their own key.

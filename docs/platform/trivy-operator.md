@@ -15,7 +15,7 @@ See [why Trivy](../architecture/decisions.md#trivy-operator-not-kubescape).
 | Namespace | `trivy-system` |
 | Depends on | [Monitoring](monitoring.md) for the `ServiceMonitor` and the dashboard, [Rook-Ceph](rook-ceph.md) for the vulnerability database volume |
 | If it is down | Expiring reports disappear; `TargetDown` fires |
-| Health check | `kubectl -n trivy-system get pods,jobs`, then the reconciliation below |
+| Health check | `kubectl -n trivy-system get pods,jobs`, then the [node assessment check](#health-check) |
 | Dashboard | [Trivy Operator](https://monitoring.infra.k8s.wlkr.ch/d/trivy-operator-overview) |
 | Files | [`payload/platform/trivy-operator/`](https://github.com/JanWelker/homelab/tree/main/payload/platform/trivy-operator), [Security Policies](security-policies.md) |
 
@@ -26,10 +26,11 @@ See [why Trivy](../architecture/decisions.md#trivy-operator-not-kubescape).
 | Config audit | `ConfigAuditReport` | Which workloads are misconfigured |
 | RBAC assessment | `RbacAssessmentReport` | Which roles grant too much |
 | Infra assessment | `ClusterInfraAssessmentReport`, `InfraAssessmentReport` | Node and control-plane CIS checks |
-| Compliance | `ClusterComplianceReport` | CIS 1.23, NSA/CISA 1.0, PSS baseline and restricted |
+| Compliance | `ClusterComplianceReport` | Whether the cluster meets the frameworks in `compliance.specs` |
 
-The `eks-` and `rke2-` compliance specs are for other distributions and are
-left out rather than reported as failing.
+`compliance.specs` in [`application.yaml`](https://github.com/JanWelker/homelab/blob/main/payload/platform/trivy-operator/application.yaml)
+leaves out the `eks-` and `rke2-` specs, which are for other distributions and
+would report as failing.
 
 ## Configuration
 
@@ -158,41 +159,20 @@ renews the oldest report past `MAX_AGE` or predating the node's last Ready
 transition. Each run logs the old findings by ID, deletes that report
 conditionally and waits for a new UID under the same node.
 
-After maintenance, compare creation times, scanner versions and the Job's
-`before` and `renewed` summaries:
+After maintenance, every node has a report newer than its last Ready
+transition, and the Job's `before` and `renewed` summaries are in its log:
 
 ```bash
-kubectl get nodes
+kubectl -n trivy-system get pods,jobs
 kubectl get clusterinfraassessmentreports \
   -o 'custom-columns=NODE:.metadata.labels.trivy-operator\.resource\.name,REPORT:.metadata.name,SCANNER:.report.scanner.version,CREATED:.metadata.creationTimestamp'
 kubectl -n trivy-system logs -l app.kubernetes.io/name=node-assessment-refresh --prefix
 ```
 
-Confirm the operator wrote each replacement in the same window in Loki:
-
-```logql
-{job="kubernetes-audit", verb=~"create|update"}
-  | json
-  | stage="ResponseComplete"
-  | user_username="system:serviceaccount:trivy-system:trivy-operator"
-  | objectRef_apiGroup="aquasecurity.github.io"
-  | objectRef_resource="clusterinfraassessmentreports"
-  | objectRef_name!=""
-  | responseStatus_code >= 200
-  | responseStatus_code < 300
-  | line_format "{{.objectRef_name}}"
-```
-
 The collector can skip kubelet settings silently if `nodes/proxy/configz`
-fails. For the first worker, confirm `node-collector` reached the API in
-[Hubble](cilium.md#health-check), check for a successful `nodes/proxy`
-request in `apiserver_request_total` and compare kubelet findings with the
-worker's settings. Only failures appear in the report.
-
-Require this evidence before adding untainted workers to the CronJob arguments
-and both `resourceNames` lists in Git. A missing report is awaited and blocks
-deletions. On `KubeJobFailed`, check Job events and operator logs;
-restore collection and verify the replacement before continuing.
+fails, and only failures appear in the report. Adding untainted workers to the
+CronJob follows
+[Node assessment rollout](../operations/rollout-checkpoints-2027-01-01.md#node-assessment-rollout).
 
 ## Pitfalls
 

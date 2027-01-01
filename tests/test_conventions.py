@@ -397,7 +397,7 @@ def test_no_cpu_limits(rendered):
         if obj['kind'] != 'CustomResourceDefinition'
         for path in cpu_limits(obj.get('spec', {}), 'spec')
     ]
-    documented(violations, 'cpu-limits', f'{DOCS}/platform/#components')
+    documented(violations, 'cpu-limits', f'{DOCS}/platform/#resource-sizing')
 
 
 def bound_service_accounts(rendered):

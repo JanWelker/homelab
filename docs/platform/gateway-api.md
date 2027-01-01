@@ -46,7 +46,8 @@ address, which forwards ports 80 and 443 to the Gateway.
 
 `payload/platform/cilium/rbac-gateway-fix.yaml` supplies Ingress and IngressClass
 read access missing with the Ingress controller disabled. Retry removing it
-on a chart major.
+on a chart major. The CRDs come from `gateway-api-crds` and are applied
+before Argo CD starts; see [Cilium &rarr; Installation](cilium.md#installation).
 
 ### Backend protocol
 
@@ -54,9 +55,6 @@ on a chart major.
 Service ports declaring `appProtocol: kubernetes.io/h2c`. The Gateway
 translates gRPC-web to native gRPC for the [Argo CD CLI](argocd.md#cli-access)
 `GRPCRoute`.
-
-`make install-cilium` applies `standard-install.yaml` before Argo CD starts.
-It reads the tag from `gateway-api-crds`, which applies `config/crd/standard`.
 
 ### SSH listener
 
@@ -116,18 +114,19 @@ A platform route uses `infra-gateway` and always carries the security headers as
 ### Route hostnames
 
 `apps-gateway` admits every namespace; the `route-hostnames-reserved`
-[policy](security-policies.md#admission-policies) reserves names:
+[policy](security-policies.md#admission-policies) reserves names. Its `owners`
+map ties each registered name to the one namespace that may route it, and a
+new name extends that map in
+[`admission-policies.yaml`](https://github.com/JanWelker/homelab/blob/main/payload/platform/security/admission-policies.yaml):
 
 | Name | Only from |
 | --- | --- |
 | Infrastructure names | Explicit owners on `infra-gateway` only; no wildcard routes |
 | `<session>.ssh.wlkr.ch`, listed workers | `claude-<session>` |
-| `auth.k8s.wlkr.ch`, `vault.infra.k8s.wlkr.ch`, `advent.wollbi.ch`, `fest.wollbi.ch`, `wlkr.ch` | `authentik`, `openbao`, `advent-wollbi`, `fest-wollbi`, `wlkr-ch`; a new name extends `owners` |
+| Any other name in `owners` | Its owner namespace |
 | No hostname | `kube-system` |
 
 ## Health check
-
-Expect `http=1` (redirect only) on both.
 
 ```bash
 for gw in apps-gateway infra-gateway; do
@@ -136,50 +135,39 @@ for gw in apps-gateway infra-gateway; do
 done
 ```
 
+`http=1` on both: the redirect route in `http-redirect.yaml`. Each HTTPS listener counts the routes that selected
+it by `sectionName`, so a listener a route should use but shows `0` means that
+route names another one.
+
 ### Envoy rollout checks
 
 [Cilium sends Gateway traffic to local Envoy][local-envoy]. With
 `externalTrafficPolicy: Cluster`, [BGP can keep advertising][bgp-policy];
 `Local` is [incompatible with L2 announcements][l2-policy], and its Gateway
-health-check port does not measure Envoy readiness.
+health-check port does not measure Envoy readiness. To measure a rollout, in a
+lab matching the pinned chart and speaker topology, restart one Envoy at a time
+(each current L2 holder, then a BGP advertising node) while sampling both VIPs
+from on-link and BGP-routed clients against stable, unauthenticated `200`
+routes. The sampler keeps hostname and TLS verification and bypasses DNS and
+proxies:
 
-1. In an isolated lab matching the pinned chart and speaker topology, check
-   Service VIPs, policies, DaemonSet strategies, L2 leases and router next
-   hops. Agree the observation window, maximum loss and recovery time per
-   Gateway and path.
-2. With synchronized clocks, sample both VIPs from on-link and BGP-routed
-   clients, from baseline through recovery. Use stable, unauthenticated
-   `200` routes. The sampler preserves hostname and TLS verification while
-   bypassing DNS and proxies.
+```bash
+python3 scripts/probe-gateway.py "$HOST" "$VIP" /healthz --seconds 120 > "$GATEWAY-$PATH_LABEL.csv"
+```
 
-    ```bash
-    python3 scripts/probe-gateway.py "$HOST" "$VIP" /healthz --seconds 120 > "$GATEWAY-$PATH_LABEL.csv"
-    ```
-
-3. Restart one lab Envoy at a time: each current L2 holder, then a BGP
-   advertising node. Confirm ingress with neighbor MACs and router flow/next-hop
-   evidence (CSV timestamps and source ports when available). If ECMP misses
-   the target, rerun with lab routing selecting it. Log restart, lease/route
-   changes and replacement readiness; restore baseline before continuing.
-4. Record failed/total probes (non-200 or curl error), longest failure window
-   and time from restart to sustained success in [#2125][rollout-issue].
-   Note whether traffic moved or the same proxy recovered. If traffic still
-   reaches unavailable Envoy, gate rollout on readiness or tested route
-   withdrawal, then repeat. Measure speaker loss separately from proxy restart.
-
-Public listener hybrid TLS remains gated on stable Cilium 1.21 and Renovate
-([#1919][hybrid-tls]).
+If traffic still reaches an unavailable Envoy, gate the rollout on readiness or
+tested route withdrawal, then repeat. Measure speaker loss separately from
+proxy restart. The lab procedure and its recorded results are in
+[Envoy rollout checks](../operations/rollout-checkpoints-2027-01-01.md#envoy-rollout-checks).
 
 [local-envoy]: https://docs.cilium.io/en/v1.20/network/servicemesh/gateway-api/gateway-api/#externaltrafficpolicy-for-loadbalancer-or-nodeport-services
 [bgp-policy]: https://docs.cilium.io/en/v1.20/network/bgp-control-plane/bgp-control-plane-configuration/#externaltrafficpolicy-internaltrafficpolicy
 [l2-policy]: https://docs.cilium.io/en/v1.20/network/l2-announcements/#limitations
-[rollout-issue]: https://github.com/JanWelker/homelab/issues/2125
-[hybrid-tls]: https://github.com/JanWelker/homelab/issues/1919
 
 ## Pitfalls
 
 !!! danger "Always set `sectionName`"
-    Port 80 admits only `kube-system`, so a route that names no listener fails to attach there; on `apps-gateway` it still attaches to every HTTPS listener it matches.
+    Admission refuses a route with hostnames whose `parentRefs` lack a `sectionName`, or name a listener other than the one its domain needs; the mapping is in the `route-hostnames-reserved` policy ([`admission-policies.yaml`](https://github.com/JanWelker/homelab/blob/main/payload/platform/security/admission-policies.yaml)). Port 80 admits only `kube-system`, so an app route never attaches there.
 
 !!! warning "Two apps can claim the same hostname"
     `apps-gateway` admits routes from every namespace, so a stray `HTTPRoute` can claim any name the policy above does not reserve — see [Security Posture](../architecture/security.md).

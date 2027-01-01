@@ -23,7 +23,7 @@ spec:
           - 10.9.2.0/24
         maxExpirationSeconds: 86400
         # Node joins and kubelet serving-cert renewals wait on it; see
-        # docs/platform/index.md#components
+        # docs/platform/index.md#resource-sizing
         priorityClassName: system-cluster-critical
         replicas: 2
         # It tolerates the control planes, so every node is a candidate and
@@ -53,7 +53,7 @@ spec:
           limits:
             memory: 128Mi
       # valuesObject drops nulls, so the CPU limits are unset here; see
-      # docs/platform/index.md#components
+      # docs/platform/index.md#resource-sizing
       parameters:
         - name: resources.limits.cpu
           value: "null"

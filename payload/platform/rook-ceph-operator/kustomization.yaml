@@ -30,7 +30,7 @@ helmCharts:
           manager:
             resources:
               limits:
-                # Unsets the chart's CPU limit; see docs/platform/index.md#components
+                # Unsets the chart's CPU limit; see docs/platform/index.md#resource-sizing
                 cpu: null
 # The subchart's policy allows every egress, which Cilium would union with ours.
 patches:

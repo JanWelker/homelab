@@ -24,7 +24,7 @@ applications` shows — and the namespace it lands in.
 | argocd-config | `argocd` | The `ExternalSecret` for ArgoCD's OIDC client, and its Grafana dashboard; see [ArgoCD](argocd.md) |
 | argocd-projects | `argocd` | The AppProjects; see [GitOps Strategy](../architecture/gitops.md#structure) |
 | [authentik](authentik.md) | `authentik` | Single sign-on for every platform UI |
-| backup | `backup` | Velero's buckets and repository password, the `VolumeSnapshotClass`, the etcd snapshot and defrag and OpenBao snapshot CronJobs, the offsite bucket's policy job and writers, and the backup alerts — see [Backups & Recovery](../operations/backups.md) |
+| backup | `backup` | What Velero and the snapshot jobs need, and the backup alerts — see [Backups & Recovery](../operations/backups.md) |
 | [cert-manager](cert-manager.md) | `cert-manager` | The cert-manager chart |
 | certificates | `cert-manager` | The Let's Encrypt issuers and the Gateway wildcard certificates — see [cert-manager](cert-manager.md) |
 | [cilium](cilium.md) | `kube-system` | CNI, `kube-proxy` replacement, Gateway API, LoadBalancer addresses, WireGuard, Hubble |
@@ -54,13 +54,15 @@ applications` shows — and the namespace it lands in.
 | [trivy-operator](trivy-operator.md) | `trivy-system` | Vulnerability, misconfiguration, secret, RBAC and CIS scanning, every finding a CRD |
 | [velero](velero.md) | `backup` | Volume and resource backups to TrueNAS |
 
+## Resource sizing
+
 Across the platform, memory limits are set at roughly 2.5x the measured peak
-working set and requests at steady state; CPU is requested but never limited.
-The control-plane static pods take their requests, and the API server a soft
-`GOMEMLIMIT` so its heap collects before it fills the node, from the kubeadm
-patches in `ansible/templates/butane_node_config.yaml.j2`; they carry no
-limits, because a limit on the API server or etcd would OOM-kill the control
-plane. CoreDNS is [its own component](coredns.md).
+working set and requests at steady state; CPU is requested but never limited,
+because a CPU limit throttles even on an idle node while memory is not
+compressible. The control-plane static pods take their requests, and the API
+server a soft `GOMEMLIMIT`, from the kubeadm patches in
+`ansible/templates/butane_node_config.yaml.j2`; they carry no limits, because
+a limit on the API server or etcd would OOM-kill the control plane.
 
 ## Priority classes
 
@@ -71,12 +73,14 @@ class says `Never`. The tiers, the three custom ones in
 
 | Class | Preempts | Who | Why |
 | --- | --- | --- | --- |
-| `system-node-critical` | yes | DaemonSets a node needs: CNI, API VIP, storage, Tetragon | The node is useless without them |
-| `system-cluster-critical` | yes | CoreDNS, webhooks, certificate and secret chain, the CSR approver, Ceph and Rook | Nothing else starts without them |
-| `platform-core` | yes | OpenBao, Authentik and its database, Argo CD, Prometheus, Alertmanager | Every app loses its secrets, sign-in or deploys with them; Kured reboots only while Prometheus answers, and alerts need both |
+| `system-node-critical` | yes | DaemonSets a node needs | The node is useless without them |
+| `system-cluster-critical` | yes | DNS, webhooks, the certificate and secret chain, storage | Nothing else starts without them |
+| `platform-core` | yes | Secrets, sign-in, deploys and alerting | Every app loses its secrets, sign-in or deploys with them; Kured reboots only while Prometheus answers, and alerts need both |
 | none (0) | yes | The apps | — |
-| `observability` | no | Metrics, logs, backups, Kured, external-dns, the scanner and runner controllers | The largest memory users go before an app, and come back without killing one |
-| `batch` | no | Scan jobs, CI runners, CronJobs, agent sessions | Retried on the next run |
+| `observability` | no | Metrics, logs, backups and controllers that can wait | The largest memory users go before an app, and come back without killing one |
+| `batch` | no | Jobs, CI runners, agent sessions | Retried on the next run |
+
+A component's own class is in its values or manifest.
 
 The kernel OOM killer ignores priority and goes by QoS class, so a request at
 steady state matters as much as the class. Outside the platform namespaces the
@@ -114,20 +118,21 @@ endpoints.
 ## HTTPRoute Locations
 
 Routes sit with the component they expose, as a manifest where the component
-is plain YAML and as chart values where the chart renders its own:
+is plain YAML and as chart values where the chart renders its own. The
+hostnames and their owning namespaces are the `owners` map of
+[`route-hostnames-reserved`](https://github.com/JanWelker/homelab/blob/main/payload/platform/security/admission-policies.yaml);
+see [Route hostnames](gateway-api.md#route-hostnames).
 
-| Service | URL | Route |
-| --- | --- | --- |
-| ArgoCD | `argo.infra.k8s.wlkr.ch` | `server.httproute` in `payload/argocd/values.yaml` |
-| ArgoCD CLI (gRPC) | `argo-grpc.infra.k8s.wlkr.ch` | `server.grpcroute` in `payload/argocd/values.yaml` |
-| Authentik | `auth.k8s.wlkr.ch` | `payload/platform/authentik/httproute.yaml` |
-| Prometheus | `prometheus.infra.k8s.wlkr.ch` | `payload/platform/monitoring/httproute.yaml` |
-| Alertmanager | `alertmanager.infra.k8s.wlkr.ch` | `payload/platform/monitoring/httproute.yaml` |
-| Grafana | `monitoring.infra.k8s.wlkr.ch` | `grafana.route.main` in `payload/platform/monitoring/application.yaml` |
-| Hubble | `hubble.infra.k8s.wlkr.ch` | `payload/platform/cilium/httproute.yaml` |
-| OpenBao UI | `vault.infra.k8s.wlkr.ch` | `server.gateway.httpRoute` in `payload/platform/openbao/application.yaml` |
-| Rook dashboard | `rook.infra.k8s.wlkr.ch` | `payload/platform/rook-ceph/httproute.yaml` |
-| Ceph object store | `s3.infra.k8s.wlkr.ch` | `payload/platform/rook-ceph/httproute.yaml` |
+| Service | Route |
+| --- | --- |
+| ArgoCD | `server.httproute` in `payload/argocd/values.yaml` |
+| ArgoCD CLI (gRPC) | `server.grpcroute` in `payload/argocd/values.yaml` |
+| Authentik | `payload/platform/authentik/httproute.yaml` |
+| Prometheus, Alertmanager | `payload/platform/monitoring/httproute.yaml` |
+| Grafana | `grafana.route.main` in `payload/platform/monitoring/application.yaml` |
+| Hubble | `payload/platform/cilium/httproute.yaml` |
+| OpenBao UI | `server.gateway.httpRoute` in `payload/platform/openbao/application.yaml` |
+| Rook dashboard, Ceph object store | `payload/platform/rook-ceph/httproute.yaml` |
 
 ## Deployment
 
@@ -172,12 +177,13 @@ Nothing enforces an order: every Application syncs as soon as it exists and
 converges by retry and health, as [GitOps
 Strategy](../architecture/gitops.md#bootstrap-convergence) explains. This is
 the order a fresh cluster settles in, and what each layer is waiting for
-while it is not yet Healthy.
+while it is not yet Healthy. `argocd` is installed by `make bootstrap`, so no
+layer waits for it to appear.
 
 | Layer | Applications | Waits for |
 | --- | --- | --- |
 | Projects and CRDs | `argocd-projects`, `gateway-api-crds`, `prometheus-operator-crds` | — |
-| Network | `cilium`, `kube-vip` | the Gateway API CRDs, see [Cilium](cilium.md#pitfalls) |
+| Network | `cilium`, `coredns`, `kube-vip` | for `cilium`, the Gateway API CRDs, see [Cilium](cilium.md#pitfalls); `coredns` adopts kubeadm's Deployment and needs nothing, see [CoreDNS](coredns.md) |
 | Controllers | `arc-controller`, `cert-manager`, `cloudnative-pg`, `external-secrets`, `kubelet-csr-approver`, `rook-ceph-operator`, `snapshot-controller` | a network; each brings its own CRDs |
 | Storage | `rook-ceph`, `rook-ceph-cluster` | the Rook operator and its CRDs |
 | Secrets | `openbao` | `rook-ceph-block` for its volumes, then an operator — see [Bootstrap pauses at OpenBao](../architecture/gitops.md#bootstrap-pauses-at-openbao) |

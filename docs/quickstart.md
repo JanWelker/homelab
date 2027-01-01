@@ -19,7 +19,7 @@ At least four machines: three workers, because Ceph keeps three copies on
 three different hosts and puts no OSD on a control plane, and one control
 plane, or three for an etcd that survives losing one — see
 [Cluster layout](architecture/index.md#cluster-layout). Size their memory by
-the [platform's limits rule](platform/index.md#components). Each node must have:
+the [platform's limits rule](platform/index.md#resource-sizing). Each node must have:
 
 - A NIC that supports PXE booting, with network boot first in the firmware's
   [boot order](architecture/boot-process.md#boot-order)
@@ -63,9 +63,10 @@ the same L2 network segment as the nodes.
       leases a different address joins with the wrong one or not at all.
 - **Outside accounts**: `make bao-secrets` (step 11) asks for what the cluster
   cannot generate: DNS provider keys for cert-manager and external-dns, an
-  SMTP login for alert mail, the BGP session password, and the logins some
-  workloads need. The list is at the top of `scripts/bao-secrets.sh`; what a
-  fork drops is in [Adapting](adapting.md).
+  SMTP login for alert mail, the BGP session password, the logins some
+  workloads need, and three S3 key pairs from a NAS, one per backup bucket —
+  see [NAS buckets](operations/backups.md#nas-buckets). The list is at the top
+  of `scripts/bao-secrets.sh`; what a fork drops is in [Adapting](adapting.md).
 
 !!! tip "Consumer routers and PXE"
     Many home routers accept options 66 and 67 and then serve neither. If step 7 produces silence in the boot server log, prove the DHCP side first with `tcpdump -i <iface> port 67 or port 68`.
@@ -75,7 +76,7 @@ the same L2 network segment as the nodes.
 1. **Clone Repository**:
 
     ```bash
-    git clone https://github.com/JanWelker/homelab.git homelab
+    git clone https://github.com/<your-user>/<your-fork>.git homelab
     cd homelab
     ```
 
@@ -149,15 +150,17 @@ the same L2 network segment as the nodes.
     [Boot server](architecture/boot-process.md#boot-server). Leave this
     running through step 7 and keep the window visible: it names each node and
     logs one line per request. Its opening lines say what each node will do
-    when powered on: a boxed `ARMED TO INSTALL` warning names the nodes that
-    will wipe and install, and a node under *booting from disk* will not,
-    however often you reboot it.
+    when powered on. On a first run nothing is armed, so every node is under
+    *booting from disk* and will stay there, however often you reboot it, until
+    step 7:
 
     ```console
-      ⚠  ARMED TO INSTALL: odin, thor
-    20:33:04  server                                                    booting from disk: freya, heimdall, loki, valkyrie
-    20:34:17  control-plane odin     10.9.2.1        fc:3f:db:0d:8f:5c  collecting its boot menu -- armed, so it will install
+    20:33:04  server                                                    nothing is armed -- every menu says local boot, make reinstall arms one
+    20:33:04  server                                                    booting from disk: freya, heimdall, loki, odin, thor, valkyrie
     ```
+
+    A boxed `ARMED TO INSTALL` warning names the nodes that will wipe and
+    install instead; it appears when some were armed before the server started.
 
 7. **Arm the install, then boot the machines**:
 
@@ -173,7 +176,7 @@ the same L2 network segment as the nodes.
 
     Then power on the nodes. No menu appears; each node does what it was armed
     to do, and the boot server log walks it through the fetches, then
-    `switching to local boot`, then after the reboot the Ignition config again
+    `OS image delivered -- <menu> switched to local boot`, then after the reboot the Ignition config again
     plus the sysext images. A node still shown by bare IP has not fetched a
     menu the server recognises.
 
@@ -193,10 +196,8 @@ the same L2 network segment as the nodes.
     ssh core@<node> sudo test -f /etc/kubernetes/admin.conf && make kubeconfig
     ```
 
-    Every `make` target that touches the cluster reads `output/kubeconfig`
-    (`make KUBECONFIG=<file> <target>` picks another); only `kubectl` in
-    your own shell needs the export. Verify the cluster answers. `NotReady`
-    is expected at this point:
+    The `make` targets read `output/kubeconfig` themselves; only `kubectl` in
+    your own shell needs the export. `NotReady` is expected at this point:
 
     ```bash
     export KUBECONFIG="$PWD/output/kubeconfig"
@@ -218,8 +219,7 @@ the same L2 network segment as the nodes.
     versions pinned in each component's `application.yaml` (see
     [GitOps Strategy &rarr; Version pins](architecture/gitops.md#version-pins)
     and [Cilium &rarr; Installation](platform/cilium.md#installation)).
-    `make bootstrap` runs this step, `make install-argo` and
-    `make bootstrap-apps` in one go.
+    `make bootstrap` runs this step and the next two in one go.
 
     Nodes reach `Ready` once Cilium is up:
 
@@ -240,7 +240,7 @@ the same L2 network segment as the nodes.
         `payload/argocd/values.yaml` and Authentik arrives later through
         GitOps. Follow the bootstrap with `kubectl` instead.
 
-        **Tip — the UI before Authentik exists:** re-enable the local admin with a patch. It holds only until the next step: right now ArgoCD is the plain Helm release `make install-argo` made, and `make bootstrap-apps` hands it to the self-healing `argocd` Application, whose first sync puts `admin.enabled` back to what `payload/argocd/values.yaml` says. After that the only way in is the pull request in [Authentik &rarr; When Authentik is down](platform/authentik.md#when-authentik-is-down). The restart is what generates the password Secret:
+        **Tip — the UI before Authentik exists:** re-enable the local admin with a patch. It holds only until the next step: `make bootstrap-apps` hands ArgoCD to the self-healing `argocd` Application, whose first sync restores `admin.enabled` from `payload/argocd/values.yaml`. After that the only way in is the pull request in [Authentik &rarr; When Authentik is down](platform/authentik.md#when-authentik-is-down). The restart is what generates the password Secret:
 
         ```bash
         kubectl -n argocd patch cm argocd-cm --type merge \
@@ -327,8 +327,8 @@ the same L2 network segment as the nodes.
     silently mangled.
 
     Once the store validates, every `ExternalSecret` resolves, `certificates`
-    issues the gateway certificates and the Gateways come up. The store is
-    re-checked every few minutes, so that can take that long to start.
+    issues the gateway certificates and the Gateways come up, after the
+    store's next re-check.
 
 12. **Create the first administrator**:
     Authentik ships the built-in `akadmin` account, and the blueprints switch
@@ -390,11 +390,11 @@ Read the `make serve` log instead of the node and ask how far it got.
 | --- | --- |
 | Nothing after the startup lines; the node never appears | DHCP isn't handing out options 66/67, or the node isn't on the same L2 segment. Check the DHCP lease and that PXE is enabled in firmware. |
 | Node comes up on an address other than its `ansible_host` | No per-MAC DHCP reservation, or one for the wrong NIC. The join uses the rendered address, not the leased one. |
-| `PXE-E32: TFTP open timeout` | `make serve` isn't running, or a firewall is blocking UDP/69. On macOS, allow the Python interpreter through the firewall; on Linux, lower the [unprivileged port start](architecture/boot-process.md#boot-server). |
+| `PXE-E32: TFTP open timeout` | `make serve` isn't running, or a firewall is blocking TFTP. On macOS, allow the Python interpreter through the firewall; on Linux, lower the unprivileged port start — see the [boot server](architecture/boot-process.md#boot-server). |
 | Bootloader loads, then "Could not find kernel image" or a hang at the menu | `boot_server_ip` in `inventory.yaml` is wrong. It is baked into the menu's kernel/initrd URLs. Fix it, re-run `make config`, and reboot the node. |
 | `no generated menu has that MAC` in the boot server log | The node's `mac_address` in `inventory.yaml` doesn't match its actual NIC. The log prints the MAC the node actually asked for; put that in the inventory and re-run `make config`. |
 | `collecting its boot menu -- booting from its local disk` | The node is not armed. `make reinstall LIMIT=<node>` and boot it again. Expected after an install: the boot server disarms a node once it has the OS image. |
-| Kernel boots, then Ignition fails | The node couldn't fetch `ignition-<host>-install.json` over HTTP (port 8000), or the Butane template references an SSH key path that doesn't exist. |
+| Kernel boots, then Ignition fails | The node couldn't fetch `ignition-<host>-install.json` over HTTP — see the [boot server](architecture/boot-process.md#boot-server). |
 | `refusing to wipe active disk` on the first boot after an install | The installer's disk stanza reached the installed system. `wipe_table` belongs in `ignition-<host>-install.json` only — see [Wiping the disk](architecture/boot-process.md#wiping-the-disk). |
 | Node installs but never joins the cluster | Sysext download failed, or the join unit errored. SSH in as `core` and check `journalctl -u bootstrap-k8s`. |
 
