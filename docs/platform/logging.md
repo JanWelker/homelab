@@ -88,13 +88,13 @@ runtime, a fixed one keeps Loki's config static across a rebuild.
 ### Alerting
 
 Alerts over logs live in `logging/loki-rules.yaml`, a ConfigMap labelled
-`loki_rule` in the same format as a `PrometheusRule` group with LogQL
+`loki_rule` in the format of a `PrometheusRule` group with LogQL
 expressions. The `k8s-sidecar-target-directory: fake` annotation puts the
-file under the tenant directory the ruler reads (`fake` is the tenant when
-`auth_enabled` is off). Prometheus-side rules stay with their components;
+file under the tenant directory the ruler reads (`fake` is the tenant with
+`auth_enabled` off). Prometheus-side rules stay with their components;
 these are the events only a log carries. Loki's own health alerts (request
 errors, latency, panics, the compactor) are the chart's `monitoring.alerts`,
-the mixin Grafana maintains, not rules written here.
+the mixin Grafana maintains.
 
 | Alert | Fires on | Why it is a log alert |
 | --- | --- | --- |
@@ -108,7 +108,7 @@ the mixin Grafana maintains, not rules written here.
 | `TetragonSudoInContainer` | `sudo` executed in a container, except the daily `smartctl` and `nvme` device health calls of `ceph-osd` and `ceph-mon` | Only the exec event carries the binary and its parent |
 | `TetragonPrivilegedExec` | A setuid, setgid or file-capability binary raised privileges on exec, with the same Ceph exception | The `binary_properties` field exists only in the exec event |
 | `TetragonFilelessExec` | A binary executed from memory, via `memfd_create` or an anonymous descriptor, except runc's sealed self-copy on every `exec` | Same |
-| `TetragonDeletedBinaryExec` | A binary executed after its last link was removed | Same; see [Tetragon](tetragon.md#policies) |
+| `TetragonDeletedBinaryExec` | A binary executed after its last link was removed, except buildah's sealed self-copy in `arc-builds` | Same; see [Tetragon](tetragon.md#policies) |
 | `TetragonUnsignedKernelModule` | A kernel module loaded without a valid signature, on a node or from a container | The `add_taint` kprobe event, not a metric label |
 | `HubblePolicyDrops` | More than three `POLICY_DENIED` packets in ten minutes for one source workload, destination and port, each counted once although Hubble also reports it as a policy verdict; replies, ICMP errors (a pod's port-unreachable answer to a DNS reply that came too late), pods still in the `init` identity, pod and service addresses Cilium had no pod for at that moment (as during an agent restart or a pod start), non-`SYN` packets to the Gateway's Envoy whose conntrack entry expired and the wanted drops below are left out. The `namespace` label is the policy that refused, so the mail names the file to edit | A connection's retransmits pass the threshold and a name rule's single early `SYN` does not; the metric counts per namespace pair only and misses the first burst of a new pair |
 | `HostFirewallDrops` | More than three `POLICY_DENIED` packets in ten minutes from one source to one node's own address, which only the [host firewall](security-policies.md#host-firewall) refuses; `HubblePolicyDrops` leaves these out | Grouped by node and source without the port, so a port scan of one `SYN` per port alerts as well as a refused connection's retransmits |

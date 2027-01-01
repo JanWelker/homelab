@@ -24,6 +24,8 @@ spec:
               last_over_time(tetragon_policy_events_total{policy="sensitive-file-access", namespace="backup", workload=~"etcd-(backup|defrag)(-[0-9]+)?", binary="/usr/local/bin/etcdctl"}[10m])
             unless on (namespace, pod, binary)
               last_over_time(tetragon_policy_events_total{policy="sensitive-file-access", namespace="arc-jobs", pod=~"homelab-runner-.+-workflow", binary="/proc/self/exe"}[10m])
+            unless on (namespace, pod, binary)
+              last_over_time(tetragon_policy_events_total{policy="sensitive-file-access", namespace="arc-builds", pod=~"homelab-buildah-runner-.+-workflow", binary="/proc/self/exe"}[10m])
           keep_firing_for: 15m
           labels:
             severity: warning
@@ -41,7 +43,8 @@ spec:
               shadow, group, sudoers, ld.so.preload, a cron or sudoers
               drop-in or root's ssh directory. The nightly etcd backup and
               defrag are left out, as is buildah writing the account files
-              of the image it builds in a CI job pod in arc-jobs. The event,
+              of the image it builds in a CI job pod in arc-jobs or
+              arc-builds. The event,
               with the path and arguments, is in Loki: {container="export-stdout"} | json |
               process_kprobe_policy_name="sensitive-file-access".
         - alert: TetragonCredentialsEscalated
@@ -57,6 +60,8 @@ spec:
               last_over_time(tetragon_policy_events_total{policy="process-creds-changed", namespace="kube-system", workload="cilium"}[10m])
             unless on (namespace, pod, binary)
               last_over_time(tetragon_policy_events_total{policy="process-creds-changed", namespace="arc-jobs", pod=~"homelab-runner-.+-workflow", binary="/proc/self/exe"}[10m])
+            unless on (namespace, pod, binary)
+              last_over_time(tetragon_policy_events_total{policy="process-creds-changed", namespace="arc-builds", pod=~"homelab-buildah-runner-.+-workflow", binary="/proc/self/exe"}[10m])
           keep_firing_for: 15m
           labels:
             severity: warning
@@ -71,7 +76,7 @@ spec:
               Rook's OSD prepare Jobs nsenter into the host by design, so the
               cilium DaemonSet's pods and rook-ceph are left out, as is
               buildah re-executing itself into its user namespace in a CI
-              job pod in arc-jobs. Loki:
+              job pod in arc-jobs or arc-builds. Loki:
               {container="export-stdout"} | json |
               process_kprobe_policy_name="process-creds-changed".
         - alert: TetragonExecFromWritablePath
@@ -215,6 +220,8 @@ spec:
             ) > 0
             unless on (namespace, pod, binary)
               last_over_time(tetragon_policy_events_total{policy="mount-in-container", namespace="arc-jobs", pod=~"homelab-runner-.+-workflow", binary="/proc/self/exe"}[10m])
+            unless on (namespace, pod, binary)
+              last_over_time(tetragon_policy_events_total{policy="mount-in-container", namespace="arc-builds", pod=~"homelab-buildah-runner-.+-workflow", binary="/proc/self/exe"}[10m])
           keep_firing_for: 15m
           labels:
             severity: warning
@@ -227,8 +234,8 @@ spec:
               setup mounts are dropped in the kernel. Anything else is the
               first step of an escape, or an entrypoint that should not have
               the capability. buildah mounting in its user namespace in a CI
-              job pod in arc-jobs is left out too. The event carries source,
-              target and type:
+              job pod in arc-jobs or arc-builds is left out too. The event
+              carries source, target and type:
               {container="export-stdout"} | json |
               process_kprobe_policy_name="mount-in-container".
         - alert: TetragonPtraceInContainer
